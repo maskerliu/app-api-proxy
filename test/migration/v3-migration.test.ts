@@ -4,9 +4,11 @@ import path from 'node:path'
 import { describe, it } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import type { ProxyMock } from '@shared/proxy.models'
+import type { MockMatchRule } from '@shared/mock.models'
+import { ignoredKeysOf } from '@shared/mock.models'
 import { normalizeMockRecord } from '@shared/mock.validation'
 import {
-  applyMigrationPatch, planMigrationV4,
+  applyMigrationPatch, planMigrationV5,
 } from '@main/service/mock.migration'
 import type { MigrationPatch, MigrationPlan, MigrationSourceRecord } from '@main/service/mock.migration'
 import { fingerprintOf } from '@main/repository/mock.docs'
@@ -17,6 +19,11 @@ const HERE = path.dirname(fileURLToPath(import.meta.url))
 const FIXTURE_PATH = path.resolve(HERE, '../fixtures/mock-v3/records.json')
 const PROXY_SERVICE_PATH = path.resolve(HERE, '../../src/main/service/proxy.service.ts')
 const MOCK_SERVICE_PATH = path.resolve(HERE, '../../src/main/service/mock.service.ts')
+
+/** 条件表里「仍在比」的那些键：忽略行不算条件（技术设计 D2 的两种行并存） */
+function valueKeysOf(match: MockMatchRule): string[] {
+  return match.query.conditions.filter(it => it.op !== 'ignore').map(it => it.key)
+}
 
 const ANALYZED_AT = 1700000000000
 
@@ -29,8 +36,9 @@ function loadFixture(): FixtureDoc[] {
 function toSource(doc: FixtureDoc): MigrationSourceRecord {
   return {
     record: normalizeMockRecord({ ...doc, id: doc._id }),
-    keepMatch: doc.match?.version === 1,
+    keepMatch: doc.match != null,
     name: doc.name,
+    legacyMatch: doc.match,
   }
 }
 
@@ -61,9 +69,9 @@ function findDoc(docs: FixtureDoc[], id: string): FixtureDoc {
   return doc
 }
 
-describe('v3 → v4 迁移计划（AC-R1-09）', () => {
+describe('v3 → v5 迁移计划（AC-R1-09）', () => {
   const docs = loadFixture()
-  const plan = planMigrationV4(docs.map(toSource), ANALYZED_AT)
+  const plan = planMigrationV5(docs.map(toSource), ANALYZED_AT)
   const patches = patchMap(plan)
 
   it('迁移零丢失：每条记录都有写回计划，不存在静默丢弃', () => {
@@ -103,10 +111,10 @@ describe('v3 → v4 迁移计划（AC-R1-09）', () => {
   it('AC-R1-01 · 动态键 ts/sign 自动忽略，E5 语义键保留为条件', () => {
     for (const id of ['rec_a1', 'rec_a2']) {
       const match = patches.get(id).match
-      assert.deepEqual(match.query.ignoreKeys, ['sign', 'ts'])
-      const keys = match.query.conditions.map(it => it.key)
-      assert.deepEqual(keys, ['role'])
-      assert.equal(match.query.conditions[0].value, 'admin')
+      assert.deepEqual(ignoredKeysOf(match.query.conditions), ['sign', 'ts'])
+      // 并表后条件表里同时躺着忽略行与取值行：「语义键保留为条件」数的是取值行
+      assert.deepEqual(valueKeysOf(match), ['role'])
+      assert.equal(match.query.conditions.find(it => it.key === 'role').value, 'admin')
       assert.equal(match.query.allowExtra, true)
       assert.equal(match.level, 'standard')
       assert.equal(match.derivation.source, 'migration')
@@ -222,13 +230,13 @@ describe('v3 → v4 迁移计划（AC-R1-09）', () => {
     assert.deepEqual(legacy.record, findDoc(docs, 'rec_legacy_snapshot').record)
     assert.equal(legacy.response.statusCode, 201)
     assert.equal(legacy.response.delayMs, 120)
-    assert.deepEqual(legacy.match.query.ignoreKeys, ['ts'])
+    assert.deepEqual(ignoredKeysOf(legacy.match.query.conditions), ['ts'])
     assert.equal(legacy.match.query.mode, 'ignore')
   })
 
   it('迁移幂等：第二次计划的写回不改变任何文档', () => {
     const first = applyPlan(docs, plan.patches)
-    const secondPlan = planMigrationV4(first.map(toSource), ANALYZED_AT + 1)
+    const secondPlan = planMigrationV5(first.map(toSource), ANALYZED_AT + 1)
     // 已迁移记录被跳过；仅未迁移的无效记录会重复写回同一原因
     assert.ok(secondPlan.patches.length < plan.patches.length)
     for (const patch of secondPlan.patches) {
@@ -248,7 +256,7 @@ describe('v3 → v4 迁移计划（AC-R1-09）', () => {
     assert.equal(change.changed, true)
     assert.equal(change.match.level, 'strict')
     assert.equal(change.match.query.allowExtra, false)
-    assert.deepEqual(change.match.query.ignoreKeys, [])
+    assert.deepEqual(ignoredKeysOf(change.match.query.conditions), [])
     assert.deepEqual(change.match.query.conditions.map(it => it.key).sort(), ['role', 'sign', 'ts'])
     assert.equal(change.match.enabled, true)
     assert.deepEqual(JSON.parse(JSON.stringify(record.response)), before.response)
@@ -304,7 +312,7 @@ describe('v3 → v4 迁移计划（AC-R1-09）', () => {
   })
 })
 
-describe('v3 → v4 迁移压测（5,000 条）', () => {
+describe('v3 → v5 迁移压测（5,000 条）', () => {
   const RULE_COUNT = 5
   const PER_RULE = 1000
 
@@ -342,7 +350,7 @@ describe('v3 → v4 迁移压测（5,000 条）', () => {
     const docs = buildPressureDocs()
     assert.equal(docs.length, 5000)
     const started = Date.now()
-    const plan = planMigrationV4(docs.map(toSource), ANALYZED_AT)
+    const plan = planMigrationV5(docs.map(toSource), ANALYZED_AT)
     const elapsed = Date.now() - started
 
     assert.equal(plan.patches.length, 5000)
@@ -356,8 +364,8 @@ describe('v3 → v4 迁移压测（5,000 条）', () => {
     const sample = plan.patches.find(it => it.recordId === 'rec_p0_0').match
     assert.equal(sample.path, '/v1/g0/items/*')
     assert.equal(sample.pathType, 'glob')
-    assert.deepEqual(sample.query.ignoreKeys, ['ts'])
-    assert.deepEqual(sample.query.conditions.map(it => it.key), ['page', 'status'])
+    assert.deepEqual(ignoredKeysOf(sample.query.conditions), ['ts'])
+    assert.deepEqual(valueKeysOf(sample), ['page', 'status'])
 
     const applied = applyPlan(docs, plan.patches)
     const records = toRecords(applied)
@@ -383,8 +391,8 @@ describe('v3 → v4 迁移压测（5,000 条）', () => {
       })
     }
 
-    const forward = planMigrationV4(docs.map(toSource), ANALYZED_AT)
-    const backward = planMigrationV4([...docs].reverse().map(toSource), ANALYZED_AT)
+    const forward = planMigrationV5(docs.map(toSource), ANALYZED_AT)
+    const backward = planMigrationV5([...docs].reverse().map(toSource), ANALYZED_AT)
     const byId = (plan: MigrationPlan) => new Map(plan.patches.map(it => [it.recordId, it]))
 
     const forwardPatches = byId(forward)
@@ -408,7 +416,7 @@ describe('v3 → v4 迁移压测（5,000 条）', () => {
 describe('迁移指纹与写回工具', () => {
   it('指纹对条件顺序不敏感，且长度固定', () => {
     const docs = loadFixture()
-    const plan = planMigrationV4(docs.map(toSource), ANALYZED_AT)
+    const plan = planMigrationV5(docs.map(toSource), ANALYZED_AT)
     const a1 = plan.patches.find(it => it.recordId === 'rec_a1')
     const a2 = plan.patches.find(it => it.recordId === 'rec_a2')
     assert.equal(a1.fingerprint, a2.fingerprint)
@@ -422,7 +430,7 @@ describe('迁移指纹与写回工具', () => {
   })
 
   it('applyMigrationPatch 只补指纹时不清除已有禁用状态', () => {
-    const match = planMigrationV4(loadFixture().map(toSource), ANALYZED_AT)
+    const match = planMigrationV5(loadFixture().map(toSource), ANALYZED_AT)
       .patches.find(it => it.recordId === 'rec_a1').match
     const target: Record<string, any> = {
       match: { ...match, enabled: false },

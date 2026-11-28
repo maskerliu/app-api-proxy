@@ -732,6 +732,12 @@ export class MockRepo extends BaseRepo<ProxyMock.MockRule> {
     return this.pouchdb.put(doc as any)
   }
 
+  /** 迁移写库后按场景作废命中缓存：批量写走裸 `bulkSave`、不经 `saveRecord` 那六步，不发这声的症状是「迁移成功、一条不生效」 */
+  public invalidateRule(ruleId: string): void {
+    if (ruleId == null) return
+    this.notifyRecordChanged({ type: 'invalidate', ruleId })
+  }
+
   public async bulkSave(docs: any[]): Promise<any[]> {
     return await this.pouchdb.bulkDocs(docs as any) as any[]
   }

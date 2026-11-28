@@ -77,7 +77,7 @@ describe('recordRowOf · 记录行视图模型', () => {
     assert.equal(row.servingLabelKey, 'mock.editor.servesVariant')
   })
 
-  it('告警只展示首条，其余折算成 +N，忽略键取自条件', () => {
+  it('告警只展示首条，其余折算成 +N，忽略键只由摘要派生', () => {
     const record = matched({ ignoreKeys: ['ts', 'sign'] }, { url: '/v1/users' })
     record.matchWarnings = [
       { recordId: record.id, type: 'duplicate' },
@@ -88,7 +88,8 @@ describe('recordRowOf · 记录行视图模型', () => {
 
     assert.equal(row.warning.type, 'duplicate')
     assert.equal(row.warningExtra, 2)
-    assert.deepEqual(row.ignoreKeys, ['ts', 'sign'])
+    // 行模型上不再复制一份忽略键：摘要里那格就是它，两个名字指同一件事迟早漂（搜索与摘要同址）
+    assert.deepEqual(row.summary.ignoredKeys, ['ts', 'sign'])
     assert.equal(row.servesVariant, false)
     assert.equal(row.servingVariantName, '')
   })

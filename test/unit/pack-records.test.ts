@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { MOCK_PACK_CODES, MOCK_VALIDATION_CODES } from '@shared/mock.errors'
-import { MOCK_PACK_FORMAT, MOCK_PACK_VERSION, MockPackRecord, MockPackV1, prepareMockPackRecord, validateMockPackRecords } from '@shared/mock.pack'
+import { MOCK_PACK_FORMAT, MOCK_PACK_VERSION, MockPackRecord, MockPack, prepareMockPackRecord, validateMockPackRecords } from '@shared/mock.pack'
 import { MOCK_MAX_BODY_BYTES, MOCK_MAX_VARIANTS, canonicalMatch, normalizeMatchRule, normalizeMockRecord, sanitizeResponseHeaders } from '@shared/mock.validation'
 import { isHeaderName } from '@shared/http-header'
 import { makeMatch } from './fixtures'
@@ -18,7 +18,7 @@ function goodRecord(i: number): MockPackRecord {
 }
 
 /** 每个入参是一个场景的记录数组，顺序即包内坐标 */
-function packOf(...recordsByRule: MockPackRecord[][]): MockPackV1 {
+function packOf(...recordsByRule: MockPackRecord[][]): MockPack {
   return {
     format: MOCK_PACK_FORMAT, version: MOCK_PACK_VERSION,
     rules: recordsByRule.map((records, i) => ({ id: `rule_${i}`, name: `场景 ${i}`, records })),

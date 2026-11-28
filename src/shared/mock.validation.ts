@@ -11,8 +11,9 @@ import type {
 } from './mock.models'
 import {
   MOCK_MATCH_LEVELS, MOCK_MAX_PATTERN_LENGTH, MOCK_METHODS, MOCK_PATH_TYPES,
-  MOCK_QUERY_OPERATORS, normalizeHost, normalizeMethod, uniqueStrings,
+  MOCK_QUERY_OPERATORS, isValuelessOperator, normalizeHost, normalizeMethod, uniqueStrings,
 } from './mock.models'
+import { liftIgnoreKeysToRows } from './mock.match-upgrade'
 
 // 纯函数模块：主进程与渲染层共用，不得依赖 axios / vant / node 内置模块。
 
@@ -200,12 +201,19 @@ function validatePattern(pattern: string, field: string): MockValidationIssue[] 
   return issues
 }
 
+/**
+ * `ignoreAllowed` 为 false 时显式拒绝忽略档：Header 侧本期没有忽略语义，
+ * 报既有 `queryOperatorInvalid` 而不是新增一码——Header 与 Query 共用这颗码。
+ */
 function validateOperator(op: unknown, value: unknown, field: string,
-  allowEmpty: boolean): MockValidationIssue[] {
+  allowEmpty: boolean, ignoreAllowed: boolean): MockValidationIssue[] {
   if (!MOCK_QUERY_OPERATORS.includes(op as MockQueryOperator)) {
     return [{ code: 'queryOperatorInvalid', field }]
   }
-  if (op === 'exists' || op === 'notExists') return []
+  if (op === 'ignore' && !ignoreAllowed) {
+    return [{ code: 'queryOperatorInvalid', field }]
+  }
+  if (isValuelessOperator(op as MockQueryOperator)) return []
   if (value == null || (value === '' && !allowEmpty)) {
     return [{ code: 'queryValueMissing', field }]
   }
@@ -251,9 +259,6 @@ export function validateMatchRule(match: MockMatchRule, fieldPrefix: string = 'm
     if (query.multiValue !== 'any' && query.multiValue !== 'all') {
       issues.push({ code: 'queryOperatorInvalid', field: `${fieldPrefix}.query.multiValue` })
     }
-    if (query.ignoreKeys != null && !Array.isArray(query.ignoreKeys)) {
-      issues.push({ code: 'queryOperatorInvalid', field: `${fieldPrefix}.query.ignoreKeys` })
-    }
     const conditions = Array.isArray(query.conditions) ? query.conditions : []
     if (!Array.isArray(query.conditions)) {
       issues.push({ code: 'queryOperatorInvalid', field: `${fieldPrefix}.query.conditions` })
@@ -265,7 +270,7 @@ export function validateMatchRule(match: MockMatchRule, fieldPrefix: string = 'm
         issues.push({ code: 'queryValueMissing', field: `${field}.key` })
         continue
       }
-      issues.push(...validateOperator(condition.op, condition.value, `${field}.value`, true))
+      issues.push(...validateOperator(condition.op, condition.value, `${field}.value`, true, true))
     }
   } else {
     issues.push({ code: 'queryOperatorInvalid', field: `${fieldPrefix}.query` })
@@ -284,7 +289,7 @@ export function validateMatchRule(match: MockMatchRule, fieldPrefix: string = 'm
       if (typeof condition.value === 'string' && /[\r\n]/.test(condition.value)) {
         issues.push({ code: 'headerValueInvalid', field: `${field}.value` })
       }
-      issues.push(...validateOperator(condition.op, condition.value, `${field}.value`, true))
+      issues.push(...validateOperator(condition.op, condition.value, `${field}.value`, true, false))
     }
   }
 
@@ -318,7 +323,7 @@ export function canonicalMatch(match: MockMatchRule): string {
     .map(it => [
       it.key,
       it.op,
-      it.op === 'exists' || it.op === 'notExists' ? '' : it.value,
+      isValuelessOperator(it.op) ? '' : it.value,
       it.ignoreCase ? 1 : 0,
     ] as Array<string | number>)
     .sort((a, b) => tupleKey(a) < tupleKey(b) ? -1 : tupleKey(a) > tupleKey(b) ? 1 : 0)
@@ -326,14 +331,13 @@ export function canonicalMatch(match: MockMatchRule): string {
     .map(it => [
       it.name.toLowerCase(),
       it.op,
-      it.op === 'exists' || it.op === 'notExists' ? '' : it.value,
+      isValuelessOperator(it.op) ? '' : it.value,
       it.ignoreCase ? 1 : 0,
     ] as Array<string | number>)
     .sort((a, b) => tupleKey(a) < tupleKey(b) ? -1 : tupleKey(a) > tupleKey(b) ? 1 : 0)
-  const ignoreKeys = [...normalized.query.ignoreKeys].sort()
 
   return JSON.stringify([
-    'mock-match-v1',
+    'mock-match-v2',
     normalized.method,
     normalized.host,
     normalized.pathType,
@@ -343,7 +347,6 @@ export function canonicalMatch(match: MockMatchRule): string {
     normalized.query.mode,
     normalized.query.allowExtra ? 1 : 0,
     normalized.query.multiValue,
-    ignoreKeys,
     queryConditions,
     headerConditions,
     normalized.body.mode,
@@ -392,8 +395,13 @@ function normalizeDerivation(derivation?: Partial<MockMatchDerivation>): MockMat
 
 /** 补齐默认值，保证旧文档读出后可直接进入 Matcher */
 export function normalizeMatchRule(match: Partial<MockMatchRule>): MockMatchRule {
-  const query = match?.query
-  const headers = match?.headers
+  // 忽略名单还挂在顶层的旧形状（库里 v4 文档、规则包 v1 条目、外部手写包）在这里就地升成行：
+  // 只让迁移 runner 搬的话，读一次就丢一次——大库后台分批迁移没搬完的那段窗口里，
+  // 严格档规则会从「容忍那个键」变成「带上那个键就不命中」，而全程没有任何地方报一声。
+  // 搬运幂等，已是行形状的输入进来不会多插一行，runner 与包读入先搬过一次也不冲突。
+  const upgraded = liftIgnoreKeysToRows(match as MockMatchRule).match
+  const query = upgraded.query
+  const headers = upgraded.headers
   const parameterizedIndex = Number(match?.parameterizedSegmentIndex)
 
   return {
@@ -407,7 +415,6 @@ export function normalizeMatchRule(match: Partial<MockMatchRule>): MockMatchRule
     ignoreTrailingSlash: match?.ignoreTrailingSlash !== false,
     query: {
       mode: query?.mode === 'match' ? 'match' : 'ignore',
-      ignoreKeys: uniqueStrings(query?.ignoreKeys),
       conditions: Array.isArray(query?.conditions)
         ? query.conditions.map(it => normalizeQueryCondition(it))
         : [],
@@ -416,7 +423,6 @@ export function normalizeMatchRule(match: Partial<MockMatchRule>): MockMatchRule
       multiValue: query?.multiValue === 'all' ? 'all' : 'any',
     },
     headers: {
-      ignoreKeys: uniqueStrings(headers?.ignoreKeys),
       conditions: Array.isArray(headers?.conditions)
         ? headers.conditions.map(it => normalizeHeaderCondition(it))
         : [],

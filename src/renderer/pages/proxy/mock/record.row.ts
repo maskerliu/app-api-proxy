@@ -13,7 +13,6 @@ export interface RecordRow {
   summary: MatchSummary | null
   title: string
   titleHint: string
-  ignoreKeys: string[]
   variantCount: number
   servesVariant: boolean
   servingVariantName: string
@@ -38,7 +37,6 @@ export function recordRowOf(record: ProxyMock.MockRecord): RecordRow {
   return {
     record,
     summary,
-    ignoreKeys: summary?.ignoredKeys ?? [],
     variantCount: record.variants?.length ?? 0,
     // 「变体应答」不是开关：activeVariantId 命中时用该变体应答，否则回退『响应』页基础响应。
     // 徽标直接带变体名，名字过长由样式层截断，完整说明在 tooltip 里。

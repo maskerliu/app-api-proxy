@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import type { ProxyMock } from '@shared/proxy.models'
 import type { MockMatchRule } from '@shared/mock.models'
+import { canonicalMatch } from '@shared/mock.validation'
+import { liftIgnoreKeysToRows } from '@shared/mock.match-upgrade'
 import {
   checkRecord, compileRecord, diagnoseMiss, explainMatch, findBestMatch, isSensitiveKey,
   maskValue, matchRecords, normalizeRequest, pathSpecificity,
@@ -88,9 +90,10 @@ describe('Query / Header 匹配', () => {
   })
 
   it('AC-R1-01 · 忽略键的值变化不影响命中', () => {
-    const match = makeMatch({ ignoreKeys: ['ts', 'sign'] })
-    assert.equal(hit(match, 'GET', '/v1/users?ts=1&sign=abc&other=1'), true)
-    assert.equal(hit(match, 'GET', '/v1/users?ts=999&sign=zzz'), true)
+    const match = makeMatch({ conditions: [condition('role', 'admin')], ignoreKeys: ['ts', 'sign'] })
+    assert.equal(hit(match, 'GET', '/v1/users?role=admin&ts=1&sign=abc&other=1'), true)
+    assert.equal(hit(match, 'GET', '/v1/users?role=admin&ts=999&sign=zzz'), true)
+    assert.equal(hit(match, 'GET', '/v1/users?ts=1'), false, '同表里的取值行仍然生效')
   })
 
   it('AC-R1-14 · equals 空串要求键带等号', () => {
@@ -172,6 +175,57 @@ describe('Query / Header 匹配', () => {
     })
     assert.equal(hit(match, 'GET', '/v1/users?role=admin', { 'x-client': 'mobile' }), true)
     assert.equal(hit(match, 'GET', '/v1/users?role=admin', { 'x-client': 'web' }), false)
+  })
+})
+
+describe('忽略行 · 并表后的等价性', () => {
+  /** 名单升成的行与直接写的行，在一批 URL 上必须逐个同进同退 */
+  function sameHitsOn(left: MockMatchRule, right: MockMatchRule): void {
+    for (const url of ['?role=admin', '?role=admin&ts=1&sign=x', '?role=user&ts=1', '?role=admin&other=1']) {
+      assert.equal(hit(left, 'GET', `/v1/users${url}`), hit(right, 'GET', `/v1/users${url}`), url)
+    }
+    assert.equal(hit(left, 'GET', '/v1/users?ts=1'), false)
+  }
+
+  it('名单写法升成忽略行后，逐请求命中不变', () => {
+    const legacy = makeMatch({ conditions: [condition('role', 'admin')] })
+    // 并表前的形状：忽略键在顶层名单里，条件表只有取值行
+    ;(legacy.query as any).ignoreKeys = ['ts', 'sign']
+    const rowed = makeMatch({ conditions: [condition('role', 'admin')], ignoreKeys: ['ts', 'sign'] })
+    const lifted = liftIgnoreKeysToRows(legacy).match
+
+    assert.equal(canonicalMatch(lifted), canonicalMatch(rowed), '升表后的指纹与直接写成忽略行的一致')
+    sameHitsOn(lifted, rowed)
+  })
+
+  it('AC-R1-13 · 忽略键并入条件表后仍算已声明，带它不判多余参数', () => {
+    const strict = makeMatch({ conditions: [condition('role', 'admin')], ignoreKeys: ['ts'], allowExtra: false })
+    assert.equal(strict.query.mode, 'match')
+    assert.equal(strict.query.conditions.some(it => it.op === 'ignore'), true)
+    assert.equal(hit(strict, 'GET', '/v1/users?role=admin&ts=1'), true)
+    assert.equal(hit(strict, 'GET', '/v1/users?role=admin&x=1'), false)
+  })
+
+  it('同键并存的取值行让位给忽略行', () => {
+    const match = makeMatch({ conditions: [condition('ts', '1700000000')] })
+    match.query.conditions.unshift(condition('ts', '', 'ignore'))
+    assert.equal(hit(match, 'GET', '/v1/users?ts=999'), true)
+    assert.equal(hit(match, 'GET', '/v1/users'), true)
+  })
+
+  it('开关开着而表里只剩忽略行：照常命中', () => {
+    const match = makeMatch({ ignoreKeys: ['ts', 'sign'] })
+    match.query.mode = 'match'
+    assert.equal(hit(match, 'GET', '/v1/users?ts=1&other=2'), true)
+    assert.equal(hit(match, 'GET', '/v1/users'), true)
+  })
+
+  it('R6-K2 · 忽略行落进取值判定也只算「不比」，不会被当成非法正则', () => {
+    const match = makeMatch({ conditions: [condition('role', 'admin')] })
+    // 校验层按 D5 拒绝 Header 忽略行，编译层不校验，这里钉的是引擎那半边兜底
+    match.headers.conditions.push(headerCondition('x-trace', '', 'ignore'))
+    assert.equal(hit(match, 'GET', '/v1/users?role=admin'), true)
+    assert.equal(hit(match, 'GET', '/v1/users?role=admin', { 'x-trace': 'a' }), true)
   })
 })
 
@@ -276,6 +330,86 @@ describe('排序与冲突', () => {
     assert.deepEqual(warnings, [{ recordId: 'rec_low', type: 'unreachable', coveredBy: 'rec_high' }])
   })
 
+  it('AC-R1-10 · 忽略行不计入条件数，取值更多的仍胜出', () => {
+    const ignoredHeavy = makeRecord({
+      id: 'rec_ignored',
+      match: makeMatch({
+        path: '/v1/users/*', pathType: 'glob',
+        conditions: [condition('role', 'admin')], ignoreKeys: ['ts', 'sign'],
+      }),
+    })
+    const conditional = makeRecord({
+      id: 'rec_conditional',
+      match: makeMatch({
+        path: '/v1/users/*', pathType: 'glob',
+        conditions: [condition('role', 'admin'), condition('page', '1')],
+      }),
+    })
+    assert.equal(compileRecord(ignoredHeavy).conditionCount, 2)
+    assert.equal(compileRecord(conditional).conditionCount, 3)
+    const result = matchedRecord([ignoredHeavy, conditional], 'GET', '/v1/users/10086?role=admin&page=1&ts=7')
+    assert.equal(result.recordId, 'rec_conditional')
+    assert.equal(result.ordering, 'condition-count')
+  })
+
+  it('AC-R1-10 · 只差忽略行的两条规则仍由更新时间分胜负', () => {
+    const plain = makeRecord({
+      id: 'rec_plain', updatedAt: 100,
+      match: makeMatch({ path: '/v1/users', conditions: [condition('role', 'admin')] }),
+    })
+    const withIgnore = makeRecord({
+      id: 'rec_ignore', updatedAt: 200,
+      match: makeMatch({ path: '/v1/users', conditions: [condition('role', 'admin')], ignoreKeys: ['ts', 'sign'] }),
+    })
+    const result = matchedRecord([plain, withIgnore], 'GET', '/v1/users?role=admin&ts=1')
+    assert.equal(result.recordId, 'rec_ignore')
+    assert.equal(result.ordering, 'updated-at', '忽略行若计入条件数，这里会变成 condition-count')
+  })
+
+  it('AC-R1-10 · 忽略行翻不过 Path 具体度那一档', () => {
+    const broad = makeRecord({
+      id: 'rec_glob',
+      match: makeMatch({
+        path: '/v1/users/*', pathType: 'glob',
+        conditions: [condition('role', 'admin')], ignoreKeys: ['ts', 'sign', 'nonce'],
+      }),
+    })
+    const exact = makeRecord({
+      id: 'rec_exact',
+      match: makeMatch({ path: '/v1/users/10086', conditions: [condition('role', 'admin')] }),
+    })
+    const result = matchedRecord([broad, exact], 'GET', '/v1/users/10086?role=admin&ts=1')
+    assert.equal(result.recordId, 'rec_exact')
+    assert.equal(result.ordering, 'path-specificity')
+  })
+
+  it('AC-R1-05 · 忽略行也翻不过手动优先级那一档', () => {
+    const many = makeRecord({
+      id: 'rec_many',
+      match: makeMatch({
+        path: '/v1/users', conditions: [condition('role', 'admin')], ignoreKeys: ['ts', 'sign', 'nonce', 'x'],
+      }),
+    })
+    const manual = makeRecord({
+      id: 'rec_manual', match: makeMatch({ path: '/v1/users', priority: 10 }),
+    })
+    const result = matchedRecord([many, manual], 'GET', '/v1/users?role=admin&ts=1')
+    assert.equal(result.recordId, 'rec_manual')
+    assert.equal(result.ordering, 'manual-priority')
+  })
+
+  it('AC-R1-17 · 宽规则带忽略行仍覆盖窄规则，遮蔽告警不漏报', () => {
+    const broad = makeRecord({
+      id: 'rec_broad',
+      match: makeMatch({ path: '/v1', pathType: 'prefix', conditions: [condition('role', 'admin')], ignoreKeys: ['ts'] }),
+    })
+    const narrow = makeRecord({
+      id: 'rec_narrow', match: makeMatch({ path: '/v1/users', conditions: [condition('role', 'admin')] }),
+    })
+    const warnings = detectMatchWarnings([broad, narrow])
+    assert.deepEqual(warnings, [{ recordId: 'rec_narrow', type: 'shadowed', coveredBy: 'rec_broad' }])
+  })
+
   it('AC-R1-17 · 宽规则覆盖窄规则时提示可能永远不会命中', () => {
     const broad = makeRecord({
       id: 'rec_broad', match: makeMatch({ path: '/v1', pathType: 'prefix' }),
@@ -350,6 +484,20 @@ describe('命中解释', () => {
       { key: 'ts', evidence: 'E1' },
       { key: 'sign', evidence: 'E2' },
     ])
+  })
+
+  it('AC-R1-16 · 忽略行在解释里逐行标出，同键取值行也标忽略', () => {
+    const match = makeMatch({ conditions: [condition('role', 'admin')], ignoreKeys: ['ts'] })
+    const explain = explainMatch(compiled(match), request('GET', '/v1/users?role=admin&ts=9'), 'record-id', 0)
+    const rows = explain.conditions.filter(it => it.dimension === 'query')
+
+    assert.deepEqual(rows.map(it => [it.key, it.op, it.ignored, it.passed]), [
+      ['ts', 'ignore', true, true],
+      ['role', 'equals', false, true],
+    ])
+    assert.deepEqual(explain.ignoredKeys, [{ key: 'ts', evidence: 'E1' }])
+    const query = explain.dimensions.find(it => it.dimension === 'query')
+    assert.deepEqual([query.matchedCount, query.totalCount], [2, 2], '忽略行也占一行，不再从解释里隐身')
   })
 
   it('AC-R1-16 · 条件超过 20 条时标记截断', () => {

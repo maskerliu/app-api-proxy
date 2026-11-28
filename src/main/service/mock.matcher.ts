@@ -5,7 +5,7 @@ import type {
   MockQueryCondition, MockQueryOperator,
 } from '@shared/mock.models'
 import {
-  MOCK_ANY_METHOD, MOCK_MAX_PATH_LENGTH, MOCK_SENSITIVE_KEYS, normalizeHost,
+  MOCK_ANY_METHOD, MOCK_MAX_PATH_LENGTH, MOCK_SENSITIVE_KEYS, ignoredKeysOf, normalizeHost,
 } from '@shared/mock.models'
 import { normalizeMatchRule } from '@shared/mock.validation'
 import { headerValuesOf, MOCK_HOST_HEADER } from '@shared/http-header'
@@ -261,7 +261,8 @@ function conditionSpecificityCount(match: MockMatchRule): number {
   if (match.method !== MOCK_ANY_METHOD) count++
   if (match.host !== '') count++
   if (match.query.mode === 'match') {
-    count += match.query.conditions.length
+    // 忽略行不比任何东西，把它算进条件数会让「加了忽略」的规则反而压过取值更多的规则
+    count += match.query.conditions.filter(it => it.op !== 'ignore').length
     if (match.query.allowExtra === false) count++
   }
   count += match.headers.conditions.length
@@ -310,6 +311,8 @@ function methodMatches(conditionMethod: string, request: NormalizedRequest): boo
 
 function evaluateCondition(condition: PreparedCondition, entry: NormalizedQueryValue,
   multiValue: 'any' | 'all'): boolean {
+  // 忽略行永不进判定：落到末尾的 regex 兜底分支会被当成非法正则，整条规则静默永不命中
+  if (condition.op === 'ignore') return true
   if (condition.op === 'exists') return entry != null
   if (condition.op === 'notExists') return entry == null
   if (entry == null) return false
@@ -332,11 +335,23 @@ function evaluateCondition(condition: PreparedCondition, entry: NormalizedQueryV
     : entry.values.some(test)
 }
 
+/**
+ * 忽略集由条件行自身派生。编译入口不为此加字段——忽略信息本来就在那份数组里，
+ * 加字段等于第三套真相（设计 6.3）。
+ */
+function ignoredKeySet(conditions: PreparedCondition[]): Set<string> {
+  const result = new Set<string>()
+  for (const condition of conditions) {
+    if (condition.op === 'ignore') result.add(condition.key)
+  }
+  return result
+}
+
 function testQuery(compiled: CompiledMatchRecord, request: NormalizedRequest): boolean {
   const match = compiled.match
   if (match.query.mode === 'ignore') return true
 
-  const ignored = new Set(match.query.ignoreKeys ?? [])
+  const ignored = ignoredKeySet(compiled.queryConditions)
   if (match.query.allowExtra === false) {
     const declared = new Set<string>()
     for (const condition of compiled.queryConditions) declared.add(condition.key)
@@ -459,7 +474,7 @@ export function explainMatch(compiled: CompiledMatchRecord, request: NormalizedR
 
   if (match.query.mode === 'match') {
     const prepared = compiled.queryConditions
-    const ignored = new Set(match.query.ignoreKeys ?? [])
+    const ignored = ignoredKeySet(prepared)
     const multiValue = match.query.multiValue === 'all' ? 'all' : 'any'
     prepared.slice(0, maxPerDimension).forEach((condition, index) => {
       const entry = request.query.get(condition.key)
@@ -512,7 +527,7 @@ export function explainMatch(compiled: CompiledMatchRecord, request: NormalizedR
 
   const derivation = match.derivation
   const autoIgnored = new Set(derivation?.autoIgnoredKeys ?? [])
-  const ignoredKeys: MockExplainIgnoredKey[] = (match.query.ignoreKeys ?? []).map(key => ({
+  const ignoredKeys: MockExplainIgnoredKey[] = ignoredKeysOf(match.query.conditions).map(key => ({
     key,
     evidence: autoIgnored.has(key) ? (isSensitiveKey(key) ? 'E2' : 'E1') : 'manual',
   }))
@@ -611,7 +626,7 @@ function buildFailures(compiled: CompiledMatchRecord, request: NormalizedRequest
   }
   if (!check.query && match.query.mode === 'match') {
     const multiValue = match.query.multiValue === 'all' ? 'all' : 'any'
-    const ignored = new Set(match.query.ignoreKeys ?? [])
+    const ignored = ignoredKeySet(compiled.queryConditions)
     const prepared = compiled.queryConditions
     const failed = prepared.find(condition => {
       if (ignored.has(condition.key)) return false

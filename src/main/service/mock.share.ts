@@ -20,7 +20,7 @@ import type {
 } from '@shared/mock.share'
 import { mergeShareScenePacks } from '@shared/mock.share'
 import { MOCK_PACK_MAX_FILE_BYTES } from '@shared/mock.pack'
-import type { MockPackV1 } from '@shared/mock.pack'
+import type { MockPack } from '@shared/mock.pack'
 import type { ProxyMock } from '@shared/proxy.models'
 import { readMockPackSceneParts } from './mock.pack.service'
 import type { MockPackSceneParts, MockPackSource } from './mock.pack.service'
@@ -644,11 +644,11 @@ export async function restoreShareScenes(channel: MockShareReadChannel, keys: st
     throw new MockError('packTooLarge', shareErrorDetailOf('list', `bytes=${planned} limit=${MOCK_PACK_MAX_FILE_BYTES}`))
   }
 
-  const packs: MockPackV1[] = []
+  const packs: MockPack[] = []
   for (const entry of manifest.scenes) {
     if (!selected.has(entry.key)) continue
     abortIfRequested(signal)
-    const parts: MockPackV1[] = []
+    const parts: MockPack[] = []
     for (const shard of entry.shards) {
       // 逐片按清单上的 sha1 验过才拼：拼起来的那个包的摘要没有任何东西能背书，只有每片各自对得上，
       // 合并结果才还是备份时写出去的那些字节（AC-C-04 的「拒读、不改本地库」就在这一步之前）
@@ -665,17 +665,17 @@ export async function restoreShareScenes(channel: MockShareReadChannel, keys: st
  * 片正文只解析到「能拼回去」的程度：版本闸门、条数上限、字段归一化仍是 `readMockPackText` 的活。
  * 在这里重跑一遍会把「请升级应用」那种明确的说法降级成含义不明的远端错误（同 `unwrapShareRemoteText`）。
  */
-function parseShareShard(text: string, key: string): MockPackV1 {
+function parseShareShard(text: string, key: string): MockPack {
   let value: unknown
   try {
     value = JSON.parse(text)
   } catch {
     throw new MockError('remoteCorrupted', shareErrorDetailOf('read', `key=${key} is not json`))
   }
-  if (typeof value !== 'object' || value === null || !Array.isArray((value as MockPackV1).rules)) {
+  if (typeof value !== 'object' || value === null || !Array.isArray((value as MockPack).rules)) {
     throw new MockError('remoteCorrupted', shareErrorDetailOf('read', `key=${key} has no rules`))
   }
-  return value as MockPackV1
+  return value as MockPack
 }
 
 /**
@@ -684,7 +684,7 @@ function parseShareShard(text: string, key: string): MockPackV1 {
  * 不带 `exportedAt`：备份侧本来就不写它（否则内容寻址的「未变即跳过」永远不成立），
  * 恢复侧凭空补一个时刻等于改动正文。
  */
-function combineShareScenePacks(packs: MockPackV1[]): MockPackV1 {
+function combineShareScenePacks(packs: MockPack[]): MockPack {
   const first = packs[0]
   if (first == null) throw new MockError('packEmpty', shareErrorDetailOf('list', 'scenes=0'))
   return {

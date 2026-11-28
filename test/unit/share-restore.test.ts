@@ -6,7 +6,7 @@ import { registerHooks } from 'node:module'
 import { after, describe, it } from 'node:test'
 import type { ProxyMock } from '@shared/proxy.models'
 import { MOCK_PACK_FORMAT, MOCK_PACK_MAX_FILE_BYTES, MOCK_PACK_VERSION, readMockPackText } from '@shared/mock.pack'
-import type { MockPackV1 } from '@shared/mock.pack'
+import type { MockPack } from '@shared/mock.pack'
 import { MockError } from '@shared/mock.errors'
 import {
   MOCK_SHARE_MANIFEST_FILE, MOCK_SHARE_MAX_FILE_BYTES, MOCK_SHARE_MAX_SCENE_BYTES, MOCK_SHARE_SCENE_DIR,
@@ -184,7 +184,7 @@ describe('云共享恢复链路（C3 / S-A4）', () => {
     const { read, names } = readSpyChannel(root)
 
     const payload = await restoreShareScenes(read, [cart.key])
-    const pack = JSON.parse(payload.text) as MockPackV1
+    const pack = JSON.parse(payload.text) as MockPack
     assert.equal(pack.rules.length, 1)
     assert.deepEqual(pack.rules.map(rule => rule.name), ['购物车'])
     // 除了清单就是那一片，别的场景正文一次都没读

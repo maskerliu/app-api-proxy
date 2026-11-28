@@ -34,11 +34,24 @@ describe('canonicalMatch 与指纹', () => {
     assert.equal(fingerprint(left), fingerprint(right))
   })
 
-  it('AC-R1-19 · ignoreKeys 去重排序', () => {
+  it('AC-R1-19 · 忽略键去重排序不影响指纹，载体换成行', () => {
     const left = makeMatch({ ignoreKeys: ['b', 'a', 'a'] })
-    const right = makeMatch({ ignoreKeys: ['a', 'b'] })
-    assert.deepEqual(left.query.ignoreKeys, ['b', 'a'])
+    const right = makeMatch({ conditions: [condition('a', '', 'ignore'), condition('b', '', 'ignore')] })
+    assert.deepEqual(left.query.conditions.map(it => it.key), ['b', 'a'])
     assert.equal(fingerprint(left), fingerprint(right))
+  })
+
+  it('材料变了就不互认：v1 串算出的指纹认不得 v2 规则', () => {
+    const match = makeMatch({ conditions: [condition('role', 'admin')], ignoreKeys: ['ts', 'sign'] })
+    assert.ok(canonicalMatch(match).startsWith('["mock-match-v2"'))
+    // 同一条规则在并表前那份实现（HEAD@e0e6bb7 的 canonicalMatch：前缀 v1 + 顶层名单入串）算出的 sha1
+    assert.notEqual(fingerprint(match), '9c1e81e5cdd382cd18217adf65d6503f2acfb3a8')
+  })
+
+  it('忽略行按无值运算符归零，残留取值不影响指纹', () => {
+    const clean = makeMatch({ conditions: [condition('ts', '', 'ignore')] })
+    const dirty = makeMatch({ conditions: [condition('ts', '1700000000000', 'ignore')] })
+    assert.equal(fingerprint(clean), fingerprint(dirty))
   })
 
   it('AC-R1-19 · level / priority / enabled / derivation / 名称不参与指纹', () => {
@@ -135,6 +148,12 @@ describe('validateMatchRule', () => {
       .includes('pathRegexTooLong'))
     assert.ok(codes(makeMatch({ path: '([', pathType: 'regex' })).includes('pathRegexInvalid'))
     assert.deepEqual(validateMatchRule(makeMatch({ path: '/v1/users/\\d+', pathType: 'regex' })), [])
+  })
+
+  it('忽略档合法且无值，Header 行选它按既有码拒绝', () => {
+    assert.deepEqual(validateMatchRule(makeMatch({ conditions: [condition('ts', '', 'ignore')] })), [])
+    const headerRow = makeMatch({ headerConditions: [headerCondition('x-client', '', 'ignore')] })
+    assert.ok(codes(headerRow).includes('queryOperatorInvalid'))
   })
 
   it('AC-R1-01 · 非法 Query 操作符与缺失键被拒绝', () => {

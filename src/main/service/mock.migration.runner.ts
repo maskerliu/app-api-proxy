@@ -11,11 +11,11 @@ import type {
 } from '../repository/mock.docs'
 import {
   CONFLICT_RETRY, DELETE_BATCH, LEGACY_SCHEMA_VERSION, MATCH_SCHEMA_VERSION, META_ID, MIGRATION_REPORT_ID,
-  MIGRATION_REPORT_TYPE, RECORD_SCHEMA_VERSION, RECORD_TYPE, RULE_TYPE, SCHEMA_VERSION, assertBulkOk, isMigratedV4,
+  MIGRATION_REPORT_TYPE, RECORD_SCHEMA_VERSION, RECORD_TYPE, RULE_TYPE, SCHEMA_VERSION, assertBulkOk, isMigratedV5,
   legacyRecordId, legacyRecordsOf, responseFromLegacy, sourceFromLegacy, summaryToRecord,
 } from '../repository/mock.docs'
 import { restoreStrict } from './mock.derive'
-import { MigrationPatch, applyMigrationPatch, planMigrationV4 } from './mock.migration'
+import { MigrationPatch, applyMigrationPatch, planMigrationV5 } from './mock.migration'
 
 const MIGRATION_BATCH = 50
 const MIGRATION_SYNC_LIMIT = 2000
@@ -48,13 +48,13 @@ export class MockMigrationRunner {
     await this.repo.backupOnce()
     await this.migrateLegacy()
     await this.migrateRecordsV3()
-    await this.scheduleMigrationV4()
+    await this.scheduleMigrationV5()
   }
 
   /** 大库标记 pending 后后台迁移，不阻塞启动 */
-  private async scheduleMigrationV4() {
+  private async scheduleMigrationV5() {
     const meta = await this.repo.getMeta()
-    if (isMigratedV4(meta)) {
+    if (isMigratedV5(meta)) {
       this.repo.unblockMigrationWrites()
       return
     }
@@ -63,21 +63,21 @@ export class MockMigrationRunner {
     if (total > MIGRATION_SYNC_LIMIT) {
       this.repo.blockMigrationWrites()
       await this.repo.saveMeta({ migrationPending: true, migrationStatus: 'pending' })
-      this.migrateRecordsV4(total)
+      this.migrateRecordsV5(total)
         .catch(err => {
           this.repo.blockMigrationWrites()
-          console.error('mock v4 migration failed:', err)
+          console.error('mock v5 migration failed:', err)
           this.repo.saveMeta({ migrationStatus: 'failed' }).catch(() => { })
         })
       return
     }
 
     try {
-      await this.migrateRecordsV4(total)
+      await this.migrateRecordsV5(total)
     } catch (err) {
       // 迁移失败时阻止写入，读路径仍可按旧字段展示，避免应用无法启动
       this.repo.blockMigrationWrites()
-      console.error('mock v4 migration failed:', err)
+      console.error('mock v5 migration failed:', err)
     }
   }
 
@@ -148,15 +148,16 @@ export class MockMigrationRunner {
   }
 
   /**
-   * v3 -> v4：按规则做稳定性分析生成匹配条件与指纹。
-   * - 已有 match.version=1 的记录不覆盖，只补指纹
+   * v3/v4 -> v5：一条 runner 步骤做两件事。
+   * - 库里已有 match 的记录只换承载：顶层忽略名单升成 `op:'ignore'` 行、Header 名单丢弃、按新形状重算指纹
+   * - 还没有 match 的记录（v3 库直接升上来）按规则做稳定性分析建档
    * - URL 无法解析的记录标记 matchInvalid 并停用
    * - 指纹重复保留 updatedAt 最新，其余标记 duplicateAfterMigration
    * 报告先落库再写 meta，失败可重入。
    */
-  private async migrateRecordsV4(total: number) {
+  private async migrateRecordsV5(total: number) {
     const meta = await this.repo.getMeta()
-    if (isMigratedV4(meta)) return
+    if (isMigratedV5(meta)) return
 
     const startedAt = Date.now()
     const summaries = await this.repo.listAllRecordSummaries()
@@ -180,16 +181,20 @@ export class MockMigrationRunner {
       items: [],
       duplicates: [],
       errors: [],
+      ignoreRowsLifted: 0,
+      headerIgnoreKeysDropped: 0,
     }
     this.repo.beginMigrationGuard(byRule.keys())
 
     try {
       for (const [ruleId, list] of byRule) {
-        const plan = planMigrationV4(
+        const plan = planMigrationV5(
           list.map(summary => ({
             record: summaryToRecord(summary),
-            keepMatch: summary.match?.version === 1,
+            // 「库里已有 match」就是只搬搬运的依据，判 version 会把这条记录重建成分析结果、抹掉用户手写的条件
+            keepMatch: summary.match != null,
             name: summary.name,
+            legacyMatch: summary.match,
           })),
           startedAt,
         )
@@ -198,10 +203,12 @@ export class MockMigrationRunner {
         report.autoIgnoredKeyCount += plan.autoIgnoredKeyCount
         report.parameterizedPathCount += plan.parameterizedPathCount
         report.invalidRecords += plan.invalidRecords
+        report.ignoreRowsLifted += plan.ignoreRowsLifted
+        report.headerIgnoreKeysDropped += plan.headerIgnoreKeysDropped
         report.items.push(...plan.items)
         report.duplicates.push(...plan.duplicates)
 
-        await this.applyMatchPatches(plan.patches, report)
+        await this.applyMatchPatches(ruleId, plan.patches, report)
         this.repo.markRuleMigrated(ruleId)
         report.processedRecords += list.length
       }
@@ -220,7 +227,7 @@ export class MockMigrationRunner {
         migrationStatus: 'completed',
       })
       this.repo.completeMigration()
-      console.log(`mock schema migrated to v4: ${summaries.length} records`)
+      console.log(`mock schema migrated to v5: ${summaries.length} records`)
     } catch (err) {
       report.status = 'failed'
       report.errors = [{ recordId: '', reason: (err as Error)?.message ?? String(err) }]
@@ -230,7 +237,7 @@ export class MockMigrationRunner {
     }
   }
 
-  private async applyMatchPatches(patches: MigrationPatch[], report?: MigrationReport) {
+  private async applyMatchPatches(ruleId: string, patches: MigrationPatch[], report?: MigrationReport) {
     for (let i = 0; i < patches.length; i += MIGRATION_BATCH) {
       const chunk = patches.slice(i, i + MIGRATION_BATCH)
       const patchById = new Map(chunk.map(it => [it.recordId, it]))
@@ -275,6 +282,8 @@ export class MockMigrationRunner {
           })
         }
       }
+      // 每批落库就作废这一场的快照：大库分批跑几十秒，等整库跑完再通知等于让这段时间继续用旧指纹答题
+      this.repo.invalidateRule(ruleId)
     }
   }
 
@@ -294,6 +303,8 @@ export class MockMigrationRunner {
     if (request?.scope === 'all') {
       for (const item of report?.items ?? []) {
         if (item.invalidReason != null || item.revertedAt != null) continue
+        // v5 的搬运条目不进撤销目标集：这条记录没被自动放宽过，撤销会把它手写的条件重建成 URL 上那几条
+        if (item.ignoreRowsLifted != null && (item.autoIgnoredKeys ?? []).length === 0 && !item.pathParameterized) continue
         if (request.ruleId != null && item.ruleId !== request.ruleId) continue
         targets.push({ recordId: item.recordId, item })
       }

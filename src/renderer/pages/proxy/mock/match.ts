@@ -5,7 +5,8 @@ import type {
 } from '@shared/mock.models'
 import {
   MOCK_ANY_METHOD, MOCK_HIGH_RISK_KEYS, MOCK_METHODS, MOCK_MATCH_LEVELS, MOCK_PATH_TYPES,
-  MOCK_QUERY_OPERATORS, MOCK_SEMANTIC_KEYS, createDefaultMatch, levelOf, normalizeHost,
+  MOCK_QUERY_OPERATORS, MOCK_SEMANTIC_KEYS, createDefaultMatch, ignoredKeysOf, isValuelessOperator,
+  levelOf, normalizeHost, ignoreRowsOf,
 } from '@shared/mock.models'
 import { normalizeMatchRule } from '@shared/mock.validation'
 import { parseLooseUrl, PLACEHOLDER_HOSTNAME } from '@shared/url'
@@ -101,7 +102,7 @@ export function summaryOf(record: ProxyMock.MockRecord): MatchSummary | null {
     host: normalizeHost(match.host),
     path: match.path,
     level: levelOf(match),
-    ignoredKeys: [...(match.query?.ignoreKeys ?? [])],
+    ignoredKeys: [...ignoredKeysOf(match.query?.conditions ?? [])],
     queryKeyCount: match.query?.conditions?.length ?? 0,
     headerKeyCount: match.headers?.conditions?.length ?? 0,
   }
@@ -136,7 +137,8 @@ function queryConditionsFrom(sourceUrl: string): MockQueryCondition[] | null {
 }
 
 function conditionKeys(match: MockMatchRule): Set<string> {
-  return new Set((match.query?.conditions ?? []).map(it => it.key))
+  // 忽略行只在「忽略/恢复参与匹配」两条文案里计，混进条件增删会把同一件事说两遍
+  return new Set((match.query?.conditions ?? []).filter(it => it.op !== 'ignore').map(it => it.key))
 }
 
 function diffKeys(before: Set<string>, after: Set<string>): string[] {
@@ -157,8 +159,9 @@ export function previewLevel(level: MockMatchLevel, record: ProxyMock.MockRecord
   if (level === 'loose') {
     const next = normalizeMatchRule({
       ...current,
-      query: { mode: 'ignore', ignoreKeys: [], conditions: [], allowExtra: true, multiValue: 'any' },
-      headers: { ignoreKeys: current.headers.ignoreKeys, conditions: [] },
+      // 宽松档连忽略行一起清空：mode 已经表示整个 Query 不参与，留行等于把同一件事说两遍
+      query: { mode: 'ignore', conditions: [], allowExtra: true, multiValue: 'any' },
+      headers: { conditions: [] },
       derivation: current.derivation == null ? undefined : { ...current.derivation, autoIgnoredKeys: [] },
     })
     next.level = 'loose'
@@ -172,8 +175,8 @@ export function previewLevel(level: MockMatchLevel, record: ProxyMock.MockRecord
     }
     const next = normalizeMatchRule({
       ...current,
-      query: { mode: 'match', ignoreKeys: [], conditions: fromSource, allowExtra: false, multiValue: current.query.multiValue },
-      headers: { ignoreKeys: current.headers.ignoreKeys, conditions: current.headers.conditions },
+      query: { mode: 'match', conditions: fromSource, allowExtra: false, multiValue: current.query.multiValue },
+      headers: { conditions: current.headers.conditions },
       derivation: {
         source: 'manual',
         autoIgnoredKeys: [],
@@ -188,21 +191,23 @@ export function previewLevel(level: MockMatchLevel, record: ProxyMock.MockRecord
 
   // standard
   const ignored = new Set([
-    ...(current.query?.ignoreKeys ?? []),
+    ...ignoredKeysOf(current.query.conditions),
     ...(current.derivation?.autoIgnoredKeys ?? []),
   ])
   const fromSource = queryConditionsFrom(sourceUrl)
-  const conditions = (fromSource ?? current.query.conditions).filter(it => !ignored.has(it.key))
+  // 忽略行按 D2 留在原位，重建的只有取值行；名单时代的 ignoreKeys 整格跟着走，这里等价
+  const ignoreRows = current.query.conditions.filter(it => it.op === 'ignore')
+  const conditions = [...ignoreRows, ...(fromSource ?? current.query.conditions)
+    .filter(it => it.op !== 'ignore' && !ignored.has(it.key))]
   const next = normalizeMatchRule({
     ...current,
     query: {
-      mode: conditions.length > 0 ? 'match' : 'ignore',
-      ignoreKeys: current.query.ignoreKeys,
+      mode: conditions.some(it => it.op !== 'ignore') ? 'match' : 'ignore',
       conditions,
       allowExtra: true,
       multiValue: current.query.multiValue,
     },
-    headers: { ignoreKeys: current.headers.ignoreKeys, conditions: [] },
+    headers: { conditions: [] },
   })
   // 回填实际档位：来源里没有稳定参数时条件为空，写死 standard 会和摘要上的档位打架
   next.level = levelOf(next)
@@ -220,8 +225,8 @@ function emptyDiff(): LevelPresetDiff {
 function diffOf(before: MockMatchRule, after: MockMatchRule): LevelPresetDiff {
   const beforeKeys = conditionKeys(before)
   const afterKeys = conditionKeys(after)
-  const beforeIgnored = new Set(before.query?.ignoreKeys ?? [])
-  const afterIgnored = new Set(after.query?.ignoreKeys ?? [])
+  const beforeIgnored = new Set(ignoredKeysOf(before.query?.conditions ?? []))
+  const afterIgnored = new Set(ignoredKeysOf(after.query?.conditions ?? []))
   const addedKeys = diffKeys(beforeKeys, afterKeys)
   const removedKeys = diffKeys(afterKeys, beforeKeys)
   const ignoredAdded = diffKeys(beforeIgnored, afterIgnored)
@@ -273,7 +278,7 @@ export function ignoreSourceOf(match: MockMatchRule | null | undefined, key: str
 
 // 档位应用与忽略写入两处都可能碰到整段缺失的老规则，补的是同一份空壳
 function ensureQuery(match: MockMatchRule): MockQueryMatch {
-  if (match.query == null) match.query = { mode: 'match', ignoreKeys: [], conditions: [], allowExtra: true, multiValue: 'any' }
+  if (match.query == null) match.query = { mode: 'match', conditions: [], allowExtra: true, multiValue: 'any' }
   return match.query
 }
 
@@ -297,21 +302,19 @@ export function applyQuerySuggestion(match: MockMatchRule, item: QuerySuggestion
 }
 
 /**
- * 把分析算出的自动忽略键并进 ignoreKeys：testQuery 只认 ignoreKeys，derivation.autoIgnoredKeys 本身不改变匹配。
- * 条件行留着不删——忽略名单优先于条件（matcher.ts 里命中即 continue），所以 ✕ 撤销把键摘掉就回到原状。
+ * 把分析算出的自动忽略键落成忽略行：并表后「哪些键被忽略」只从条件表派生，
+ * derivation.autoIgnoredKeys 本身不改变匹配。取值行留着不删——忽略行优先，命中即跳过，
+ * 所以 ✕ 撤销摘掉的是那一行，底下被压住的取值行原地复原。
  */
 export function applyAutoIgnoredKeys(match: MockMatchRule, keys: string[] | undefined): void {
   const query = ensureQuery(match)
-  if (query.ignoreKeys == null) query.ignoreKeys = []
-  for (const key of keys ?? []) {
-    // 只补缺的、接在末尾：和忽略参数框的 push 同一口径，手动键的次序不会被分析结果打乱
-    if (query.ignoreKeys.indexOf(key) === -1) query.ignoreKeys.push(key)
-  }
+  // 只补缺的、接在末尾：与手动加行同一口径（都 push 在末尾），手动键的次序不会被分析结果打乱
+  query.conditions.push(...ignoreRowsOf(keys, query.conditions, 'manual'))
 }
 
-/** 稳定性面板的建议行：Path 参数化另有自己的区块；E3/E4 已进忽略名单的不再摆出来，点它没有可发生的变化 */
+/** 稳定性面板的建议行：Path 参数化另有自己的区块；E3/E4 已落成忽略行的不再摆出来，点它没有可发生的变化 */
 export function stabilitySuggestionsOf(match: MockMatchRule | null | undefined): MockMatchSuggestion[] {
-  const ignored = new Set(match?.query?.ignoreKeys ?? [])
+  const ignored = new Set(ignoredKeysOf(match?.query?.conditions ?? []))
   return (match?.derivation?.suggestions ?? []).filter(it => it.reason !== 'pathParameterizable'
     && (it.evidence === 'E5' || !ignored.has(it.key)))
 }
@@ -325,10 +328,8 @@ export function querySuggestionsOf(record: ProxyMock.MockRecord,
   const fromSource = queryConditionsFrom(record?.source?.url ?? record?.url ?? '')
   if (fromSource == null) return []
 
-  const used = new Set([
-    ...(match?.query?.conditions ?? []).map(it => it.key),
-    ...(match?.query?.ignoreKeys ?? []),
-  ])
+  // 忽略行也是条件表里的行，键名一样在这里出现，不必另算一格
+  const used = new Set((match?.query?.conditions ?? []).map(it => it.key))
   const result: QuerySuggestion[] = []
   for (const it of fromSource) {
     // 同名键的第二个值不该再出现一次，queryConditionsFrom 按出现顺序给的是首个值
@@ -345,7 +346,7 @@ export type ConditionLocation = 'query' | 'header'
 export interface ConditionRow {
   location: ConditionLocation
   condition: MockQueryCondition | MockHeaderCondition
-  /** 两种「不参与」都要置灰：Query 参数不参与匹配时 testQuery 整段放行；参与时命中忽略名单的那一行被逐条跳过 */
+  /** 两种「不参与」都要置灰：Query 参数整段关掉时每一行都不参与；参与时忽略行连同被它压住的那个同键取值行都不参与 */
   inert: boolean
 }
 
@@ -353,7 +354,7 @@ export function conditionRowsOf(match: MockMatchRule | null | undefined): Condit
   if (match == null) return []
   const query = match.query
   const inertAll = query?.mode === 'ignore'
-  const ignored = new Set(query?.ignoreKeys ?? [])
+  const ignored = new Set(ignoredKeysOf(query?.conditions ?? []))
   const queryRows = (query?.conditions ?? []).map(condition => ({
     location: 'query' as ConditionLocation, condition, inert: inertAll || ignored.has(condition.key),
   }))
@@ -385,25 +386,86 @@ export function relocateCondition(match: MockMatchRule, row: ConditionRow, next:
   else match.headers.conditions.unshift({ name, op, value, ignoreCase, source })
 }
 
+/**
+ * 摘掉忽略行时把这个键从 derivation.autoIgnoredKeys 里一并抹掉：那份名单本身不参与匹配，
+ * 但 standard 档重建条件时拿的是「行上的忽略 ∪ 名单」，不抹就是界面上取消了忽略、下次切档又自己捞回来。
+ * 条件表的 ✕ 与稳定性面板的 ✕ 共用这一颗，两处才算同一件事。
+ */
+function dropAutoIgnoredKey(match: MockMatchRule, key: string): void {
+  const auto = match.derivation?.autoIgnoredKeys
+  if (auto == null) return
+  const index = auto.indexOf(key)
+  if (index >= 0) auto.splice(index, 1)
+}
+
 // 两个数组的元素类型不同，先同宽成 A|B 再按对象身份定位，否则 indexOf 的参数会被推成交集
 export function removeCondition(match: MockMatchRule, row: ConditionRow): void {
   const list: Array<MockQueryCondition | MockHeaderCondition> = row.location === 'query'
     ? match.query.conditions
     : match.headers.conditions
   const index = list.indexOf(row.condition)
-  if (index >= 0) list.splice(index, 1)
+  if (index < 0) return
+  list.splice(index, 1)
+  // 只有 Query 的忽略行与名单有关；搬到 Header 的那一行同理——它已经不在 Query 的忽略集里了，留名单里才是漏账
+  if (row.location === 'query' && (row.condition as MockQueryCondition).op === 'ignore') {
+    dropAutoIgnoredKey(match, conditionName(row))
+  }
 }
 
 export function addHeaderCondition(match: MockMatchRule, name: string = ''): MockHeaderCondition {
-  if (match.headers == null) match.headers = { ignoreKeys: [], conditions: [] }
+  if (match.headers == null) match.headers = { conditions: [] }
   const condition: MockHeaderCondition = { name, op: 'equals', value: '', source: 'manual' }
   // 与 addQueryCondition 同款：合表后两类新行都落在列表开头，切换位置也才有同一归宿
   match.headers.conditions.unshift(condition)
   return condition
 }
 
+/**
+ * 忽略行的唯一单行写入点：未命中面板的「忽略该参数」与手动加行都从这里进，同键已有忽略行时不重复插。
+ * 稳定性面板的批量键走 `applyAutoIgnoredKeys`——那颗追加到末尾（一批键插顶部会打乱手动行的次序），
+ * 这一颗插到顶部（要和「展开后第一眼就是它」对上）。
+ * 只有 Query 一条路径：Header 侧本期没有忽略语义，界面不给这一档运算符。
+ */
+export function addIgnoreRow(match: MockMatchRule, key: string): boolean {
+  const query = ensureQuery(match)
+  const rows = ignoreRowsOf([key], query.conditions, 'manual')
+  if (rows.length === 0) return false
+  query.conditions.unshift(...rows)
+  return true
+}
+
+/**
+ * 「取消忽略」的删除侧：只摘该键的忽略行，同键的取值行原地复原——并表前名单删掉即条件复原，
+ * 这份语义靠「两种行本来就分着躺」才留得住，删成「按键删光所有行」就把取值条件一起删了。
+ */
+export function removeIgnoreRow(match: MockMatchRule, key: string): boolean {
+  const rows = match?.query?.conditions
+  if (rows == null) return false
+  // 倒序摘干净同键的每一行忽略：外部包或手改 JSON 可以留下重复行，只摘第一条会让「取消忽略」看着没反应
+  let removed = false
+  for (let i = rows.length - 1; i >= 0; i--) {
+    if (rows[i].op === 'ignore' && rows[i].key === key) {
+      rows.splice(i, 1)
+      removed = true
+    }
+  }
+  // 按键取消忽略要的是「这枚键不再被忽略」，所以没行可删也抹账，不留一份下次切到 standard 档会捞回来的名单
+  dropAutoIgnoredKey(match, key)
+  return removed
+}
+
+/**
+ * 运算符下拉按参数位置分流：忽略档只给 Query 行。
+ * 行上已经带着忽略时仍把它列回选项——从 Query 搬到 Header 的那一行否则显示成空白格，
+ * 用户看不见是哪一行的哪一格让保存失败，也改不掉它。
+ */
+export function operatorKeysFor(location: ConditionLocation, current?: MockQueryOperator): MockQueryOperator[] {
+  if (location === 'query' || current === 'ignore') return [...QUERY_OPERATORS]
+  return QUERY_OPERATORS.filter(it => it !== 'ignore')
+}
+
 export function operatorNeedsValue(op: MockQueryOperator): boolean {
-  return op !== 'exists' && op !== 'notExists'
+  return !isValuelessOperator(op)
 }
 
 /** 测试匹配默认填充录制时的 Method + URL */

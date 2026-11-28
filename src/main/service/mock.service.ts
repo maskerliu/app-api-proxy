@@ -4,7 +4,8 @@ import type {
   AnalyzeMockRequest, AnalyzeMockResponse, MatchMockRequest, MatchMockResponse, MockHitMeta,
   MockMatchWarning, RevertMockRequest,
 } from '@shared/mock.models'
-import { MOCK_RECORD_REJECT_LIMIT, levelOf } from '@shared/mock.models'
+import { MOCK_RECORD_REJECT_LIMIT, ignoredKeysOf, levelOf } from '@shared/mock.models'
+
 import { MockError } from '@shared/mock.errors'
 import { normalizeMockRecord, sanitizeResponseHeaders, validateMockRecord } from '@shared/mock.validation'
 import { IOC_TYPES } from "../constants"
@@ -113,7 +114,7 @@ export class MockService {
   }
 
   private hitMeta(record: ProxyMock.MockRecord, result: CacheMatchResult): MockHitMeta {
-    const ignoredKeys = record.match?.query?.ignoreKeys ?? []
+    const ignoredKeys = ignoredKeysOf(record.match?.query?.conditions)
     return {
       hit: true,
       recordId: record.id,

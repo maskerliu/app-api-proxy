@@ -7,7 +7,9 @@ export const MOCK_ANY_METHOD = 'ANY'
 export const MOCK_METHODS = ['ANY', 'GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'] as const
 export const MOCK_PATH_TYPES = ['exact', 'prefix', 'glob', 'regex'] as const
 export const MOCK_MATCH_LEVELS = ['loose', 'standard', 'strict', 'custom'] as const
-export const MOCK_QUERY_OPERATORS = ['equals', 'regex', 'exists', 'notExists'] as const
+export const MOCK_QUERY_OPERATORS = ['equals', 'regex', 'exists', 'notExists', 'ignore'] as const
+/** 无值运算符：只判键本身，取值恒空串；判断只写这一处，禁止再各写 exists/notExists 字面量 */
+export const MOCK_VALUELESS_OPERATORS = ['exists', 'notExists', 'ignore'] as const
 
 /** 正则 pattern 长度上限；运行期被匹配 Path 截断到 2,048 字符 */
 export const MOCK_MAX_PATTERN_LENGTH = 200
@@ -61,7 +63,6 @@ export interface MockQueryCondition {
 
 export interface MockQueryMatch {
   mode: 'ignore' | 'match'
-  ignoreKeys: string[]
   conditions: MockQueryCondition[]
   allowExtra: boolean
   multiValue: MockMultiValueMode
@@ -76,7 +77,6 @@ export interface MockHeaderCondition {
 }
 
 export interface MockHeaderMatch {
-  ignoreKeys: string[]
   conditions: MockHeaderCondition[]
 }
 
@@ -223,6 +223,7 @@ export interface MockDefaultMatchInput {
   path: string
   pathType?: PathMatchType
   query?: MockQueryCondition[]
+  /** 每个键生成一条忽略行，与 query 里的行同列表；同键已有忽略行时不重复插 */
   ignoreKeys?: string[]
   allowExtra?: boolean
   multiValue?: MockMultiValueMode
@@ -273,6 +274,9 @@ export interface MockMigrationReportItem {
   pathParameterized: boolean
   invalidReason?: string
   revertedAt?: number
+  /** v5 搬运条目：这条记录搬了几行忽略、丢了几条 Header 名单；只换承载、没做任何自动放宽 */
+  ignoreRowsLifted?: number
+  headerIgnoreKeysDropped?: number
 }
 
 export interface MockMigrationDuplicate {
@@ -296,6 +300,13 @@ export interface MigrationReport {
   /** 迁移耗时与主进程堆峰值，供复核页与压测报告展示 */
   durationMs?: number
   peakHeapUsedMb?: number
+  /**
+   * v5 搬运计数：搬成忽略行的键数 / 丢弃的 Header 名单键数。
+   * 不复用 `autoIgnoredKeyCount`——报告是当次快照，同一个数字在两份报告里不能指两件事。
+   * 只进报告文档：复核页在渲染层零调用方，这两个数今天没有界面出口。
+   */
+  ignoreRowsLifted?: number
+  headerIgnoreKeysDropped?: number
 }
 
 export interface RevertMockRequest {
@@ -308,6 +319,35 @@ export interface RevertMockResponse {
   reverted: number
   failed: Array<{ recordId: string; reason: string }>
   duplicateDisabled?: string[]
+}
+
+/** 该运算符是否需要取值；忽略行与存在性两档同为无值 */
+export function isValuelessOperator(op?: string): boolean {
+  return (MOCK_VALUELESS_OPERATORS as readonly string[]).includes(String(op ?? ''))
+}
+
+/**
+ * 名单键转忽略行：同键已有忽略行则跳过（重复执行不重复插行）。
+ * 取值条件行与忽略行可以同键并存，以忽略行为准，这里不删任何一行。
+ */
+export function ignoreRowsOf(keys?: Array<string | null | undefined>, existing?: MockQueryCondition[],
+  source?: MockConditionSource): MockQueryCondition[] {
+  const taken = new Set((existing ?? []).filter(it => it.op === 'ignore').map(it => it.key))
+  return uniqueStrings(keys)
+    .filter(key => !taken.has(key))
+    .map(key => ({ key, op: 'ignore', value: '', ignoreCase: false, source }))
+}
+
+/**
+ * 忽略行的键：与 `ignoreRowsOf` 是一对（那颗写、这颗读），并表后「哪些键被忽略」只从条件表派生。
+ * 取值行与忽略行同键并存时这里仍返回该键——忽略优先，见技术设计 D2。
+ */
+export function ignoredKeysOf(rows?: ReadonlyArray<{ key?: string; op?: string } | null | undefined>): string[] {
+  const keys: string[] = []
+  for (const row of rows ?? []) {
+    if (row?.op === 'ignore') keys.push(row.key)
+  }
+  return uniqueStrings(keys)
 }
 
 export function normalizeMethod(method?: string): string {
@@ -337,7 +377,8 @@ export function uniqueStrings(values?: Array<string | null | undefined>): string
 }
 
 export function createDefaultMatch(input: MockDefaultMatchInput): MockMatchRule {
-  const conditions = (input?.query ?? []).map(it => ({
+  const source = input?.source ?? 'manual'
+  const conditions: MockQueryCondition[] = (input?.query ?? []).map(it => ({
     key: String(it.key ?? ''),
     op: it.op ?? 'equals',
     value: it.value == null ? '' : String(it.value),
@@ -345,7 +386,10 @@ export function createDefaultMatch(input: MockDefaultMatchInput): MockMatchRule 
     source: it.source,
   }))
   const ignoreKeys = uniqueStrings(input?.ignoreKeys)
-  const hasQuery = conditions.length > 0
+  // 忽略行插在列表顶部，与界面加行同一口径；条件之间是 AND，顺序无语义
+  const rows: MockQueryCondition[] = [...ignoreRowsOf(ignoreKeys, conditions, source), ...conditions]
+  // 只剩忽略行时 Query 仍算「不参与匹配」：mode 那一档是界面上的开关，与行级忽略是两层语义
+  const hasQuery = rows.some(it => it.op !== 'ignore')
 
   return {
     version: 1,
@@ -358,20 +402,18 @@ export function createDefaultMatch(input: MockDefaultMatchInput): MockMatchRule 
     ignoreTrailingSlash: true,
     query: {
       mode: hasQuery ? 'match' : 'ignore',
-      ignoreKeys,
-      conditions,
+      conditions: rows,
       allowExtra: input?.allowExtra !== false,
       multiValue: input?.multiValue === 'all' ? 'all' : 'any',
     },
     headers: {
-      ignoreKeys: [],
       conditions: (input?.headerConditions ?? []).map(it => ({ ...it, name: String(it.name ?? '') })),
     },
     body: { mode: 'ignore' },
     priority: input?.priority ?? null,
     enabled: true,
     derivation: {
-      source: input?.source ?? 'manual',
+      source,
       autoIgnoredKeys: [...ignoreKeys],
       suggestions: [],
       pathParameterized: false,

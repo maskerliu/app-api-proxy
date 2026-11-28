@@ -25,6 +25,8 @@ function conditionSignature(match: MockQueryMatch): Set<string> {
   const result = new Set<string>()
   if (match.mode !== 'match') return result
   for (const condition of match.conditions ?? []) {
+    // 忽略行不是「要求」：把它算进签名，带忽略行的宽规则就不再覆盖窄规则，遮蔽告警漏报
+    if (condition.op === 'ignore') continue
     result.add(`${condition.key}\u0000${condition.op}\u0000${condition.value}\u0000${condition.ignoreCase ? 1 : 0}`)
   }
   return result

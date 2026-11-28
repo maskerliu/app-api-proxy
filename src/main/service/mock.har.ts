@@ -388,7 +388,7 @@ function responseOf(entry: HarEntry, contentType: string): { response: ProxyMock
 /**
  * 附录 B.3 的字段映射。**match 一律由既有的派生层产出**（`mock.derive.ts` 的 `analyzeMatchStability`，
  * 单条自成一组），因为这层要是自己拆一遍 URL，就会和匹配引擎的归一化结果分叉——症状是「导入了却不命中」。
- * 于是 host 恒为空串（Q2）、E2 高风险键剔进 `ignoreKeys`、E1 不自动忽略（单条没有跨录制证据）、
+ * 于是 host 恒为空串（Q2）、E2 高风险键落成一条忽略行、E1 不自动忽略（单条没有跨录制证据）、
  * ID 形态段只出建议（单条不会自动参数化）全部是派生层的既有行为，不是这里新写的规则。
  *
  * `postData` 不入库：B.3 写的落点 `source.requestBody` 在模型里不存在，且全站没有任何界面读 Mock 记录的请求体

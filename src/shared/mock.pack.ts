@@ -12,7 +12,14 @@ import { MOCK_SENSITIVE_HEADERS } from './http-header'
  */
 
 export const MOCK_PACK_FORMAT = 'appapi-mock-pack'
-export const MOCK_PACK_VERSION = 1
+/**
+ * v2 只改一件事：包里的 `match` 以条件表里的 `op:'ignore'` 行承载「忽略哪些 Query 键」，
+ * 不再写顶层 `query.ignoreKeys`。字段名、条数与体积上限都没动，所以 v1 包不需要单独的读分支——
+ * 升表发生在 `normalizeMatchRule` 里，包读入与库读取、渲染层保存走的是同一颗函数。
+ * 这条版本线与库内 `SCHEMA_VERSION`（当前 5）互不牵连：v1 包能导入 v5 库，反之亦然，
+ * 判兼容只认包里的 `version`，别拿 `appVersion` 或库版本猜。
+ */
+export const MOCK_PACK_VERSION = 2
 
 /** 包体积上限：与 MainServer 三类 body parser 的 `limit: '50mb'` 同值，改一处必须同步改另一处；multipart 侧只多留 1MB 余量 */
 export const MOCK_PACK_MAX_FILE_BYTES = 50 * 1024 * 1024
@@ -82,7 +89,7 @@ export interface MockPackRule {
   records: MockPackRecord[]
 }
 
-export interface MockPackV1 {
+export interface MockPack {
   format: string
   version: number
   appVersion?: string
@@ -425,7 +432,7 @@ export function describeValue(value: unknown): string {
  * 只判顶层结构与限额，字段级问题留给阶段二逐条处理（R4C-11）：一条被手改坏的记录不该把整包
  * 带崩，那与 4.4.7「单条失败跳过、其余继续」相反。
  */
-function assertMockPackEnvelope(value: unknown): MockPackV1 {
+function assertMockPackEnvelope(value: unknown): MockPack {
   if (!isRecord(value)) throw new MockError('packFormatUnknown', `top level is ${describeValue(value)}`)
   if (value.format !== MOCK_PACK_FORMAT) {
     throw new MockError('packFormatUnknown', `format=${describeValue(value.format)}`)
@@ -455,7 +462,7 @@ function assertMockPackEnvelope(value: unknown): MockPackV1 {
     throw new MockError('packRecordLimit', `records=${recordCount} limit=${MOCK_PACK_MAX_RECORDS}`)
   }
   // 阶段一只保证到这里：records[] 里的字段仍按外部输入看待，交给阶段二逐条校验
-  return value as unknown as MockPackV1
+  return value as unknown as MockPack
 }
 
 /**
@@ -464,7 +471,7 @@ function assertMockPackEnvelope(value: unknown): MockPackV1 {
  * 就等于为 50MB 的包凭空多备一份副本，而校验恰恰跑在最缺内存的时候。
  * 体积先于解析：过了上限的文件不该先被 `JSON.parse` 一遍再拒。
  */
-export function readMockPackText(text: string | undefined, byteSize: number): MockPackV1 {
+export function readMockPackText(text: string | undefined, byteSize: number): MockPack {
   if (byteSize > MOCK_PACK_MAX_FILE_BYTES) throw new MockError('packTooLarge', `bytes=${byteSize}`)
   // 空文件在 multipart 侧是刻意放行的（formidable 默认会用英文报错拒掉 0 字节），
   // 放行之后就由这里给出「没有任何可导入的条目」——见 base.router.parseMultipart 的同一句注释。
@@ -515,7 +522,7 @@ export interface MockPackRecordCheck {
  *
  * 不做「库内已有 + 待写入」的上限复核：那要读库，属阶段一之后、写库之前的 R4C-14（5.3 表第三行）。
  */
-export function validateMockPackRecords(pack: MockPackV1): MockPackRecordCheck {
+export function validateMockPackRecords(pack: MockPack): MockPackRecordCheck {
   const valid: MockPackLocatedRecord[] = []
   const issues: MockPackIssue[] = []
   let invalidCount = 0

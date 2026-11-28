@@ -67,10 +67,10 @@ describe('mapHarEntries：B.3 的字段映射', () => {
     assert.equal(match.query.mode, 'match')
   })
 
-  it('E2 高风险键剔出条件、记进 ignoreKeys，并留 autoIgnoredKeys 证据', () => {
+  it('E2 高风险键落成忽略行、不再产生取值条件，并留 autoIgnoredKeys 证据', () => {
     const match = recordOf(entry()).match
-    assert.deepEqual(match.query.conditions.map(it => it.key), ['page'], 'token 该被剔掉')
-    assert.deepEqual(match.query.ignoreKeys, ['token'])
+    // 忽略行插在列表顶部，与界面加行同一口径；token 那条的取值行不留——派生时它压根没进条件
+    assert.deepEqual(match.query.conditions.map(it => [it.key, it.op]), [['token', 'ignore'], ['page', 'equals']])
     assert.deepEqual(match.derivation.autoIgnoredKeys, ['token'])
     // E5：page 是业务语义键，永不自动忽略，只出建议
     assert.ok(match.derivation.suggestions.some(it => it.key === 'page' && it.evidence === 'E5'))
@@ -78,8 +78,8 @@ describe('mapHarEntries：B.3 的字段映射', () => {
 
   it('逐条分析，不许把整份文件当一组：E1 不自动忽略、Path 不自动参数化', () => {
     // 实测对照（两份同接口、filter 与 ID 段都不同）：攒成一组会得到
-    //   path `/v1/orders/*` + pathType glob + ignoreKeys [filter, token]
-    // 逐条才是 B.3 要的 `/v1/orders/123456` 精确匹配 + ignoreKeys 只有 token
+    //   path `/v1/orders/*` + pathType glob + 忽略行 [filter, token]
+    // 逐条才是 B.3 要的 `/v1/orders/123456` 精确匹配 + 忽略行只有 token
     const pair = parseHarEntries([
       {
         request: { method: 'GET', url: 'https://a/v1/orders/123456?filter=a&page=1&token=1', headers: [] },
@@ -98,9 +98,11 @@ describe('mapHarEntries：B.3 的字段映射', () => {
       const match = item.record.match
       assert.equal(match.path, expectedPaths[position], '自动参数化会把同接口的其他请求一起吞掉，B.3 明令单份 HAR 不做')
       assert.equal(match.pathType, 'exact')
-      assert.deepEqual(match.query.ignoreKeys, ['token'], '只有 E2 那批高风险键起作用')
-      // page 属 E5 语义键、filter 属 E1：单条没有跨录制证据，两者都只能留在条件里
-      assert.deepEqual(match.query.conditions.map(it => it.key).sort(), ['filter', 'page'])
+      assert.deepEqual(match.query.conditions.filter(it => it.op === 'ignore').map(it => it.key),
+        ['token'], '只有 E2 那批高风险键起作用')
+      // page 属 E5 语义键、filter 属 E1：单条没有跨录制证据，两者都只能留在取值条件里
+      assert.deepEqual(match.query.conditions.filter(it => it.op !== 'ignore').map(it => it.key).sort(),
+        ['filter', 'page'])
       assert.deepEqual(match.derivation.autoIgnoredKeys, ['token'])
       // 但建议照给，UI 才有的可「立即应用」
       assert.deepEqual(item.suggestion, { original: expectedPaths[position], suggested: '/v1/orders/*' })
@@ -293,7 +295,8 @@ describe('mapHarEntries：B.3 的字段映射', () => {
       response: { status: 200, headers: [{ name: 'content-type', value: 'text/plain' }], content: { size: 1, mimeType: 'text/plain', text: 'x' } },
     })
     const query = recordOf(dup).match.query
-    assert.deepEqual(query.conditions.map(it => [it.key, it.value]), [['tag', '1']])
+    // token 那条高风险键在表里是一条忽略行，这里只数取值行：重复键取的是首个值
+    assert.deepEqual(query.conditions.filter(it => it.op !== 'ignore').map(it => [it.key, it.value]), [['tag', '1']])
     assert.equal(query.multiValue, 'any')
   })
 
@@ -304,8 +307,7 @@ describe('mapHarEntries：B.3 的字段映射', () => {
     })
     const match = recordOf(withHash).match
     assert.equal(match.path, '/x')
-    assert.deepEqual(match.query.conditions, [])
-    assert.deepEqual(match.query.ignoreKeys, [])
+    assert.deepEqual(match.query.conditions, [], '取值行与忽略行都没有：整段 Query 被解析层当 fragment 截掉了')
   })
 
   it('相对地址照收，但 placeholder 主机名不许落进匹配条件', () => {

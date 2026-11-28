@@ -26,7 +26,10 @@
         <span class="miss-value mono truncate" v-tip="failure.expected">{{ failure.expected }}</span>
         <span class="miss-value mono truncate" v-tip="failure.actual">{{ failure.actual }}</span>
         <van-row class="miss-action" align="center" :wrap="false">
-          <van-button v-if="failure.key" size="mini" plain type="primary" @click="emit('ignore-key', failure)">
+          <!-- 「忽略该参数」只给 Query 那一维：Header 侧本期没有忽略语义，条件表也不给 Header 行这一档运算符，
+               在这里摆一颗按钮等于把一个点了没用的动作放在最像能解决问题位置上 -->
+          <van-button v-if="failure.key && failure.dimension === 'query'" size="mini" plain type="primary"
+            @click="emit('ignore-key', failure)">
             {{ $t('mock.miss.ignoreKey') }}
           </van-button>
           <van-button v-else-if="failure.detail === 'extraKeys'" size="mini" plain type="warning"

@@ -105,10 +105,20 @@ describe('R4C-10 包级校验：format / version / 体积 / 总条数 / 空包',
   })
 
   it('版本只认 pack.version：高于当前支持值才拒，appVersion 再高也不影响', () => {
+    // 这一句同时是包侧的降级边界：升级前的程序里 `MOCK_PACK_VERSION` 还是 1，读到本程序导出的 v2 包
+    // 就撞在同一条拒绝上（同一个 `packVersionUnsupported`，不分库与包）——「升级后导出的包与云备份旧版程序读不了」
+    // 因此是发布说明必须写明的一条，不是可选项
     const newer = JSON.stringify({
       format: MOCK_PACK_FORMAT, version: MOCK_PACK_VERSION + 1, appVersion: '99.0.0', rules: [ruleWith(1)]
     })
     expectPackCode('packVersionUnsupported', () => readMockPackText(newer, 60), `version=${MOCK_PACK_VERSION + 1}`)
+
+    // 支持区间是「1 ≤ version ≤ 当前」而不是「只认最新那一档」：忽略名单并入条件表只升了包版本、
+    // 没改任何字段名，v1 包仍在读入侧升成行，所以这里不给旧版本单开分支，也不许哪天把下限跟着版本一起抬
+    const legacy = readMockPackText(JSON.stringify({
+      format: MOCK_PACK_FORMAT, version: 1, appVersion: '1.0.5', rules: [ruleWith(1)]
+    }), 60)
+    assert.equal(legacy.version, 1, 'v1 包照常放行：包版本与库内 schema 版本是两条线')
 
     // 反向：包是旧程序导出的（appVersion 低）或压根没写 appVersion，都照常放行
     for (const appVersion of ['0.1.0', undefined]) {

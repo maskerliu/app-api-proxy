@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { describe, it } from 'node:test'
 import { MockError } from '@shared/mock.errors'
 import { MOCK_PACK_FORMAT, MOCK_PACK_VERSION, readMockPackText } from '@shared/mock.pack'
-import type { MockPackV1 } from '@shared/mock.pack'
+import type { MockPack } from '@shared/mock.pack'
 import {
   MOCK_SHARE_KEY_HEX, MOCK_SHARE_MANIFEST_VERSION, MOCK_SHARE_MAX_FILE_BYTES, MOCK_SHARE_MAX_SCENES,
   MOCK_SHARE_MAX_SCENE_BYTES, MOCK_SHARE_MAX_SHARDS,
@@ -22,7 +22,7 @@ const RECORDS = [
   { id: 'r3', name: '丙', response: { status: 200, body: 'c' } },
 ]
 
-function packOf(records: unknown[], rule: Record<string, unknown> = { id: 'rule-1', name: '订单中心' }): MockPackV1 {
+function packOf(records: unknown[], rule: Record<string, unknown> = { id: 'rule-1', name: '订单中心' }): MockPack {
   return {
     format: MOCK_PACK_FORMAT,
     version: MOCK_PACK_VERSION,

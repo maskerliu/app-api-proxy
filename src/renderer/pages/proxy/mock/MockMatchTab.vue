@@ -1,24 +1,25 @@
 <template>
   <div class="match-tab">
-    <!-- 记录级启用在档位之前：导入的记录一律带着停用标记落库，这一枚是把它打开的唯一入口，
+    <!-- 记录级启用与档位同属「这条记录怎么用」，2026-11-25 合成一张卡（改前启用独占一张只有一行的卡、档位裸在卡外）。
+         启用仍排在档位之前：导入的记录一律带着停用标记落库，这一枚是把它打开的唯一入口，
          放在档位后面会让人以为档位才是这条记录开不开的关键 -->
     <div class="section-card">
-      <van-row class="switch-row" align="center" :wrap="false">
+      <van-row class="switch-row enabled-row" align="center" :wrap="false">
         <span class="row-label">{{ $t('mock.match.enabled') }}</span>
-        <van-switch :model-value="match.enabled !== false" size="var(--app-switch-size)" @update:model-value="toggleEnabled" />
         <span class="switch-hint hint">{{ $t('mock.match.enabledHint') }}</span>
+        <van-switch :model-value="match.enabled !== false" size="var(--app-switch-size)" @update:model-value="toggleEnabled" />
       </van-row>
-    </div>
 
-    <van-row class="level-bar" align="center">
-      <span class="bar-label">{{ $t('mock.match.levelLabel') }}</span>
-      <van-radio-group :model-value="currentLevel" direction="horizontal" class="level-chips"
-        @update:model-value="onLevelClick">
-        <van-radio v-for="level in MATCH_LEVELS" :key="level" :name="level">{{ $t(`mock.match.level.${level}`)
-        }}</van-radio>
-      </van-radio-group>
-    </van-row>
-    <p class="level-hint hint">{{ $t(`mock.match.levelHint.${currentLevel}`) }}</p>
+      <van-row class="level-bar" align="center">
+        <span class="bar-label">{{ $t('mock.match.levelLabel') }}</span>
+        <van-radio-group :model-value="currentLevel" direction="horizontal" class="level-chips"
+          @update:model-value="onLevelClick">
+          <van-radio v-for="level in MATCH_LEVELS" :key="level" :name="level">{{ $t(`mock.match.level.${level}`)
+          }}</van-radio>
+        </van-radio-group>
+      </van-row>
+      <p class="level-hint hint">{{ $t(`mock.match.levelHint.${currentLevel}`) }}</p>
+    </div>
 
     <van-row v-if="pending != null" class="section-card is-primary level-preview" align="center" :wrap="false">
       <div v-if="pending.reason === 'sourceMissing'" class="preview-warn">
@@ -79,48 +80,25 @@
       </van-row>
     </div>
 
-    <div ref="querySection" class="section-card">
-      <!-- 两个 radio 换成一枚开关：引擎在 ignore 档是整段放行 Query（testQuery 第一句就 return true），
-           「忽略 / 匹配」那对词只报了档位名，没说清「匹配」这一档其实还要看下面的条件与忽略名单；
-           开关的「参与 / 不参与」直接对上代码里的行为，标题随之换成开关的宾语。 -->
-      <van-row class="section-title" align="center" justify="space-between" :wrap="false">
-        <span>{{ $t('mock.match.queryMode') }}</span>
+    <!-- 「Query 参数参与匹配」与「匹配条件」原是两张卡。并表之后忽略成了条件表里的一行，两块的归属本就重合，
+         再分两卡会把 Header 条件挂到 Query 名下；这里合成一张，主开关降为卡内第一行（开关仍顶到行尾，与改前卡标题那一排同法），
+         条件表的折叠标题留在下方。折叠只收条件行，不收开关与说明——
+         开关关掉时「这段其实不生效」必须一眼读得到，抽走控件会让卡片高度随开关跳。 -->
+    <div ref="conditionsSection" class="section-card">
+      <!-- 这一枚原是两张 radio（「忽略 / 匹配」），换开关是因为引擎在 ignore 档整段放行 Query（testQuery 第一句就
+           return true），「参与 / 不参与」才对得上代码 -->
+      <van-row class="switch-row query-mode-row" align="center" justify="space-between" :wrap="false">
+        <span class="row-label">{{ $t('mock.match.queryMode') }}</span>
         <van-switch :model-value="queryParticipate" size="var(--app-switch-size)" @update:model-value="toggleQueryMode" />
       </van-row>
-      <!-- 说明常驻且两态各一句：关着的这一句要让忽略名单和条件自己承认不生效，否则界面看着还像在工作 -->
+      <!-- 说明常驻且两态各一句：关着的这一句要让忽略行和条件自己承认不生效，否则界面看着还像在工作 -->
       <p class="query-hint hint">{{ queryModeHint }}</p>
-
-      <!-- 关闭态整块置灰而不是抽走：名单里的手动键是规则的一部分，藏起来会让人以为数据丢了；
-           置灰只收视觉，编辑路径全断（输入框 disabled、「+」走不可用态、「✕」不渲染），
-           因此也不会顺带 touch() 把档位无故改成自定义。 -->
-      <div class="sub-block" :class="{ 'is-inert': !queryParticipate }">
-        <van-row class="sub-head" align="center" :wrap="false">
-          <span class="sub-title">{{ $t('mock.match.queryIgnoreKeys') }}</span>
-          <van-tag round>{{ match.query.ignoreKeys.length }}</van-tag>
-          <van-field v-model="newIgnoreKey" class="control-field add-input" :disabled="!queryParticipate"
-            :placeholder="$t('mock.match.addKeyPlaceholder')" @keyup.enter="addIgnoreKey" />
-          <van-icon name="plus" class="icon-action action-glyph"
-            :class="queryParticipate && newIgnoreKey.trim() !== '' ? 'action-glyph--primary' : 'action-glyph--disabled'"
-            @click="addIgnoreKey" />
-        </van-row>
-        <!-- 居中不是排版偏好：.tag-list 的 min-height 是空列表占位，换行 row 默认会把标签拉到那个高度 -->
-        <van-row class="tag-list" align="center">
-          <van-tag v-for="key in match.query.ignoreKeys" :key="key" :closeable="queryParticipate"
-            :type="ignoreSource(key) === 'suggestion' ? 'warning' : 'primary'" plain
-            v-tip="$t(`mock.match.ignoreSource.${ignoreSource(key)}`)" @close="removeIgnoreKey(key)">
-            {{ key }}
-          </van-tag>
-          <span v-if="match.query.ignoreKeys.length === 0" class="empty-tip hint">
-            {{ $t('mock.match.queryIgnoreEmpty') }}
-          </span>
-        </van-row>
-      </div>
 
       <div v-if="queryParticipate" class="sub-block">
         <van-row class="switch-row" align="center" :wrap="false">
           <span class="row-label">{{ $t('mock.match.queryAllowExtra') }}</span>
-          <van-switch v-model="match.query.allowExtra" size="var(--app-switch-size)" @change="touch" />
           <span class="switch-hint hint">{{ $t('mock.match.queryAllowExtraHint') }}</span>
+          <van-switch v-model="match.query.allowExtra" size="var(--app-switch-size)" @change="touch" />
         </van-row>
         <van-row class="switch-row" align="center" :wrap="false">
           <span class="row-label">{{ $t('mock.match.queryMultiValue') }}</span>
@@ -131,48 +109,48 @@
           </van-radio-group>
         </van-row>
       </div>
-    </div>
 
-    <div ref="conditionsSection" class="section-card">
-      <van-collapse v-model="expandedSections" :border="false" class="condition-collapse">
-        <van-collapse-item :name="CONDITIONS_PANEL" :border="false">
-          <template #title>
-            <van-row class="collapse-title" align="center" :wrap="false">
-              <span class="sub-title">{{ $t('mock.match.conditions') }}</span>
-              <van-tag round type="primary">{{ conditionRows.length }}</van-tag>
-              <!-- 置灰必须自己说明自己，否则看上去像控件坏了；折叠态也要看得到，所以写在标题行而不是面板内 -->
-              <span v-if="inertCount > 0" class="inert-hint hint truncate" v-tip="inertHintText">{{ inertHintText }}</span>
+      <div class="sub-block">
+        <van-collapse v-model="expandedSections" :border="false" class="condition-collapse">
+          <van-collapse-item :name="CONDITIONS_PANEL" :border="false">
+            <template #title>
+              <van-row class="collapse-title" align="center" :wrap="false">
+                <span class="sub-title">{{ $t('mock.match.conditions') }}</span>
+                <van-tag round type="primary">{{ conditionRows.length }}</van-tag>
+                <!-- 置灰必须自己说明自己，否则看上去像控件坏了；折叠态也要看得到，所以写在标题行而不是面板内 -->
+                <span v-if="inertCount > 0" class="inert-hint hint truncate" v-tip="inertHintText">{{ inertHintText }}</span>
+              </van-row>
+            </template>
+            <template #right-icon>
+              <van-icon name="plus" class="icon-action action-glyph action-glyph--primary"
+                v-tip="$t('mock.match.addCondition')" @click.stop="onAddCondition" />
+            </template>
+            <div v-if="conditionRows.length === 0" class="empty-tip hint">{{ $t('mock.match.conditionEmpty') }}</div>
+            <van-row v-for="(row, idx) in conditionRows" :key="idx" class="condition-row"
+              :class="{ 'is-inert': row.inert }" align="center" :wrap="false">
+              <mini-select :model-value="row.location" class="match-select location-select" :options="locationOptions"
+                font-size="md" @change="onLocationChange(row, $event)" />
+              <van-field :model-value="conditionName(row)" class="control-field condition-key"
+                :placeholder="$t(row.location === 'header' ? 'mock.match.headerName' : 'mock.match.conditionKey')"
+                @update:model-value="onRowName(row, $event)" />
+              <mini-select v-model="row.condition.op" class="match-select op-select" :options="operatorOptions(row)"
+                font-size="md" @change="touch" />
+              <!-- 值列常驻：随运算符拆掉整列会把行末宽度腾出来，键名列与删除钮都跟着平移 -->
+              <van-field v-model="row.condition.value" class="control-field condition-value" :disabled="!needsValue(row)"
+                :placeholder="$t(needsValue(row) ? 'mock.match.conditionValue' : 'mock.match.conditionValueSkip')"
+                @update:model-value="touch" />
+              <van-icon name="cross" class="icon-action row-delete" @click="removeRow(row)" />
             </van-row>
-          </template>
-          <template #right-icon>
-            <van-icon name="plus" class="icon-action action-glyph action-glyph--primary"
-              v-tip="$t('mock.match.addCondition')" @click.stop="onAddCondition" />
-          </template>
-          <div v-if="conditionRows.length === 0" class="empty-tip hint">{{ $t('mock.match.conditionEmpty') }}</div>
-          <van-row v-for="(row, idx) in conditionRows" :key="idx" class="condition-row"
-            :class="{ 'is-inert': row.inert }" align="center" :wrap="false">
-            <mini-select :model-value="row.location" class="match-select location-select" :options="locationOptions"
-              font-size="md" @change="onLocationChange(row, $event)" />
-            <van-field :model-value="conditionName(row)" class="control-field condition-key"
-              :placeholder="$t(row.location === 'header' ? 'mock.match.headerName' : 'mock.match.conditionKey')"
-              @update:model-value="onRowName(row, $event)" />
-            <mini-select v-model="row.condition.op" class="match-select op-select" :options="operatorOptions"
-              font-size="md" @change="touch" />
-            <!-- 值列常驻：随运算符拆掉整列会把行末宽度腾出来，键名列与删除钮都跟着平移 -->
-            <van-field v-model="row.condition.value" class="control-field condition-value" :disabled="!needsValue(row)"
-              :placeholder="$t(needsValue(row) ? 'mock.match.conditionValue' : 'mock.match.conditionValueSkip')"
-              @update:model-value="touch" />
-            <van-icon name="cross" class="icon-action row-delete" @click="removeRow(row)" />
-          </van-row>
-          <van-row v-if="querySuggestions.length > 0" class="suggest-row" align="center">
-            <span class="hint">{{ $t('mock.match.querySuggest') }}</span>
-            <van-tag v-for="item in querySuggestions" :key="item.key" type="primary" class="suggest-tag query-suggest truncate"
-              v-tip="`${item.key}=${item.value}`" @click="addQuerySuggestion(item)">
-              {{ item.key }}={{ item.value }}
-            </van-tag>
-          </van-row>
-        </van-collapse-item>
-      </van-collapse>
+            <van-row v-if="querySuggestions.length > 0" class="suggest-row" align="center">
+              <span class="hint">{{ $t('mock.match.querySuggest') }}</span>
+              <van-tag v-for="item in querySuggestions" :key="item.key" type="primary" class="suggest-tag query-suggest truncate"
+                v-tip="`${item.key}=${item.value}`" @click="addQuerySuggestion(item)">
+                {{ item.key }}={{ item.value }}
+              </van-tag>
+            </van-row>
+          </van-collapse-item>
+        </van-collapse>
+      </div>
     </div>
 
     <div class="section-card">
@@ -247,13 +225,14 @@ import MockMissPanel from './MockMissPanel.vue'
 import MockStabilityPanel from './MockStabilityPanel.vue'
 import type { ConditionLocation, ConditionRow, LevelPresetPreview, QuerySuggestion } from './match'
 import {
+  addHeaderCondition,
+  addIgnoreRow,
   addQueryCondition,
-  applyQuerySuggestion, conditionName, conditionRowsOf, diffLinesOf, ensureRecordMatch, ignoreSourceOf,
+  applyQuerySuggestion, conditionName, conditionRowsOf, diffLinesOf, ensureRecordMatch,
   MATCH_LEVELS, MATCH_METHODS,
-  operatorNeedsValue, orderingLabelKey,
+  operatorKeysFor, operatorNeedsValue, orderingLabelKey,
   PATH_TYPES,
   previewLevel,
-  QUERY_OPERATORS,
   querySuggestionsOf, relocateCondition, removeCondition,
   setConditionName, testSeedOf,
 } from './match'
@@ -266,11 +245,12 @@ const CONDITION_LOCATIONS: ConditionLocation[] = ['query', 'header']
 const hostField = ref<FieldInstance>()
 const pathField = ref<FieldInstance>()
 const priorityField = ref<FieldInstance>()
-const querySection = ref<HTMLElement>()
 const conditionsSection = ref<HTMLElement>()
-const newIgnoreKey = ref('')
 // 折叠面板名：模板的 :name 与点「+」时的自动展开取同一个值，写两处必然漂移
 const CONDITIONS_PANEL = 'matchConditions'
+// 「+」新行的归属：跟最近一次动过的条件位置走，没动过就默认 Query。
+// 记位置而不是记焦点——位置下拉本身已经把「用户刚才在哪一侧」说清楚了，再挂一层焦点监听只是换个来源读同一件事。
+const lastConditionLocation = ref<ConditionLocation>('query')
 // 默认折叠：折叠态也看得出条数与「几条不参与匹配」（说明已挪到标题行），面板只在选择档位后再点开
 const expandedSections = ref<string[]>([])
 const priorityText = ref('')
@@ -290,9 +270,9 @@ const methodOptions = computed(() => MATCH_METHODS.map(value => ({ value, label:
 const pathTypeOptions = computed(() => PATH_TYPES.map(value => ({
   value, label: t(`mock.match.pathTypes.${value}`)
 })))
-const operatorOptions = computed(() => QUERY_OPERATORS.map(value => ({
+const operatorOptions = (row: ConditionRow) => operatorKeysFor(row.location, row.condition.op).map(value => ({
   value, label: t(`mock.match.op.${value}`)
-})))
+}))
 const locationOptions = computed(() => CONDITION_LOCATIONS.map(value => ({
   value, label: t(`mock.match.location.${value}`)
 })))
@@ -300,7 +280,7 @@ const locationOptions = computed(() => CONDITION_LOCATIONS.map(value => ({
 const conditionRows = computed(() => conditionRowsOf(match.value))
 const needsValue = (row: ConditionRow) => operatorNeedsValue(row.condition.op)
 const inertCount = computed(() => conditionRows.value.filter(row => row.inert).length)
-// Query 参数到底参不参与匹配，界面只认这一处：标题行的开关、子块置灰、说明选句、折叠标题的置灰提示全读它
+// Query 参数到底参不参与匹配，界面只认这一处：卡内第一行的开关、说明选句、条件行的置灰与折叠标题的置灰提示全读它
 const queryParticipate = computed(() => match.value?.query?.mode === 'match')
 const queryModeHint = computed(() => t(queryParticipate.value
   ? 'mock.match.queryModeOn'
@@ -381,9 +361,6 @@ function onMultiValueChange(value: MockMultiValueMode) {
   touch()
 }
 
-// 模板只关心当前匹配条件，来源判断本身在 match.ts 里
-const ignoreSource = (key: string) => ignoreSourceOf(match.value, key)
-
 function onLevelClick(level: MockMatchLevel) {
   if (match.value == null) return
   const preview = previewLevel(level, props.record)
@@ -411,24 +388,6 @@ function restorePath() {
   touch()
 }
 
-function addIgnoreKey() {
-  // 裸图标没有 disabled 属性，灰掉的那一枚照样点得进来：守卫必须和「+」上挂的不可用态同一个条件，
-  // 否则关闭态下会往一份根本不参与匹配的名单里塞键，还顺手把档位改成自定义
-  if (!queryParticipate.value) return
-  const key = newIgnoreKey.value.trim()
-  if (key === '' || match.value == null) return
-  if (match.value.query.ignoreKeys.indexOf(key) === -1) match.value.query.ignoreKeys.push(key)
-  newIgnoreKey.value = ''
-  touch()
-}
-
-function removeIgnoreKey(key: string) {
-  if (match.value == null) return
-  const index = match.value.query.ignoreKeys.indexOf(key)
-  if (index >= 0) match.value.query.ignoreKeys.splice(index, 1)
-  touch()
-}
-
 // 折叠态下只改数据不出图，写条件前先把这一栏展开
 function expandConditions() {
   if (expandedSections.value.indexOf(CONDITIONS_PANEL) === -1) {
@@ -439,7 +398,8 @@ function expandConditions() {
 function onAddCondition() {
   if (match.value == null) return
   expandConditions()
-  addQueryCondition(match.value)
+  if (lastConditionLocation.value === 'header') addHeaderCondition(match.value)
+  else addQueryCondition(match.value)
   touch()
 }
 
@@ -448,6 +408,7 @@ function addQuerySuggestion(item: QuerySuggestion) {
   if (match.value.query.conditions.some(it => it.key === item.key)) return
   expandConditions()
   applyQuerySuggestion(match.value, item)
+  lastConditionLocation.value = 'query'
   touch()
 }
 
@@ -455,6 +416,7 @@ function addQuerySuggestion(item: QuerySuggestion) {
 function onLocationChange(row: ConditionRow, value: string) {
   if (match.value == null) return
   relocateCondition(match.value, row, value as ConditionLocation)
+  lastConditionLocation.value = value as ConditionLocation
   touch()
 }
 
@@ -526,10 +488,10 @@ async function runTest() {
 // 测试面板中的「忽略该参数」写回当前草稿，保存后即可命中
 function onIgnoreMissKey(failure: MockMissFailure) {
   if (match.value == null || failure?.key == null) return
-  const target = failure.dimension === 'header'
-    ? match.value.headers.ignoreKeys
-    : match.value.query.ignoreKeys
-  if (target.indexOf(failure.key) === -1) target.push(failure.key)
+  addIgnoreRow(match.value, failure.key)
+  lastConditionLocation.value = 'query'
+  // 忽略行藏在折叠面板里，不展开就等于点完只有一句提示、看不出数据改了哪
+  expandConditions()
   touch()
   testMiss.value = null
   showNotify({ message: t('mock.match.ignoreApplied', { key: failure.key }), type: 'success', duration: 800 })
@@ -548,7 +510,7 @@ function onLoosen() {
 function focusField(code: string, field?: string) {
   if (match.value == null) ensureMatch()
   if (code === 'methodInvalid') {
-    querySection.value?.scrollIntoView({ block: 'nearest' })
+    conditionsSection.value?.scrollIntoView({ block: 'nearest' })
     return
   }
   if (code === 'hostInvalid') {
@@ -567,19 +529,21 @@ function focusField(code: string, field?: string) {
     focusConditions()
     return
   }
-  querySection.value?.scrollIntoView({ block: 'nearest' })
-  nextTick(() => {
-    const input = querySection.value?.querySelector('input') as HTMLInputElement
-    input?.focus()
-  })
+  // Query 侧其它错误（如 queryModeInvalid）只把本卡滚进视野，不聚焦：那一档的控件是主开关，而 Vant 的开关渲染成
+  // div[role=switch]、卡里没有属于它的 input。改前这张 Query 卡里还有忽略名单的输入框可指，名单并入条件表之后就
+  // 一直是空查；并卡之后同一句会落到条件表第一行的键名框——错误说的是档位，光标却跳进条件行，所以宁可只滚。
+  // 要真聚焦控件得改指 .query-mode-row .van-switch（它是 tabindex=0 可聚焦的）。
+  conditionsSection.value?.scrollIntoView({ block: 'nearest' })
 }
 
-// 折叠起来就没有 input 可聚焦，定位前先展开
+// 折叠起来就没有条件行可定位，先展开再找。
+// 选择器点明 .condition-row：条件校验的错要落进的就是那一行，不靠「卡里第一个 input 恰好是它」这个巧合——
+// 并卡之后这张卡上方还摆着 Query 的开关与说明，那两样在 Vant 4 里都不产出 input，所以今天两种写法确实等价。
 function focusConditions() {
   expandConditions()
   conditionsSection.value?.scrollIntoView({ block: 'nearest' })
   nextTick(() => {
-    const input = conditionsSection.value?.querySelector('input') as HTMLInputElement
+    const input = conditionsSection.value?.querySelector('.condition-row input') as HTMLInputElement
     input?.focus()
   })
 }
@@ -618,9 +582,12 @@ defineExpose({ focusField })
   font-size: var(--van-font-size-md);
 }
 
+/* 两行同卡之后，档位行的上距从跨卡的 sp-lg 收到 sp-md：启用与档位读成一组「这条记录怎么用」，
+   留 sp-lg 会被读成两组（同卡内 .sub-block 那档间距是带分隔线的，这里没有线）。
+   列间距仍 sp-lg，与卡片外那几行的标签列同节奏。 */
 .level-bar {
   gap: var(--app-sp-lg);
-  margin-top: var(--app-sp-lg);
+  margin-top: var(--app-sp-md);
 }
 
 .level-chips {
@@ -674,8 +641,16 @@ defineExpose({ focusField })
   margin-bottom: var(--app-sp-md);
 }
 
-/* 与 `.level-hint` 同款：负 margin 把标题行那 sp-md 吃掉一档，说明才贴得住自己的开关；
-   相邻外边距是正档取大 + 负档取小，净间隙 = sp-md − sp-xs = md×0.3，各字号档同比缩放。 */
+/* 主开关行由「卡标题」降为卡内第一行：水平排法照卡标题那一排（标签靠左、开关顶到行尾），
+   与下方 allowExtra / multiValue 两行同竖线——见 `.sub-block .switch-row > .van-switch` 那条。
+   下方沟道照原来 `.section-title` 的 sp-md 留着，`.query-hint` 那句负 margin 的算法才与改前一致。 */
+.query-mode-row {
+  margin-bottom: var(--app-sp-md);
+}
+
+/* 与 `.level-hint` 同款：负 margin 把上一行那 sp-md 吃掉一档，说明才贴得住自己的开关；
+   相邻外边距是正档取大 + 负档取小，净间隙 = sp-md − sp-xs = md×0.3，各字号档同比缩放。
+   并卡之前这 sp-md 由 global 的 `.section-title` 给，现在由上面 `.query-mode-row` 给，算法没变。 */
 .query-hint {
   margin: calc(var(--app-sp-xs) * -1) 0 0;
 }
@@ -711,20 +686,9 @@ defineExpose({ focusField })
 /* 下划线控件的外观（高 / 左右内边距 / 下边那条约 1px 的线）与 Field 内部适配见 global.css 的 .control-field，
    这里只留每一格在行里占多宽 */
 .match-field,
-.path-input,
-.add-input {
+.path-input {
   flex: 1 1 auto;
   min-width: 0;
-}
-
-/* 忽略参数的输入框不再吃满整行：宽度取下方条件表「参数名」列那一档（26% 列宽在 md*11 上下），
-   与 + 一起用 margin-left:auto 贴到行末，空出来的宽度留给标题。
-   让位的仍是它自己：地板留 6 个字符，压到地板由输入框裁切，不像 Host/Path 那样缩到 0 把整行顶出面板。 */
-.add-input {
-  flex: 0 1 auto;
-  width: calc(var(--van-font-size-md) * 11);
-  min-width: calc(var(--van-font-size-md) * 6);
-  margin-left: auto;
 }
 
 .match-select {
@@ -754,7 +718,9 @@ defineExpose({ focusField })
   white-space: nowrap;
 }
 
-.inline-radio :deep(.van-radio) {
+/* 沟道只留在相邻两枚之间：末档那截右距算进单选组的盒宽，组顶到行尾后会把手柄从右缘往左推一档，
+   与上方两枚开关错开——右缘竖线要三行同源，就得多出来的那段不留。 */
+.inline-radio :deep(.van-radio:not(:last-child)) {
   margin-right: var(--app-sp-xl);
 }
 
@@ -762,22 +728,15 @@ defineExpose({ focusField })
   font-size: var(--van-font-size-md);
 }
 
-/* 虚线只作为分组的上边界：留一档给上一组收尾、贴紧下一组，上下各留一档会把两个子块推远 */
+/* 虚线只作为分组的上边界：留一档给上一组收尾、贴紧下一组，上下各留一档会把这一组推离标题 */
 .sub-block {
   margin-top: var(--app-sp-lg);
   padding-top: var(--app-sp-sm);
   border-top: 1px dashed var(--van-border-color);
 }
 
-/* 计数标签紧跟标题，间距与折叠标题、面板区块头同档；居右会让它看起来像行末动作 */
-.sub-head {
-  gap: var(--app-sp-md);
-  margin-bottom: var(--app-sp-sm);
-}
-
 /* 小标题只负责说明，不参与让位：中文没有词边界，不锁收缩会被压成一字一行。
-   同一行里输入框（.add-input）与计数标签各自定尺寸，挤的时候先缩输入框。
-   折叠面板的「匹配条件」标题同款，那一行的右侧只剩 + 按钮。 */
+   折叠面板的「匹配条件」标题同款，那一行的计数标签与右侧 + 按钮各自定尺寸，挤的时候先缩说明文字。 */
 .sub-title {
   flex: none;
 }
@@ -797,7 +756,7 @@ defineExpose({ focusField })
   min-width: 0;
 }
 
-/* 折叠态也要看得出条件数，和「忽略参数」那块的计数同款 */
+/* 折叠态也要看得出条件数与置灰说明，标题里的计数标签紧跟文字、间距同档 */
 .collapse-title {
   gap: var(--app-sp-md);
 }
@@ -822,7 +781,8 @@ defineExpose({ focusField })
   width: calc(var(--van-font-size-md) * 7.6);
 }
 
-/* 8.5 档是按英文留的，四个运算符里最长的「不存在」只要 6.2 档，多出来的宽度让给期望值 */
+/* 8.5 档是按英文留的，运算符里最长的「不存在 / Not exists」只要 6.2 档，多出来的宽度让给期望值。
+   并入忽略行后 Query 侧多出「忽略 / Ignore」一档，两侧都比现档短，Header 侧反而少一档，宽度不动 */
 .op-select {
   width: calc(var(--van-font-size-md) * 6.2);
 }
@@ -834,7 +794,7 @@ defineExpose({ focusField })
   min-width: 0;
 }
 
-/* 无值运算符（存在/不存在）下值列的下划线改虚线：Vant 的禁用只灰文本（--van-field-input-disabled-text-color），
+/* 无值运算符（存在/不存在/忽略）下值列的下划线改虚线：Vant 的禁用只灰文本（--van-field-input-disabled-text-color），
    线照旧会看着像待填。只改下边那一条——其余三边没画线，写 border-style 会把它们按默认 medium 长出 3px 虚框。
    不用 opacity 收——.is-inert 行已经压了 0.55，再乘一次这格就没了。 */
 .condition-value.van-field--disabled {
@@ -853,7 +813,7 @@ defineExpose({ focusField })
 }
 
 .is-inert {
-  /* 两处「写着但不生效」共用这一档压暗：开关关掉时的整个忽略参数子块，与条件表里不参与匹配的那几行。
+  /* 「写着但不生效」的条件行压这一档：成因两种——键上已有忽略行，或 Query 参数整段关掉。
      留在原位才看得懂数据没丢，压暗才读得出它现在不比。 */
   opacity: 0.55;
 }
@@ -888,6 +848,17 @@ defineExpose({ focusField })
    同排裸图标的字形同高，且随字号缩放）；原先这里写死 18px，既不跟字号也与图标不同档。这里只留不收缩。 */
 .switch-row .van-switch {
   flex: none;
+}
+
+/* 同一条右缘竖线：Query 那一块三行的控制件（主开关、允许额外参数、多值语义）与「启用此记录」行的开关。
+   两元素的行走模板上的 justify="space-between"，带说明的三元素行 space-between 会把说明推到正中、
+   开关停在行中间，所以那一类行连同单选组都由这里钉住（说明文字一律留在控制件左侧）。
+   选择器只列这两处、不放宽成 .section-card > .switch-row：请求标识卡的优先级开关同样挂 .switch-row，
+   但它裹在 .switch-col 里与 Method / Path 的下拉同列，被这条推到行尾就毁掉那三行的列对齐。 */
+.enabled-row > .van-switch,
+.sub-block .switch-row > .van-switch,
+.sub-block .switch-row .inline-radio {
+  margin-left: auto;
 }
 
 /* 优先级行的开关列：开关盒只有 1.8em + 4px，直接跟在标签后面会把数字框推到 Host / Path 输入框左缘之左。

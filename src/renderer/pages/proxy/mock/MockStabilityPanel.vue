@@ -1,88 +1,102 @@
 <template>
   <section class="section-card stability-panel">
     <van-row tag="header" class="panel-head" align="center" justify="space-between" :wrap="false">
-      <span class="panel-title">{{ $t('mock.stability.title') }}</span>
+      <span class="section-title">{{ $t('mock.stability.title') }}</span>
       <van-row class="head-side" align="center" :wrap="false">
-        <span v-if="lastAnalyzed !== ''" class="panel-stamp hint">{{ $t('mock.stability.lastAnalyzed', {
-          time: lastAnalyzed
-        }) }}</span>
+        <span v-if="lastAnalyzed !== ''" class="panel-stamp hint">
+          {{ $t('mock.stability.lastAnalyzed', { time: lastAnalyzed }) }}
+        </span>
         <van-button size="mini" plain type="primary" :loading="analyzing" :disabled="!canAnalyze" @click="analyze">
           {{ $t('mock.match.autoAnalyze') }}
         </van-button>
       </van-row>
     </van-row>
 
-    <div v-if="listSuggestions.length > 0" class="panel-block">
-      <van-row class="block-head" align="center" :wrap="false">
-        <span class="sev sev-warn" />
-        <span class="block-title">{{ $t('mock.stability.suggestions') }}</span>
-        <van-tag round>{{ listSuggestions.length }}</van-tag>
-        <span class="head-spacer" />
-        <span v-if="applicableSuggestions.length > 1" class="link-action" @click="applyAllSuggestions">
-          {{ $t('mock.stability.applyAll') }}
-        </span>
-      </van-row>
-      <div class="key-list">
-        <!-- 分级只画在最左侧的图标上：E1~E4 是要处理的「!」，E5 只是告知的「i」；档位码退到 title 备查，不再占一列 -->
-        <van-row v-for="item in listSuggestions" :key="`${item.evidence}-${item.key}`" class="key-row" align="center"
-          :wrap="false">
-          <span class="sev" :class="item.evidence === 'E5' ? 'sev-info' : 'sev-warn'"
-            v-tip="`${item.evidence} · ${reasonText(item)}`" />
-          <span class="key-name mono truncate" v-tip="item.key">{{ item.key }}</span>
-          <span class="key-reason hint">
-            {{ item.evidence === 'E5' ? $t('mock.stability.semanticKeep') : reasonText(item) }}
+    <van-cell-group v-if="listSuggestions.length > 0">
+      <!-- 标题行的字色与字号读 Vant 组标题那一档（--van-cell-group-title-color/-font-size），
+           这里只排图标、计数与右侧的批量动作 -->
+      <template #title>
+        <van-row class="block-head" align="center" :wrap="false">
+          <van-icon class="sev" name="warning" color="var(--van-warning-color)" />
+          <span>{{ $t('mock.stability.suggestions') }}</span>
+          <van-tag round>{{ listSuggestions.length }}</van-tag>
+          <span class="head-spacer" />
+          <span v-if="applicableSuggestions.length > 1" class="link-action" @click="applyAllSuggestions">
+            {{ $t('mock.stability.applyAll') }}
           </span>
+        </van-row>
+      </template>
+      <!-- 分级只画在最左侧的图标上：E1~E4 是要处理的「!」，E5 只是告知的「i」；档位码退到 title 备查，不再占一列 -->
+      <van-cell v-for="item in listSuggestions" :key="`${item.evidence}-${item.key}`" class="key-cell" center
+        :value="item.evidence === 'E5' ? $t('mock.stability.semanticKeep') : reasonText(item)">
+        <template #icon>
+          <van-icon class="sev" :name="item.evidence === 'E5' ? 'info' : 'warning'"
+            :color="item.evidence === 'E5' ? 'var(--van-primary-color)' : 'var(--van-warning-color)'"
+            v-tip="`${item.evidence} · ${reasonText(item)}`" />
+        </template>
+        <template #title>
+          <span class="key-name mono truncate" v-tip="item.key">{{ item.key }}</span>
+        </template>
+        <template #right-icon>
           <span v-if="item.evidence !== 'E5'" class="link-action" @click="applySuggestion(item)">
             {{ $t('mock.stability.apply') }}
           </span>
+        </template>
+      </van-cell>
+    </van-cell-group>
+    <p v-if="hasSemanticSuggestion" class="panel-hint">{{ $t('mock.stability.suggestionHint') }}</p>
+
+    <van-cell-group>
+      <template #title>
+        <van-row class="block-head" align="center" :wrap="false">
+          <van-icon class="sev" name="success" color="var(--van-success-color)" />
+          <span>{{ $t('mock.stability.autoIgnored') }}</span>
+          <van-tag plain type="primary">{{ ignoredKeys.length }}</van-tag>
         </van-row>
-      </div>
-      <p v-if="hasSemanticSuggestion" class="panel-hint">{{ $t('mock.stability.suggestionHint') }}</p>
-    </div>
+      </template>
+      <!-- ✕ 即撤销，只挂在撤销得动的来源上（自动 / 建议）；手动键的删除入口唯一在条件表，去处写在它的 tooltip 上。
+           与条件表那枚 ✕ 现在做的是同一件事：摘忽略行之外还抹掉 derivation.autoIgnoredKeys（两颗都走 `match.ts` 的
+           `dropAutoIgnoredKey`），不抹下次切到 standard 档重建条件时会把这枚键原样捞回来。 -->
+      <van-cell v-if="ignoredKeys.length === 0" title-class="hint" :title="$t('mock.stability.noAutoIgnored')" />
+      <van-cell v-else center>
+        <template #title>
+          <van-row class="tag-list" align="center">
+            <van-tag v-for="key in ignoredKeys" :key="key" plain
+              :closeable="ignoreSource(key) !== 'manual'"
+              :type="ignoreSource(key) === 'suggestion' ? 'warning' : 'primary'" v-tip="ignoreTitle(key)"
+              @close="undoIgnore(key)">
+              {{ key }}
+            </van-tag>
+          </van-row>
+        </template>
+      </van-cell>
+    </van-cell-group>
 
-    <div class="panel-block">
-      <van-row class="block-head" align="center" :wrap="false">
-        <span class="sev sev-ok" />
-        <span class="block-title">{{ $t('mock.stability.autoIgnored') }}</span>
-        <van-tag plain type="primary">{{ ignoredKeys.length }}</van-tag>
-      </van-row>
-      <div v-if="ignoredKeys.length === 0" class="panel-empty hint">{{ $t('mock.stability.noAutoIgnored') }}</div>
-      <!-- 这一块只读数，不再当第二个编辑面：原先的 ✕ 与「Query 参数参与匹配 › 忽略参数」写的是同一份数组，
-           两处的撤销语义却不一样——这里的撤销还要抹掉 derivation.autoIgnoredKeys，否则下一轮分析把这枚键原样捞回来，
-           而那半件事在忽略参数那一行没有。撤销因此只挂在撤销得动的来源上（自动 / 建议），
-           手动键的删除入口唯一，去处写在它的 tooltip 上。 -->
-      <van-row v-else class="tag-list" align="center">
-        <span v-for="key in ignoredKeys" :key="key" class="ignored-item">
-          <van-tag plain :type="ignoreSource(key) === 'suggestion' ? 'warning' : 'primary'" v-tip="ignoreTitle(key)">
-            {{ key }}
-          </van-tag>
-          <span v-if="ignoreSource(key) !== 'manual'" class="link-action" @click="undoIgnore(key)">
-            {{ $t('mock.stability.undo') }}
-          </span>
-        </span>
-      </van-row>
-    </div>
-
-    <div v-if="pathParameterized || isPathDynamic || pathSuggestion != null" class="panel-block">
-      <van-row class="block-head" align="center" :wrap="false">
-        <span class="sev" :class="pathParameterized ? 'sev-ok' : 'sev-info'" />
-        <span class="block-title">{{ $t('mock.stability.path') }}</span>
-      </van-row>
-      <van-row class="path-row" align="center" :wrap="false">
-        <div class="path-info">
+    <van-cell-group v-if="pathParameterized || isPathDynamic || pathSuggestion != null">
+      <template #title>
+        <van-row class="block-head" align="center" :wrap="false">
+          <van-icon class="sev" :name="pathParameterized ? 'success' : 'info'"
+            :color="pathParameterized ? 'var(--van-success-color)' : 'var(--van-primary-color)'" />
+          <span>{{ $t('mock.stability.path') }}</span>
+        </van-row>
+      </template>
+      <van-cell class="path-cell" center>
+        <template #title>
           <span class="path-value mono">{{ match.path }}</span>
           <span v-if="match.pathOriginal && match.pathOriginal !== match.path" class="path-original hint">
             {{ $t('mock.match.pathParameterized', { original: match.pathOriginal, path: match.path }) }}
           </span>
-        </div>
-        <span v-if="pathParameterized" class="link-action" @click="undoPath">
-          {{ $t('mock.stability.pathUndo') }}
-        </span>
-        <span v-else class="link-action" :class="{ 'link-action-off': !canAnalyze }" @click="analyze">
-          {{ $t('mock.stability.pathApply') }}
-        </span>
-      </van-row>
-    </div>
+        </template>
+        <template #right-icon>
+          <span v-if="pathParameterized" class="link-action" @click="undoPath">
+            {{ $t('mock.stability.pathUndo') }}
+          </span>
+          <span v-else class="link-action" :class="{ 'link-action-off': !canAnalyze }" @click="analyze">
+            {{ $t('mock.stability.pathApply') }}
+          </span>
+        </template>
+      </van-cell>
+    </van-cell-group>
 
     <p v-if="listSuggestions.length === 0 && ignoredKeys.length === 0 && !pathParameterized && pathSuggestion == null"
       class="panel-empty hint">
@@ -94,10 +108,14 @@
 <script lang="ts" setup>
 import { analyzeMockMatch, ProxyMock } from '@shared'
 import type { MockMatchSuggestion } from '@shared/mock.models'
+import { ignoredKeysOf } from '@shared/mock.models'
 import { showConfirmDialog, showNotify } from 'vant'
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { applyAutoIgnoredKeys, ignoreSourceOf, RISK_KEYS, SEMANTIC_KEYS, stabilitySuggestionsOf } from './match'
+import {
+  addIgnoreRow, applyAutoIgnoredKeys, ignoreSourceOf, removeIgnoreRow,
+  RISK_KEYS, SEMANTIC_KEYS, stabilitySuggestionsOf,
+} from './match'
 
 const props = defineProps<{ record: ProxyMock.MockRecord }>()
 const { t } = useI18n()
@@ -111,7 +129,7 @@ const pathSuggestion = computed(() => suggestions.value.find(it => it.reason ===
 const listSuggestions = computed(() => stabilitySuggestionsOf(match.value))
 const applicableSuggestions = computed(() => listSuggestions.value.filter(it => it.evidence !== 'E5'))
 const hasSemanticSuggestion = computed(() => listSuggestions.value.some(it => it.evidence === 'E5'))
-const ignoredKeys = computed(() => match.value?.query?.ignoreKeys ?? [])
+const ignoredKeys = computed(() => ignoredKeysOf(match.value?.query?.conditions ?? []))
 const pathParameterized = computed(() => derivation.value?.pathParameterized === true)
 const isPathDynamic = computed(() => /\*/.test(match.value?.path ?? ''))
 const canAnalyze = computed(() => {
@@ -129,7 +147,7 @@ const ignoreSource = (key: string) => ignoreSourceOf(match.value, key)
 function ignoreTitle(key: string): string {
   const source = ignoreSource(key)
   // 手动键在这块没有动作，去处直接带在 tooltip 上，不为它单起一行说明；
-  // 自动忽略的键把依据带在标签上，建议来源沿用忽略参数列表的说法
+  // 自动忽略的键把依据带在标签上，建议来源仍用 `mock.match.ignoreSource.*` 那组措辞（「忽略参数」列表已成历史，词还同源）
   if (source === 'manual') return t('mock.stability.manualKeyTip')
   return source === 'auto' ? evidenceText(key) : t(`mock.match.ignoreSource.${source}`)
 }
@@ -146,8 +164,8 @@ function evidenceText(key: string): string {
 
 function applySuggestion(item: MockMatchSuggestion) {
   if (match.value == null) return
-  // 只写忽略名单，建议行留在分析快照里不删：视图按忽略名单过滤这一行，来源配色才认得出它是「来自建议」
-  applyAutoIgnoredKeys(match.value, [item.key])
+  // 只插忽略行，建议行留在分析快照里不删：视图按忽略行过滤这一条，来源配色才认得出它是「来自建议」
+  addIgnoreRow(match.value, item.key)
 }
 
 async function applyAllSuggestions() {
@@ -161,16 +179,9 @@ async function applyAllSuggestions() {
 }
 
 function undoIgnore(key: string) {
-  const query = match.value?.query
-  if (query?.ignoreKeys != null) {
-    const index = query.ignoreKeys.indexOf(key)
-    if (index >= 0) query.ignoreKeys.splice(index, 1)
-  }
-  const auto = derivation.value?.autoIgnoredKeys
-  if (auto != null) {
-    const index = auto.indexOf(key)
-    if (index >= 0) auto.splice(index, 1)
-  }
+  if (match.value == null) return
+  // 名单那一半在 removeIgnoreRow 里一起办，条件表的 ✕ 走的是同一颗
+  removeIgnoreRow(match.value, key)
 }
 
 function undoPath() {
@@ -197,7 +208,7 @@ async function analyze() {
     const result = await analyzeMockMatch(request, { silentError: true })
     if (result?.derivation == null || match.value == null) return
     match.value.derivation = result.derivation
-    // 自动忽略只有落进 ignoreKeys 才被引擎承认；此前只回填 derivation，「重新分析」点下去界面里什么都不变
+    // 自动忽略只有落成忽略行才被引擎承认；此前只回填 derivation，「重新分析」点下去界面里什么都不变
     applyAutoIgnoredKeys(match.value, result.autoIgnoredKeys)
     if (result.pathSuggested != null) {
       match.value.pathOriginal = result.pathOriginal ?? match.value.pathOriginal ?? match.value.path
@@ -229,54 +240,26 @@ async function showConfirm(message: string) {
 .stability-panel {
   /* 外框读 global.css 的 .section-card，这里只补面板自身的正文色（主题切换下必须显式取色） */
   color: var(--van-text-color);
+  /* 分区与行改由 cell-group / cell 承担后，四条内衬在这个面板上收口：
+     组标题的默认内衬是恒定 16px（左右那份会把标题从卡片的内容左缘推出去，且不跟字号），
+     所以只留上距当块间距、行高取相对档；cell 的横向内衬归零——卡片已给过 sp-lg，
+     而 global.css 的 .van-cell:after 读的正是这个变量，缩进为 0 时分割线才仍是整行宽。
+     纵向收到 sp-xs 是让单行格落在原先 --app-control-height 那一档高度上。 */
+  --van-cell-group-title-padding: var(--app-sp-md) 0 0;
+  --van-cell-group-title-line-height: 1.5;
+  --van-cell-horizontal-padding: 0;
+  --van-cell-vertical-padding: var(--app-sp-xs);
 }
 
-/* 分级靠图标本身，不写文字：DevTools Issues 用同一支圆点，靠颜色和字形区分待处理 / 只告知 / 已解决 */
+/* 档位靠字形与语义色本身，不写文字：三枚都用 Vant 的实心图标，字形与颜色成对写在模板的属性上，
+   这里只剩两件事——别被相邻列挤扁，以及字形档读全站裸图标的单源 --app-glyph-size。 */
 .sev {
   flex: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: calc(var(--van-font-size-md));
-  height: calc(var(--van-font-size-md));
-  border-radius: 50%;
-  color: var(--van-white);
-  font-size: var(--van-font-size-sm);
-  font-weight: 500;
-  line-height: 1;
-}
-
-.sev-warn {
-  background: var(--van-warning-color);
-}
-
-.sev-warn::before {
-  content: '!';
-}
-
-.sev-info {
-  background: var(--van-primary-color);
-}
-
-.sev-info::before {
-  content: 'i';
-}
-
-.sev-ok {
-  background: var(--van-success-color);
-}
-
-.sev-ok::before {
-  content: '✓';
+  font-size: var(--app-glyph-size);
 }
 
 .panel-head {
   gap: var(--app-sp-lg);
-}
-
-.panel-title {
-  font-size: var(--van-font-size-md);
-  font-weight: 500;
 }
 
 .head-side {
@@ -286,18 +269,6 @@ async function showConfirm(message: string) {
 
 .panel-stamp {
   white-space: nowrap;
-}
-
-.panel-block {
-  margin-top: var(--app-sp-md);
-  padding-top: var(--app-sp-md);
-  border-top: 1px solid var(--van-border-color);
-}
-
-.panel-block:first-of-type {
-  border-top: 0;
-  margin-top: var(--app-sp-xs);
-  padding-top: var(--app-sp-sm);
 }
 
 .block-head {
@@ -310,25 +281,29 @@ async function showConfirm(message: string) {
   flex: 1 1 auto;
 }
 
-.block-title {
-  color: var(--van-text-color-2);
-  font-size: var(--van-font-size-md);
-}
-
-.key-list {
-  display: flex;
-  flex-direction: column;
-}
-
-/* 行是平的：铺底色会把说明文字框成控件，这里只留一条发丝线，行高仍取上层 .match-tab 的控件高度 */
-.key-row {
+/* 图标与动作走的是插槽，插槽内容不带 Vant 的槽类（那些类只在 icon / is-link 属性分支上生成），
+   列间距因此沿用原先每行的 sp-md。 */
+.key-cell,
+.path-cell {
   gap: var(--app-sp-md);
-  min-height: var(--app-control-height);
-  border-bottom: 1px solid var(--van-border-color);
 }
 
-.key-row:last-child {
-  border-bottom: 0;
+/* Vant 把 title/value 各分 flex:1 且 value 右对齐：键名列会吃掉半行，说明被推到右半里靠右排。
+   键名列收成原先那 8md 定宽（说明列才不会被上一条的键长推来推去），说明列翻成左对齐。 */
+.key-cell :deep(.van-cell__title) {
+  flex: none;
+  width: calc(var(--van-font-size-md) * 8);
+}
+
+/* 说明是唯一要说服人的字段，宁可折行也不打点——Vant 的 value 天生不打点，字色也已在 text-2 档
+   （原先自排的 hint 取 text-3，暗色下压不住卡片底） */
+.key-cell :deep(.van-cell__value) {
+  min-width: 0;
+  text-align: left;
+}
+
+.key-name {
+  display: block;
 }
 
 /* 动作收成文字链接：DevTools 的 issue 动作（Learn more / Ignore issue）不是描边按钮。
@@ -354,46 +329,8 @@ async function showConfirm(message: string) {
   text-decoration: none;
 }
 
-/* 键名列定宽，说明列才不会被上一条的键长推来推去 */
-.key-name {
-  flex: none;
-  width: calc(var(--van-font-size-md) * 8);
-  font-size: var(--van-font-size-md);
-}
-
-/* 说明是唯一要说服人的字段，宁可折行也不打点 */
-.key-reason {
-  flex: 1 1 0;
-  min-width: 0;
-  line-height: calc(var(--van-font-size-sm) * 1.5);
-}
-
-/* 键名与它的撤销动作绑成一格：.tag-list 是换行容器，两个 flex 项会让标签留在行末、动作掉到下一行。
-   内档取 sp-xs（外档 sp-md 的一半），成组才读得出来。 */
-.ignored-item {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--app-sp-xs);
-}
-
-/* 动作贴着标签走，就得跟标签同一档字号：.link-action 本身是行内文字的 md 档，
-   配在 9px 的 tag 边上会把注意力从键名上抢走（tag 字号单源是 store 的 tagFontSize = 设置值）。 */
-.ignored-item .link-action {
-  font-size: var(--van-font-size-xs);
-}
-
-.path-row {
-  gap: var(--app-sp-md);
-}
-
-.path-info {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
 .path-value {
   display: block;
-  font-size: var(--van-font-size-md);
   word-break: break-all;
 }
 

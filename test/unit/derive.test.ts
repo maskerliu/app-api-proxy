@@ -5,14 +5,19 @@ import { analyzeMatchStability, createMatchFromUrl, deriveMatch, restoreStrict }
 import { levelOf } from '@shared/mock.models'
 import { normalizeMatchRule } from '@shared/mock.validation'
 import {
-  addHeaderCondition, addQueryCondition, applyAutoIgnoredKeys, applyQuerySuggestion, conditionName, conditionRowsOf,
-  previewLevel, querySuggestionsOf, relocateCondition, removeCondition, setConditionName, stabilitySuggestionsOf,
-  summaryOf,
+  addHeaderCondition, addIgnoreRow, addQueryCondition, applyAutoIgnoredKeys, applyQuerySuggestion, conditionName,
+  conditionRowsOf, operatorKeysFor, previewLevel, querySuggestionsOf, relocateCondition, removeCondition,
+  removeIgnoreRow, setConditionName, stabilitySuggestionsOf, summaryOf, QUERY_OPERATORS,
 } from '@renderer/pages/proxy/mock/match'
 import { condition, headerCondition, legacyRecord, makeMatch, makeRecord } from './fixtures'
 
+// 并表后条件表里同时躺着取值行与忽略行：断言「有哪些条件」数的是取值行，「哪些键被忽略」数的是忽略行
 function keysOf(match): string[] {
-  return (match?.query?.conditions ?? []).map(it => it.key)
+  return (match?.query?.conditions ?? []).filter(it => it.op !== 'ignore').map(it => it.key)
+}
+
+function ignoredOf(match): string[] {
+  return (match?.query?.conditions ?? []).filter(it => it.op === 'ignore').map(it => it.key)
 }
 
 function hits(match, method: string, url: string): boolean {
@@ -70,6 +75,8 @@ describe('analyzeMatchStability · E1 ~ E5', () => {
     ])
 
     assert.deepEqual(results[0].autoIgnoredKeys, ['offset'])
+    // 并表后自动忽略不再只是「剔出条件」：那一键落成一条忽略行留在表里，取值条件里没它
+    assert.deepEqual(ignoredOf(results[0].match), ['offset'])
     assert.deepEqual(keysOf(results[0].match), ['role'])
     assert.deepEqual(results[1].autoIgnoredKeys, ['offset'])
   })
@@ -77,7 +84,21 @@ describe('analyzeMatchStability · E1 ~ E5', () => {
   it('AC-R1-01 · E2 高风险键即使只出现一次也自动忽略', () => {
     const [result] = analyzeMatchStability([legacyRecord('/v1/users?sign=abc&token=xyz&role=admin')])
     assert.deepEqual(result.autoIgnoredKeys, ['sign', 'token'])
+    assert.deepEqual(ignoredOf(result.match), ['sign', 'token'])
     assert.deepEqual(keysOf(result.match), ['role'])
+  })
+
+  it('AC-R1-01 · 同键并存（忽略行 + 取值行）不被当成两个观测值', () => {
+    // 编辑态重新分析读的是 match 里的行（url 为空）：忽略行没有值，把它的空串掺进观测值会让
+    // values.size 多算一个，一条从没变过的键就此被判成动态键自动忽略——名单时代不会
+    const both = makeRecord({ match: makeMatch({ conditions: [condition('offset', '1')], ignoreKeys: ['offset'] }) })
+    const plain = makeRecord({ match: makeMatch({ conditions: [condition('offset', '1')] }) })
+    const results = analyzeMatchStability([both, plain])
+
+    assert.deepEqual(results.map(it => it.autoIgnoredKeys), [[], []])
+    // 用户自己表的态那一行随分析保留，同键取值行被它压住、重建后不再出现
+    assert.deepEqual(results[0].match.query.conditions.map(it => [it.key, it.op]), [['offset', 'ignore']])
+    assert.deepEqual(results[1].match.query.conditions.map(it => [it.key, it.op]), [['offset', 'equals']])
   })
 
   it('AC-R1-11 · E5 语义键只进建议，默认仍是条件', () => {
@@ -186,17 +207,16 @@ describe('档位切换', () => {
     return record
   }
 
-  it('AC-R1-13 · loose 清空 Query 条件并保留 Header 忽略键', () => {
+  it('AC-R1-13 · loose 把取值条件与忽略行一起清空', () => {
     const record = recordOf(false)
-    record.match.headers.ignoreKeys = ['x-trace']
     const preview = previewLevel('loose', record)
 
     assert.equal(preview.changed, true)
     assert.equal(preview.match.level, 'loose')
     assert.equal(preview.match.query.mode, 'ignore')
+    // 整段不参与时忽略行没有存在的意义，跟着条件一起没；Header 侧从不忽略，没有名单可留
     assert.deepEqual(preview.match.query.conditions, [])
-    assert.deepEqual(preview.match.query.ignoreKeys, [])
-    assert.deepEqual(preview.match.headers.ignoreKeys, ['x-trace'])
+    assert.deepEqual(preview.match.headers.conditions, [])
     assert.equal(hits(preview.match, 'GET', '/v1/users?anything=1'), true)
   })
 
@@ -204,7 +224,7 @@ describe('档位切换', () => {
     const preview = previewLevel('standard', recordOf(true))
     assert.equal(preview.match.query.allowExtra, true)
     assert.deepEqual(keysOf(preview.match), ['role', 'page'])
-    assert.deepEqual(preview.match.query.ignoreKeys, ['ts'])
+    assert.deepEqual(ignoredOf(preview.match), ['ts'])
     assert.equal(preview.match.level, 'standard')
   })
 
@@ -213,7 +233,8 @@ describe('档位切换', () => {
     assert.equal(preview.changed, true)
     assert.equal(preview.match.level, 'strict')
     assert.equal(preview.match.query.allowExtra, false)
-    assert.deepEqual(preview.match.query.ignoreKeys, [])
+    // 严格档按录制逐键相等，留一行忽略等于自己放过一个额外参数
+    assert.deepEqual(ignoredOf(preview.match), [])
     assert.deepEqual(keysOf(preview.match), ['role', 'page', 'ts'])
     assert.deepEqual(preview.match.derivation.autoIgnoredKeys, [])
     assert.equal(hits(preview.match, 'GET', '/v1/users?role=admin&page=1&ts=1'), true)
@@ -234,11 +255,13 @@ describe('档位切换', () => {
     assert.equal(preview.changed, true)
   })
 
-  it('AC-R1-13 · 来源里没有 Query 时 standard 不保留旧条件', () => {
+  it('AC-R1-13 · 来源里没有 Query 时 standard 不保留旧取值条件', () => {
     const preview = previewLevel('standard', makeRecord({ match: base(), url: '/v1/users' }))
-    assert.deepEqual(preview.match.query.conditions, [])
+    // 忽略行不属于「旧条件」：它记的是用户已经表过态的一件事，重建取值行时不该顺手抹掉
+    assert.deepEqual(ignoredOf(preview.match), ['ts'])
+    assert.deepEqual(keysOf(preview.match), [])
     assert.equal(preview.match.query.mode, 'ignore')
-    // 条件为空时档位回填为 loose，避免单选框与实际摘要打架
+    // 取值条件为空时档位回填为 loose，避免单选框与实际摘要打架
     assert.equal(preview.match.level, 'loose')
   })
 })
@@ -261,7 +284,7 @@ describe('restoreStrict 与档位判定', () => {
     assert.equal(result.changed, true)
     assert.equal(result.match.level, 'strict')
     assert.equal(result.match.query.allowExtra, false)
-    assert.deepEqual(result.match.query.ignoreKeys, [])
+    assert.deepEqual(ignoredOf(result.match), [])
     assert.deepEqual(keysOf(result.match), ['role', 'ts'])
     assert.deepEqual(result.match.headers.conditions.map(it => it.name), ['x-client'])
     assert.equal(result.match.priority, 5)
@@ -376,10 +399,12 @@ describe('条件合表 · conditionRowsOf / relocateCondition', () => {
     assert.deepEqual(conditionRowsOf(match).map(it => [it.location, it.inert]), [['query', true], ['header', false]])
   })
 
-  it('键进了忽略名单时那一行也置灰，档位本身仍是匹配', () => {
+  it('忽略行与被它压住的同键取值行一起置灰，档位本身仍是匹配', () => {
     const match = makeMatch({ conditions: [condition('page', '1'), condition('trace', '1')], ignoreKeys: ['trace'] })
     assert.equal(match.query.mode, 'match')
-    assert.deepEqual(conditionRowsOf(match).map(it => [conditionName(it), it.inert]), [['page', false], ['trace', true]])
+    // 忽略优先：那一行取值条件表面上还在、界面上灰着，摘掉忽略行就原地复原
+    assert.deepEqual(conditionRowsOf(match).map(it => [conditionName(it), it.condition.op, it.inert]),
+      [['trace', 'ignore', true], ['page', 'equals', false], ['trace', 'equals', true]])
   })
 
   it('切位置把整行搬进另一个数组：值跟着走、键名换载体、不动档位', () => {
@@ -432,21 +457,22 @@ describe('条件合表 · conditionRowsOf / relocateCondition', () => {
 })
 
 describe('稳定性面板三个动作 · applyAutoIgnoredKeys / stabilitySuggestionsOf', () => {
-  it('重新分析的自动忽略键落进 ignoreKeys，已有键不重复也不挪位', () => {
+  it('重新分析的自动忽略键落成忽略行，已有行不重复也不挪位', () => {
     const match = makeMatch({ conditions: [condition('page', '1')], ignoreKeys: ['trace'] })
     applyAutoIgnoredKeys(match, ['blob', 'trace', 'sign'])
 
-    // 手动加的 trace 留在原位，新键接在末尾，和忽略参数框的 push 同一口径
-    assert.deepEqual(match.query.ignoreKeys, ['trace', 'blob', 'sign'])
+    // 手动加的 trace 留在原位，新行接在末尾：一批键插到顶部会把手动行的次序打乱，单行入口才走顶部
+    assert.deepEqual(ignoredOf(match), ['trace', 'blob', 'sign'])
+    assert.deepEqual(match.query.conditions.map(it => [it.key, it.op]),
+      [['trace', 'ignore'], ['page', 'equals'], ['blob', 'ignore'], ['sign', 'ignore']])
   })
 
-  it('老规则整段缺 query 时先补空壳再写忽略名单', () => {
+  it('老规则整段缺 query 时先补空壳再落忽略行', () => {
     const match = makeMatch()
     match.query = undefined
     applyAutoIgnoredKeys(match, ['trace'])
 
-    assert.deepEqual(match.query.ignoreKeys, ['trace'])
-    assert.deepEqual(match.query.conditions, [])
+    assert.deepEqual(match.query.conditions.map(it => [it.key, it.op]), [['trace', 'ignore']])
     assert.equal(match.query.mode, 'match')
   })
 
@@ -461,5 +487,99 @@ describe('稳定性面板三个动作 · applyAutoIgnoredKeys / stabilitySuggest
 
     // Path 参数化在面板里是独立区块；E5 只告知、不带动作，所以已忽略也留着说明
     assert.deepEqual(stabilitySuggestionsOf(match).map(it => it.key), ['flag', 'version'])
+  })
+})
+
+/**
+ * 子块删除后条件表是忽略的唯一编辑面，这几条钉的是「界面上点得到」这件事的底层：
+ * 单行入口写的是同一份数据，运算符下拉按位置分流。
+ */
+describe('忽略行的单行入口与运算符分流 · addIgnoreRow / operatorKeysFor', () => {
+  it('未命中面板点一次就落一行忽略，插到顶部且不动取值行', () => {
+    const match = makeMatch({ conditions: [condition('page', '1')] })
+
+    assert.equal(addIgnoreRow(match, 'sign'), true)
+    assert.deepEqual(match.query.conditions.map(it => [it.key, it.op, it.value]),
+      [['sign', 'ignore', ''], ['page', 'equals', '1']])
+    // 忽略行的取值恒空串：留着用户先前填过的值，同一语义就有了两种长得一样、指纹却可能不同的行
+    assert.deepEqual(ignoredOf(match), ['sign'])
+  })
+
+  it('同键已有忽略行时不再插第二行，返回 false 让调用方知道没变化', () => {
+    const match = makeMatch({ ignoreKeys: ['sign'] })
+    const before = match.query.conditions.length
+
+    assert.equal(addIgnoreRow(match, 'sign'), false)
+    assert.equal(match.query.conditions.length, before)
+    assert.deepEqual(ignoredOf(match), ['sign'])
+  })
+
+  it('取值行与忽略行同键并存时点「忽略该参数」算已忽略：不插行也不删那一条取值行', () => {
+    const match = makeMatch({ conditions: [condition('sign', 'abc')] })
+
+    assert.equal(addIgnoreRow(match, 'sign'), true)
+    assert.deepEqual(match.query.conditions.map(it => [it.key, it.op]), [['sign', 'ignore'], ['sign', 'equals']])
+
+    const again = match.query.conditions.length
+    assert.equal(addIgnoreRow(match, 'sign'), false)
+    assert.equal(match.query.conditions.length, again, '重复点击不该越堆越多行')
+  })
+
+  it('老规则整段缺 query 时补空壳再插行', () => {
+    const match = makeMatch()
+    match.query = undefined
+
+    assert.equal(addIgnoreRow(match, 'trace'), true)
+    assert.deepEqual(match.query.conditions.map(it => [it.key, it.op]), [['trace', 'ignore']])
+  })
+
+  it('取消忽略只摘忽略行，同键那条取值行原地留着', () => {
+    const match = makeMatch({ conditions: [condition('sign', 'abc')], ignoreKeys: ['sign', 'ts'] })
+
+    assert.equal(removeIgnoreRow(match, 'sign'), true)
+    assert.deepEqual(match.query.conditions.map(it => [it.key, it.op]), [['ts', 'ignore'], ['sign', 'equals']])
+    assert.deepEqual(ignoredOf(match), ['ts'])
+  })
+
+  it('两枚 ✕ 抹的是同一份自动忽略名单：条件表删行与面板取消忽略等价', () => {
+    const fromTable = makeMatch({ ignoreKeys: ['ts', 'sign'] })
+    const ignoreRow = conditionRowsOf(fromTable).find(it => it.condition.op === 'ignore')
+    removeCondition(fromTable, ignoreRow)
+    assert.deepEqual(ignoredOf(fromTable), ['sign'])
+    assert.deepEqual(fromTable.derivation.autoIgnoredKeys, ['sign'], '名单里只该留下没被删的那枚')
+
+    const fromPanel = makeMatch({ ignoreKeys: ['ts', 'sign'] })
+    removeIgnoreRow(fromPanel, 'ts')
+    assert.deepEqual(fromPanel.derivation.autoIgnoredKeys, ['sign'])
+  })
+
+  it('删取值行不碰自动忽略名单，同键那条忽略行也不算被删', () => {
+    const match = makeMatch({ conditions: [condition('page', '1')], ignoreKeys: ['page'] })
+
+    removeCondition(match, conditionRowsOf(match).find(it => it.condition.op === 'equals'))
+
+    assert.deepEqual(match.derivation.autoIgnoredKeys, ['page'])
+    assert.deepEqual(ignoredOf(match), ['page'])
+  })
+
+  it('重复的忽略行一次取消就全摘掉，同键取值行与别的键都不受影响', () => {
+    const match = makeMatch({ conditions: [condition('page', '1')] })
+    match.query.conditions.push({ key: 'ts', op: 'ignore', value: '', source: 'manual' })
+    match.query.conditions.push({ key: 'ts', op: 'ignore', value: '', source: 'manual' })
+
+    assert.equal(removeIgnoreRow(match, 'ts'), true)
+    assert.deepEqual(match.query.conditions.map(it => [it.key, it.op]), [['page', 'equals']])
+    assert.equal(removeIgnoreRow(match, 'ts'), false, '没得删要说 false，调用方据此不报「已取消」')
+  })
+
+  it('忽略档只出现在 Query 行的下拉里', () => {
+    assert.ok(operatorKeysFor('query').includes('ignore'))
+    assert.deepEqual(operatorKeysFor('header'), ['equals', 'regex', 'exists', 'notExists'])
+  })
+
+  it('行上已经带着忽略时下拉仍列回这一档，否则搬到 Header 的那一行显示成空白', () => {
+    // 界面不提供这个选项，非法状态是「切位置」搬出来的；看得见才改得掉，保存仍由校验拒绝
+    assert.deepEqual(operatorKeysFor('header', 'ignore'), ['equals', 'regex', 'exists', 'notExists', 'ignore'])
+    assert.deepEqual(operatorKeysFor('query', 'equals'), [...QUERY_OPERATORS])
   })
 })

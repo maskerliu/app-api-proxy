@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { after, describe, it } from 'node:test'
 import { ProxyMock } from '@shared/proxy.models'
-import type { MockPackExportOptions, MockPackV1 } from '@shared/mock.pack'
+import type { MockPackExportOptions, MockPack } from '@shared/mock.pack'
 import { MOCK_PACK_FORMAT, MOCK_PACK_MAX_RECORDS, MOCK_PACK_VERSION } from '@shared/mock.pack'
 import { makeRecord } from '../unit/fixtures'
 
@@ -98,7 +98,7 @@ const DEFAULTS: MockPackExportOptions = { scope: 'rule', ruleId: 'r1' }
 
 async function packOf(source: FakeSource, options: MockPackExportOptions) {
   const result = await assembleMockPack(source, options)
-  return { result, pack: JSON.parse(result.content) as MockPackV1 }
+  return { result, pack: JSON.parse(result.content) as MockPack }
 }
 
 describe('R4 导出组装', () => {

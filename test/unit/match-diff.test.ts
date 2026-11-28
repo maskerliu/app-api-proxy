@@ -55,19 +55,34 @@ describe('diffLinesOf · 档位预览文案', () => {
     })), t), ['diffAllowExtra:ON'])
   })
 
-  it('套到真实档位预览上：宽松档会把条件与 Header 清掉', () => {
+  it('套到真实档位预览上：宽松档把条件、忽略行与 Header 一起清掉', () => {
     const record = makeRecord({ url: '/v1/users?ts=1&sign=abc' })
     record.match = makeMatch({
       conditions: [condition('ts', '1'), condition('sign', 'abc')],
       headerConditions: [headerCondition('x-tenant-id', 't1')],
+      ignoreKeys: ['trace'],
     })
-    record.match.headers.ignoreKeys = ['x-exp']
     const previewValue = previewLevel('loose', record)
 
-    assert.deepEqual(diffLinesOf(previewValue, t), ['diffRemove:sign, ts', 'diffHeaders:1'])
-    // 宽松档清空条件但保留 Header 忽略键，摘要档位随之改变
-    assert.deepEqual(previewValue.match.headers.ignoreKeys, ['x-exp'])
+    // 忽略行撤掉要单说一句：整段关闭时它跟着没，但那是「撤掉一行」而不是「恢复参与匹配」
+    assert.deepEqual(diffLinesOf(previewValue, t),
+      ['diffRemove:sign, ts', 'diffIgnoreRemove:trace', 'diffHeaders:1'])
+    assert.deepEqual(previewValue.match.query.conditions, [])
+    // Header 侧从不忽略：宽松档没「保留 Header 忽略键」这一格可保留了
+    assert.equal(previewValue.match.headers.ignoreKeys, undefined)
+    assert.deepEqual(previewValue.match.headers.conditions, [])
     assert.equal(previewValue.match.level, 'loose')
+  })
+
+  it('标准档重建取值行时忽略行留在原位，同键的录制值不会把它挤掉', () => {
+    const record = makeRecord({ url: '/v1/users' })
+    record.source = { url: '/v1/users?ts=1&sign=abc&trace=9', method: 'GET' }
+    record.match = makeMatch({ ignoreKeys: ['ts'] })
+    const previewValue = previewLevel('standard', record)
+
+    assert.deepEqual(previewValue.match.query.conditions.map(it => [it.key, it.op]),
+      [['ts', 'ignore'], ['sign', 'equals'], ['trace', 'equals']])
+    assert.deepEqual(diffLinesOf(previewValue, t), ['diffAdd:sign, trace'])
   })
 })
 
@@ -88,10 +103,11 @@ describe('ignoreSourceOf · 忽略键来源', () => {
     assert.equal(ignoreSourceOf(match, 'unknown'), 'manual')
   })
 
-  it('建档时带入的忽略键算自动分析，之后追加的和未知键算手动', () => {
+  it('建档时带入的忽略行算自动分析，之后追加的和未知键算手动', () => {
     const match = makeMatch({ ignoreKeys: ['ts'] })
     assert.equal(ignoreSourceOf(match, 'ts'), 'auto')
-    match.query.ignoreKeys.push('page')
+    // 追加一行忽略而 derivation 没记它——配色只认那一格，不认行上的 source
+    match.query.conditions.push({ key: 'page', op: 'ignore', value: '', source: 'manual' })
     assert.equal(ignoreSourceOf(match, 'page'), 'manual')
     assert.equal(ignoreSourceOf(match, 'unknown'), 'manual')
   })

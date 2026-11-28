@@ -114,7 +114,7 @@ import { useI18n } from 'vue-i18n'
 import { copyToClipboard } from '../../common/clipboard'
 import { toKeyValueEntries } from '../../common/headerUtil'
 import VueAceEditor from '../components/VueAceEditor.vue'
-import { ensureRecordMatch, orderingLabelKey, previewLevel, summaryText } from './mock/match'
+import { addIgnoreRow, ensureRecordMatch, orderingLabelKey, previewLevel, summaryText } from './mock/match'
 import MockMissPanel from './mock/MockMissPanel.vue'
 import MockRecordPanel from './mock/MockRecordPanel.vue'
 import { MockMgrTarget } from './mock/recording'
@@ -219,10 +219,7 @@ async function onMissIgnore(failure: MockMissFailure) {
   if (recordId == null || failure?.key == null) return
   const saved = await saveMatch(recordId, (record) => {
     if (record.match == null) return
-    const target = failure.dimension === 'header'
-      ? record.match.headers.ignoreKeys
-      : record.match.query.ignoreKeys
-    if (target.indexOf(failure.key) === -1) target.push(failure.key)
+    addIgnoreRow(record.match, failure.key)
     if (record.match.level !== 'custom') record.match.level = 'custom'
   })
   if (saved) showNotify({ message: t('mock.miss.ignoreSaved', { key: failure.key }), type: 'success', duration: 1200 })

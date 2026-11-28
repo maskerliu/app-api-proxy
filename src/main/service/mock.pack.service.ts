@@ -9,7 +9,7 @@ import {
   MOCK_PACK_FORMAT, MOCK_PACK_MAX_RECORDS, MOCK_PACK_VERSION,
   MockPackConflict, MockPackConflictStrategy, MockPackExportOptions, MockPackExportProgress, MockPackImportOptions,
   MockPackImportResult, MockPackIssue, MockPackPreparedRecord, MockPackPreviewOptions,
-  MockPackPreviewResult, MockPackRecord, MockPackRecordCheck, MockPackSkipped, MockPackV1,
+  MockPackPreviewResult, MockPackRecord, MockPackRecordCheck, MockPackSkipped, MockPack,
   emptyMockPackImportResult, mockPackQuotaOf, pageMockPackIssues, prepareMockPackRecord, readMockPackText,
   redactPackRecord, suggestMockPackRuleName, validateMockPackRecords,
 } from '@shared/mock.pack'
@@ -301,7 +301,7 @@ export interface MockPackPrepared extends MockPackPreparedRecord {
  * 定义在主进程侧而不是共享层：它是「编排的产物」，不是包契约的一部分——预览与导入各自只取其中几项。
  */
 export interface MockPackRead extends MockPackRecordCheck {
-  pack: MockPackV1
+  pack: MockPack
   /** 与 `valid` 同序：坐标一致，明细要能指回包里第几个场景的第几条 */
   prepared: MockPackPrepared[]
   /** 归一化替包补了哪些字段（`packFieldDefaulted`）——是提示不是失败，不与 `issues` 混计数 */
@@ -645,7 +645,7 @@ export interface MockPackHarImportOptions extends MockPackImportOptions {
 export interface MockPackHarBuild {
   /** 交给既有包链路的包文本：一个 HAR 文件就是一个单场景包 */
   packText: string
-  /** 映射进包的条数，= `MockPackV1.rules[0].records.length`：调用方据此判「一条都没映射出来」，不必解析自己拼的包 */
+  /** 映射进包的条数，= `MockPack.rules[0].records.length`：调用方据此判「一条都没映射出来」，不必解析自己拼的包 */
   recordCount: number
   /** HAR 侧丢掉的条目（解析层与映射层两道跳过的合计），按文件 entry 下标升序 */
   skipped: MockPackSkipped[]
@@ -676,7 +676,7 @@ export function buildMockPackFromHar(text: string | undefined,
     analyzedAt: options?.analyzedAt,
   })
   const name = String(options?.sceneName ?? '').trim() || HAR_FALLBACK_SCENE_NAME
-  const pack: MockPackV1 = {
+  const pack: MockPack = {
     format: MOCK_PACK_FORMAT,
     version: MOCK_PACK_VERSION,
     rules: [{ name, records: mapped.records.map(it => it.record) }],

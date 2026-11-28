@@ -3,7 +3,7 @@ import type { ProxyMock } from '@shared/proxy.models'
 import type {
   MockLimitState, MockMatchExplain, MockMatchOrdering, MockMatchWarning, MockMissDiagnostic,
 } from '@shared/mock.models'
-import { recordLimitState } from '@shared/mock.models'
+import { ignoredKeysOf, recordLimitState } from '@shared/mock.models'
 import { normalizeMockRecord } from '@shared/mock.validation'
 import { parseLooseUrl, stripTrailingSlash } from '@shared/url'
 import { IOC_TYPES } from '../constants'
@@ -157,7 +157,7 @@ export class MockCache {
     const elapsedMs = Number((now() - started).toFixed(3))
 
     if (hit != null) {
-      const ignoredKeys = hit.compiled.match.query.ignoreKeys ?? []
+      const ignoredKeys = ignoredKeysOf(hit.compiled.queryConditions)
       if (ignoredKeys.length > 0) this.stats.hitWithIgnoredKeys++
       const result: CacheMatchResult = {
         matched: true,

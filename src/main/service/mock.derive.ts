@@ -4,7 +4,7 @@ import type {
   MockQueryCondition,
 } from '@shared/mock.models'
 import {
-  MOCK_HIGH_RISK_KEYS, MOCK_SEMANTIC_KEYS, createDefaultMatch, levelOf,
+  MOCK_HIGH_RISK_KEYS, MOCK_SEMANTIC_KEYS, createDefaultMatch, ignoredKeysOf, ignoreRowsOf, levelOf,
 } from '@shared/mock.models'
 import { normalizeMatchRule, normalizeMockRecord } from '@shared/mock.validation'
 import { MOCK_HOST_HEADER } from '@shared/http-header'
@@ -88,12 +88,15 @@ function looksDynamicValue(value: string): boolean {
 function queryEntriesOf(match: MockMatchRule): Map<string, string[]> {
   const result = new Map<string, string[]>()
   for (const condition of match.query?.conditions ?? []) {
+    if (condition.op === 'ignore') {
+      // 忽略行没有值：只记「这个键出现过」。同键还留着取值行时不掺进一个空串，
+      // 否则 values.size 会多算一个取值，键会被这次分析判成「会变」而自动忽略——名单时代不会
+      if (!result.has(condition.key)) result.set(condition.key, [])
+      continue
+    }
     const list = result.get(condition.key) ?? []
     list.push(condition.value)
     result.set(condition.key, list)
-  }
-  for (const key of match.query?.ignoreKeys ?? []) {
-    if (!result.has(key)) result.set(key, [])
   }
   return result
 }
@@ -284,9 +287,10 @@ function applyAnalysis(entry: PreparedRecord, group: GroupAnalysis, options: Sta
   const base = entry.base
   const { autoIgnoredKeys, suggestions } = buildSuggestions(group)
   const ignored = new Set<string>([
-    ...(base.query.ignoreKeys ?? []),
+    ...ignoredKeysOf(base.query.conditions),
     ...autoIgnoredKeys,
   ])
+  const rowSource = options.source === 'manual' ? 'manual' : (options.source ?? 'recording')
 
   const sourceConditions = queryEntriesOfRecord(entry.record, base, entry.url)
   const conditions: MockQueryCondition[] = []
@@ -299,7 +303,7 @@ function applyAnalysis(entry: PreparedRecord, group: GroupAnalysis, options: Sta
       op: 'equals',
       value: values?.[0] ?? '',
       ignoreCase: false,
-      source: options.source === 'manual' ? 'manual' : (options.source ?? 'recording'),
+      source: rowSource,
     })
   }
 
@@ -317,8 +321,8 @@ function applyAnalysis(entry: PreparedRecord, group: GroupAnalysis, options: Sta
     parameterizedSegmentIndex: firstParameterized,
     query: {
       mode: conditions.length > 0 ? 'match' : 'ignore',
-      ignoreKeys: [...ignored].sort(),
-      conditions,
+      // 被忽略的键落成行插在顶部，顺序仍按名单时代那样排好，用例与界面读到的都是稳定序
+      conditions: [...ignoreRowsOf([...ignored].sort(), [], rowSource), ...conditions],
       allowExtra: true,
       multiValue: base.query.multiValue === 'all' ? 'all' : 'any',
     },
@@ -407,11 +411,7 @@ export function restoreStrict(record: ProxyMock.MockRecord, analyzedAt: number =
 
   built.query.allowExtra = false
   built.query.mode = 'match'
-  built.query.ignoreKeys = []
-  built.headers = {
-    ignoreKeys: normalized.match?.headers?.ignoreKeys ?? [],
-    conditions: normalized.match?.headers?.conditions ?? [],
-  }
+  built.headers = { conditions: normalized.match?.headers?.conditions ?? [] }
   built.priority = normalized.match?.priority ?? null
   built.enabled = normalized.match?.enabled !== false
   built.derivation = {

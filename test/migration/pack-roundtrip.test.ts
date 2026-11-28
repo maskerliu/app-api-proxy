@@ -90,6 +90,8 @@ function sourceSeeds() {
       makeMatch({
         method: 'POST', host: '', path: '/v1/orders', enabled: true,
         conditions: [{ key: 'page', op: 'equals', value: '2', ignoreCase: false }],
+        // 带一条忽略键：往返必须把行也带回来，这是并表之后新增的承载形状
+        ignoreKeys: ['sign'],
         allowExtra: false, headerConditions: [{ name: 'x-channel', op: 'equals', value: 'app', ignoreCase: false }],
       }),
       {
@@ -298,5 +300,43 @@ describe('往返·合并覆盖模式：内容换掉，时间戳与位置保持�
       { mode: 'merge', targetRuleId: targetId, conflict: 'overwrite' } as any)
     assert.deepEqual([again.updated.length, (await readAll(targetId))[0].match.enabled], [1, false],
       '库里那条本来就停用 → 覆盖之后仍停用')
+  })
+})
+
+/**
+ * 导出侧的形状契约：`toPackRecord` 把 `record.match` 整对象带出，所以「包里查不到 `ignoreKeys`」
+ * 靠的是读库那一次升表，不是导出代码里少写一行。这条故意往库里塞一份并表前的旧形状，
+ * 让断言非空——若读入侧的升表被摘掉，这里立刻看到名单原样进了包。
+ */
+describe('导出只写行：并表前的库形状经读入升表后包里查不到顶层名单（C-17）', () => {
+  function legacyShapeMatch(): any {
+    return {
+      version: 1, level: 'standard', method: 'GET', host: '', pathType: 'exact', path: '/v1/legacy',
+      pathIgnoreCase: false, ignoreTrailingSlash: true,
+      query: {
+        mode: 'match', ignoreKeys: ['ts', 'ts', ' '], allowExtra: false, multiValue: 'any',
+        conditions: [{ key: 'role', op: 'equals', value: 'admin', ignoreCase: false }],
+      },
+      headers: { ignoreKeys: ['x-trace'], conditions: [] },
+      body: { mode: 'ignore' }, priority: null, enabled: true,
+    }
+  }
+
+  it('名单升成行、Header 名单整段丢掉，导出的包与库内形状一致', async () => {
+    const ruleId = await newScene('并表前的旧形状',
+      [seed('rec_legacy', '旧名单那条', legacyShapeMatch(), { body: '{}', bodyType: 'json' })])
+    const pack = await assembleMockPack(repo, { scope: 'rule', ruleId } as any)
+    assert.ok(!/ignoreKeys/.test(pack.content),
+      '导出包里出现顶层名单 = 同一份语义有两个承载，读入侧升表没跑到导出这条链上')
+
+    const row = recordsOf(pack.content)[0]
+    assert.deepEqual(row.match.query.conditions.map((it: any) => [it.key, it.op]),
+      [['ts', 'ignore'], ['role', 'equals']], '去重与空串键在升表时一并处理，导出侧不再判一遍')
+    assert.deepEqual(row.match.headers, { conditions: [] }, 'Header 那侧的名单整段丢弃：引擎从没读过它')
+
+    const stored = (await readAll(ruleId))[0]
+    assert.equal(stored.match.query.ignoreKeys, undefined, '库里那条也已是行：包只是把读库结果原样带出')
+    assert.equal(JSON.stringify(stored.match) === JSON.stringify(row.match), true,
+      '导出没在 match 上再加减字段，包与库是同一份承载')
   })
 })

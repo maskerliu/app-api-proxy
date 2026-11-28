@@ -9,7 +9,7 @@ import PouchDB from 'pouchdb-node'
 import { Container } from 'inversify'
 
 // 真实落库的迁移回归：仓库层、迁移 runner 与 IoC 装配一起启动，
-// 守住批 5 拆分的两条底线——schema v4 幂等、迁移前整库备份。
+// 守住批 5 拆分的两条底线——schema 版本幂等（本轮为 v4 → v5）、迁移前整库备份。
 
 const DATA_DIR = mkdtempSync(path.join(os.tmpdir(), 'mock-migration-'))
 mkdirSync(path.join(DATA_DIR, 'biz_storage'), { recursive: true })
@@ -31,7 +31,7 @@ registerHooks({
 const { IOC_TYPES } = await import('@main/constants')
 const { MockRepo } = await import('@main/repository/mock.repo')
 const { MockMigrationRunner } = await import('@main/service/mock.migration.runner')
-const { MIGRATION_REPORT_ID, RECORD_TYPE, SCHEMA_VERSION } = await import('@main/repository/mock.docs')
+const { MATCH_SCHEMA_VERSION, MIGRATION_REPORT_ID, RECORD_TYPE, SCHEMA_VERSION } = await import('@main/repository/mock.docs')
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const FIXTURE_PATH = path.resolve(HERE, '../fixtures/mock-v3/records.json')
@@ -66,10 +66,10 @@ await raw.close()
 const { repo, runner } = await startApp()
 
 describe('Mock 存储升级迁移（真实 PouchDB）', () => {
-  it('启动后 meta 升到 v4，闸门解除', async () => {
+  it('启动后 meta 升到 v5，闸门解除', async () => {
     const meta = await repo.getMeta()
     assert.equal(meta.version, SCHEMA_VERSION)
-    assert.equal(meta.mockSchemaVersion, 1)
+    assert.equal(meta.mockSchemaVersion, MATCH_SCHEMA_VERSION)
     assert.equal(meta.migrationStatus, 'completed')
     assert.equal(meta.migrationPending, false)
     assert.equal(repo.isMigrationPending(), false)
@@ -111,7 +111,7 @@ describe('Mock 存储升级迁移（真实 PouchDB）', () => {
     }
   })
 
-  it('迁移前整库备份落到 .v4.bak，备份内仍是无 match 的原始记录', async () => {
+  it(`迁移前整库备份落到 .v${SCHEMA_VERSION}.bak，备份内仍是无 match 的原始记录`, async () => {
     assert.ok(existsSync(BACKUP_DB), `缺少备份目录 ${BACKUP_DB}`)
     const backup = new PouchDB(BACKUP_DB)
     const docs = await recordDocs(options => backup.allDocs(options))

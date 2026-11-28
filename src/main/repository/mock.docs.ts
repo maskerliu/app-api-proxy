@@ -20,13 +20,16 @@ export const META_ID = 'mock_schema_meta'
 export const MIGRATION_REPORT_ID = 'mock_migration_report'
 export const MIGRATION_REPORT_TYPE = 'migration-report'
 export const RECORD_PREFIX = 'rec_'
-export const MATCH_SCHEMA_VERSION = 1
+// meta.mockSchemaVersion 的目标值：match 语义走到哪一档。它与 `MockMatchRule.version`（文档里那一格本立项不动，仍是 1）、
+// 规则包的 MOCK_PACK_VERSION 是三条独立演进的线
+export const MATCH_SCHEMA_VERSION = 2
 // 2: 规则元信息与请求记录拆分为独立文档
 // 3: 记录改为结构化响应模型，新记录使用 rec_<uuid>
-// 4: 记录携带 match 条件与匹配指纹（R1 匹配引擎）
+// 4: 记录携带 match 条件与匹配指纹（R1 匹配引擎，指纹 mock-match-v1）
+// 5: Query 忽略名单并入匹配条件表成 op:'ignore' 行、Headers 顶层名单丢弃（指纹换 mock-match-v2）
 export const LEGACY_SCHEMA_VERSION = 2
 export const RECORD_SCHEMA_VERSION = 3
-export const SCHEMA_VERSION = 4
+export const SCHEMA_VERSION = 5
 
 // 写库重试与批量分片：仓库层与迁移 runner 共用同一套落库节奏
 export const CONFLICT_RETRY = 2
@@ -114,7 +117,11 @@ export function fingerprintOf(match: MockMatchRule): string {
   return createHash('sha1').update(canonicalMatch(match)).digest('hex')
 }
 
-export function isMigratedV4(meta: MockMetaDoc): boolean {
+/**
+ * 迁移闸门：同时校两条版本线（v4 那次就是这么判的，函数当时叫 `isMigratedV4`，
+ * 读的是 `version >= 4` 与 `mockSchemaVersion >= 1`；升到 v5 后两条阈值一起跟着常量走，判定形状不变）。
+ */
+export function isMigratedV5(meta: MockMetaDoc): boolean {
   return (meta?.version ?? 0) >= SCHEMA_VERSION
     && (meta?.mockSchemaVersion ?? 0) >= MATCH_SCHEMA_VERSION
 }

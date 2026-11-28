@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { performance } from 'node:perf_hooks'
 import { fileURLToPath } from 'node:url'
-import type { MockPackExportOptions, MockPackV1 } from '@shared/mock.pack'
+import type { MockPackExportOptions, MockPack } from '@shared/mock.pack'
 import { MOCK_PACK_FORMAT, MOCK_PACK_VERSION } from '@shared/mock.pack'
 import { ProxyMock } from '@shared/proxy.models'
 import { MockError } from '@shared/mock.errors'
@@ -119,7 +119,7 @@ class StreamingSource {
 async function aggregatePackText(source: StreamingSource): Promise<string> {
   const records: ProxyMock.MockRecord[] = []
   await source.iterateRecords(RULE_ID, item => { records.push(item) })
-  const pack: MockPackV1 = {
+  const pack: MockPack = {
     format: MOCK_PACK_FORMAT, version: MOCK_PACK_VERSION, exportedAt: Date.now(),
     rules: [{
       id: RULE_ID, name: '基准场景', desc: '', createdAt: 1, updatedAt: 2,

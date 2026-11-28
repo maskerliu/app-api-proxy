@@ -1,7 +1,7 @@
 import { MockError } from './mock.errors'
 import type { MockShareCode } from './mock.errors'
 import { MOCK_PACK_FORMAT, describeValue } from './mock.pack'
-import type { MockPackRecord, MockPackV1 } from './mock.pack'
+import type { MockPackRecord, MockPack } from './mock.pack'
 
 /**
  * 云共享（远端目录 / 只读 URL 订阅）契约的唯一真源：manifest 形状、分片命名与合并、上限与超时、
@@ -461,7 +461,7 @@ export function unwrapShareRemoteText(text: string | undefined): string {
  * 分片场景在读侧合并成一个包，再走一次导入（C3-6）：不逐片导入，否则一个场景被拆成 N 次落库与 N 次结果。
  * 入参顺序就是 manifest 里的顺序；除 records 之外任何字段不一致都是清单与实际不符。
  */
-export function mergeShareScenePacks(parts: MockPackV1[]): MockPackV1 {
+export function mergeShareScenePacks(parts: MockPack[]): MockPack {
   const first = parts?.[0]
   if (first == null) throw corrupted('parts=0')
   if (first.rules.length !== 1) throw corrupted(`rules=${describeValue(first.rules.length)}`)
@@ -476,7 +476,7 @@ export function mergeShareScenePacks(parts: MockPackV1[]): MockPackV1 {
 }
 
 /** 一个分片包除正文之外的全部字段——分片之间必须逐字节相同，否则拼起来的那个包不知道以哪片为准 */
-function sharePackShapeOf(pack: MockPackV1): string {
+function sharePackShapeOf(pack: MockPack): string {
   return JSON.stringify({ ...pack, rules: [{ ...pack.rules[0], records: [] }] })
 }
 

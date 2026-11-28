@@ -55,14 +55,14 @@ export function makeMatch(input: MatchInput = {}): MockMatchRule {
     ...base,
     pathIgnoreCase: input.pathIgnoreCase ?? false,
     ignoreTrailingSlash: input.ignoreTrailingSlash ?? true,
-    query: input.queryMode === 'ignore'
-      ? { mode: 'ignore', ignoreKeys: input.ignoreKeys ?? [], conditions: [], allowExtra: true, multiValue: 'any' }
-      : {
-        ...base.query,
-        mode: (input.conditions?.length ?? 0) > 0 ? 'match' : 'ignore',
-        allowExtra: input.allowExtra ?? true,
-      },
-    headers: { ignoreKeys: [], conditions: input.headerConditions ?? [] },
+    query: {
+      ...base.query,
+      // Query 参与与否是开关那一层，与行级忽略是两层语义；只剩忽略行时也算不参与
+      mode: input.queryMode === 'ignore' || !base.query.conditions.some(it => it.op !== 'ignore')
+        ? 'ignore' : 'match',
+      allowExtra: input.allowExtra ?? true,
+    },
+    headers: { conditions: input.headerConditions ?? [] },
     priority: input.priority ?? null,
     enabled: input.enabled ?? true,
   })

@@ -419,7 +419,7 @@ onUnmounted(() => {
 /* 搜索框并进工具栏同一行：吃掉「类别」与计数之间剩下的宽度（右栏 715px、字号 9 实测 382px）。
    基准宽 14 档 = 182px 是换行扳机：容器窄到放不下时整条掉到第二行并占满那一行，
    实测字号 9 从 515px 起单行、514px 变两行（字号 7 分界 454、字号 10 分界 546）；跟随开关还在时是 604/533/640。
-   外观走 global.css 的 .control-field，与 MockMatchTab「忽略参数」那枚输入框同一控件：
+   外观走 global.css 的 .control-field，与 MockMatchTab 条件表的键列/值列同一控件：
    高度 = --app-control-height（md*2.2）、左右内边距 = --app-sp-lg、下边一条 1px 实线；
    原先 van-search 的整条灰底与那组 --van-search-* 压平变量一并下线，宽度基准没动，所以换行分界照旧。 */
 .msg-search {
