@@ -20,3 +20,11 @@ SharePerferences/*
 UserData/**/*
 out/
 log.txt
+
+# 安装包皮肤层是手写源码，得从 build/* 那条通配里显式放回：漏了的话本地照样能编（文件还在盘上），
+# 换台机器 clone 下来 yarn pkg 直接找不到 installer.nsi，退回 builder 的原版向导。
+!build/installer.nsi
+!build/wizard.nsh
+# installer-lab 的探针产物不入库：art 是 make-lab-art.cjs 从正式素材旁生出来的中间图，
+# out 是一次性编译输出（已被上面的 out/ 通配盖住，这里只补 art）。
+tools/installer-lab/art/

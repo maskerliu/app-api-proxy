@@ -2,17 +2,203 @@ name: CI
 on:
   push:
     branches: [main]
+    # 推 v<X.Y.Z> 就是发版决定：CI 负责打包与挂资产，按下 Publish 那一下留给人
+    tags: ['v*.*.*']
   pull_request:
     branches: [main]
+  workflow_dispatch:
+    inputs:
+      tag:
+        type: string
+        default: ''
+        description: 重发某个已有的 tag（留空则用触发本次运行的 ref，tag 触发时就是那个 tag）
+      update_channel:
+        type: choice
+        default: increment
+        options: [increment, full]
+        description: 更新通道形态：increment=只换 app.asar 的增量包，full=跑安装包
+      release_note:
+        type: string
+        default: ''
+        description: Release 正文；留空则取 tag 的注释（轻量 tag 就用它指向那条提交说明）
+      overwrite_published:
+        type: boolean
+        default: false
+        description: 允许覆盖已发布 Release 的同名资产（默认拒绝，理由见最后那步）
+
+concurrency:
+  group: ci-${{ github.ref }}
+  # tag 那一档不取消在跑的任务：发版跑到一半被掐掉会留下缺资产的草稿 Release
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
 env:
-  YARN_ENABLE_IMMUTABLE_INSTALLS: false
+  # 仓库内 .yarnrc.yml/.npmrc 把源写死成 npmmirror，runner 在境外，这里覆盖回官方源；本地配置不动。
+  # yarn.lock 的 v8 格式不记录 registry 地址，换源不会引起 checksum 冲突。
+  YARN_NPM_REGISTRY_SERVER: https://registry.npmjs.org/
+  npm_config_registry: https://registry.npmjs.org/
+
+# 发版为什么是「CI 建草稿 + 人点发布」：
+# - GitHub 官方把 Release 定义为基于 git tag，并且建议先 draft、挂齐资产再 publish——开了 immutable releases
+#   之后资产在发布那一刻就不可改了，草稿期是唯一还能修错的窗口。
+# - electron-builder 对 GitHub Releases 的推荐流程一样：tag 用 v + package.json 的 version，构建只往草稿里塞。
+# - 草稿不进 releases/latest，草稿的资产匿名用户也下不到，所以客户端那条
+#   updateServer=releases/latest/download 的通道只在人按下 Publish 时打开——闸门就该长这样。
+#   latest 这个标签由 GitHub 按语义化版本自动判定，不是「最近创建的那个」，所以旧版本热修不会把通道带回去。
+# publish.ts 默认把 updateUrl 写成本机局域网 IP，CI 上必须显式给 --update-url；Release 的资产是扁平的
+# （/releases/download/<tag>/<文件名>），所以还要 --flatten，否则 URL 里多一层 res/，客户端下不到。
 jobs:
-  build:
-    runs-on: macOS-latest
+  verify:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
 
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v4
+
+      # 不装 setup-node 的话 Node 版本随 runner 镜像漂，而 test.ts 用的 fs.globSync 要求 Node >= 22
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: yarn
+
+      # 原先带 YARN_ENABLE_IMMUTABLE_INSTALLS: false，lock 漂移会被静默改写掉，这里改成 --immutable
+      # 两条命令分行写：Windows runner 的默认 shell 是 pwsh，5.1 不认 &&
       - name: install dependencies
-        run: corepack enable && yarn
-      # - name: publish
-        # run: yarn pub
+        run: |
+          corepack enable
+          yarn install --immutable
+
+      - name: type check
+        run: yarn check:strict
+
+      - name: unit tests
+        run: node --import tsx .build-scripts/test.ts --target=unit
+
+      - name: migration tests
+        run: node --import tsx .build-scripts/test.ts --target=migration
+
+      - name: build
+        run: yarn build
+
+      - name: upload dist
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-${{ matrix.os }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    name: package and draft release
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
+    needs: verify
+    runs-on: windows-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    # 显式用 Git Bash：下面要算版本号、拼数组参数、比正则，pwsh 5.1 那套语法不通用
+    defaults:
+      run:
+        shell: bash
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+    steps:
+      # 带 tag 输入时按那个 tag 检出：否则从 main 点「重发 v1.0.6」会把 main 的产物挂到旧 tag 上
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: yarn
+
+      - name: install dependencies
+        run: |
+          corepack enable
+          yarn install --immutable
+
+      - name: resolve release tag
+        id: tag
+        env:
+          INPUT_TAG: ${{ github.event.inputs.tag }}
+        run: |
+          TAG="${INPUT_TAG:-$GITHUB_REF_NAME}"
+          VER="$(node -p "require('./package.json').version")"
+          # 两道闸：tag 必须是 vX.Y.Z，且必须等于 v<package.json 版本>。
+          # 后者是功能正确性——version.json 里的 version 取 package.json，资产 URL 里的 tag 取这里，
+          # 两者错开客户端就去错的目录找包。前者是因为客户端判更新用 version != appVersion
+          # （VersionTheme.vue 的 onVersionCheck），不是 semver 比较：发个 -rc1 它一样提示「有新版本」，
+          # 也照样允许往下降，所以 RC 不进这条通道。
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::tag「$TAG」不是 vX.Y.Z 形式（从 main 触发时要填 tag 输入）"
+            exit 1
+          fi
+          if [ "$TAG" != "v$VER" ]; then
+            echo "::error::tag $TAG 与 package.json 的 $VER 不一致：先改版本号再打 tag"
+            exit 1
+          fi
+          echo "TAG=$TAG" >>"$GITHUB_OUTPUT"
+          echo "VER=$VER" >>"$GITHUB_OUTPUT"
+          echo "发布 $TAG（package.json $VER，commit ${GITHUB_SHA:0:8}）"
+
+      # yarn pkg 的第一步就是 tools/gen-installer-art.cjs：向导素材不入库，从 icons/icon.png 现生成，
+      # 它自带 BMP 回读逐像素自检，画坏了这里就红，不会拖到装出来才发现
+      - name: build installer
+        run: yarn pkg
+
+      - name: write update manifests
+        id: pub
+        env:
+          TAG: ${{ steps.tag.outputs.TAG }}
+          CHANNEL: ${{ github.event.inputs.update_channel }}
+          NOTE: ${{ github.event.inputs.release_note }}
+        run: |
+          ARGS=(--flatten "--update-url=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/download/${TAG}")
+          [ "$CHANNEL" = full ] && ARGS+=(--target=full)
+          [ -n "$NOTE" ] && ARGS+=("--message=$NOTE")
+          node --import tsx .build-scripts/publish.ts "${ARGS[@]}"
+
+      # Release 的三种状态分开处理：不存在→建草稿；草稿→覆盖同名资产（重发修坏的草稿是常态）；
+      # 已发布→默认拒绝。理由是覆盖已发布的包会让手里还拿着旧 version.json 的客户端校验不上
+      # （sha512 变了），而开了 immutable releases 的仓库这条路本来就会被 GitHub 拒掉。
+      - name: attach assets to draft release
+        env:
+          TAG: ${{ steps.tag.outputs.TAG }}
+          VER: ${{ steps.tag.outputs.VER }}
+          NOTE: ${{ github.event.inputs.release_note }}
+          OVERWRITE: ${{ github.event.inputs.overwrite_published }}
+        run: |
+          REPO="$GITHUB_REPOSITORY"
+          INSTALLER="$(ls build/${VER}/*-Setup-*.exe | head -1)"
+          ASSETS=("$INSTALLER" build/version.json build/version-win32-x64.json)
+          # 增量包只在增量通道下产出，全量那档没有它
+          [ -f "build/res/app-win32-x64-${VER}.gz" ] && ASSETS+=("build/res/app-win32-x64-${VER}.gz")
+          # 客户端自校的 base64 sha512 在 version.json 里，那是另一条链；这份是给人在页面上核的
+          sha256sum "${ASSETS[@]}" > "SHA256SUMS-${VER}.txt"
+          ASSETS+=("SHA256SUMS-${VER}.txt")
+
+          case "$(gh release view "$TAG" --repo "$REPO" --json isDraft --jq '.isDraft' 2>/dev/null || echo none)" in
+            none)
+              ARGS=(--repo "$REPO" --draft --verify-tag --fail-on-no-commits --title "AppApiProxy ${VER}")
+              # 正文优先用输入，没输入就读 tag 注释（轻量 tag 落到它指向的提交说明）
+              if [ -n "$NOTE" ]; then ARGS+=(--notes "$NOTE"); else ARGS+=(--notes-from-tag); fi
+              gh release create "$TAG" "${ARGS[@]}"
+              ;;
+            true) echo "Release $TAG 还是草稿，直接覆盖同名资产" ;;
+            false)
+              if [ "$OVERWRITE" != true ]; then
+                echo "::error::Release $TAG 已发布，默认不覆盖它的资产；确实要覆盖就勾 overwrite_published"
+                exit 1
+              fi
+              echo "Release $TAG 已发布，按 overwrite_published 覆盖资产"
+              ;;
+          esac
+          gh release upload "$TAG" --repo "$REPO" "${ASSETS[@]}" --clobber
+          gh release view "$TAG" --repo "$REPO" --json tagName,isDraft,assets \
+            --jq '"\(.tagName) draft=\(.isDraft) 资产: \([.assets[].name] | join(", "))"'
+          echo "草稿已就绪，去 $GITHUB_SERVER_URL/$REPO/releases 目测后手动 Publish，客户端才会看到这一版"

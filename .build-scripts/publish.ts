@@ -74,12 +74,15 @@ const UNPACKED_DIRS: ReadonlyArray<{ dir: string; platform: Platform; arch: stri
 ]
 
 const argv = minimist(process.argv.slice(2), {
-  boolean: ['force'],
+  boolean: ['force', 'flatten'],
   default: { force: true, port: 4000 }
 })
 
 const full = argv.target === 'full' || argv.full === true
 const forceUpdate = argv.force !== false
+// GitHub Release 的资产是扁平的（.../releases/download/<tag>/<文件名>），没有 build/ 下那两级目录；
+// 局域网那种把 build 目录整个静态服务出去的用法照旧走相对路径。
+const flatten = argv.flatten === true
 
 // 取对外可达的局域网 IPv4，供其他设备访问更新包
 function lanAddress(): string {
@@ -105,6 +108,7 @@ function resolveBaseUrl(): string {
 }
 
 function toUrlPath(file: string): string {
+  if (flatten) return encodeURIComponent(path.basename(file))
   return path.relative(BUILD_DIR, file)
     .split(path.sep)
     .map(encodeURIComponent)
@@ -226,7 +230,7 @@ async function main() {
   const shell = releaseShell()
   const targets = collectTargets()
 
-  console.log(`\n发布模式: ${full ? '全量' : '增量'}    版本: ${pkg.version}`)
+  console.log(`\n发布模式: ${full ? '全量' : '增量'}    资产路径: ${flatten ? '扁平' : `相对 ${BUILD_DIR}/`}    版本: ${pkg.version}`)
   console.log(`更新地址: ${baseUrl}\n`)
 
   const results: ReleaseResult[] = []

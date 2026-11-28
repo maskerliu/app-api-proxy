@@ -77,12 +77,30 @@ nsis:
   deleteAppDataOnUninstall: false
   createDesktopShortcut: true
   createStartMenuShortcut: false
-  allowToChangeInstallationDirectory: false
+  allowToChangeInstallationDirectory: true
   uninstallDisplayName: ${productName}
   installerIcon: windows_installer.ico
   installerHeaderIcon: windows_installer.ico
-  installerHeader: windows_installer_header.bmp
-  installerSidebar: sidebar.bmp
+  # 这两张由 yarn pkg 现跑 tools/gen-installer-art.cjs 从 icons/icon.png 派生，不入库（build/* 仍被忽略）：
+  # 素材是派生物，入库就等于再留一份「本地有但没提交」的输入。MUI 的槽位是 150x57 与 164x314（对话框
+  # 单位），文件是 24bit BMP、按 2x 出（300x114 / 328x628）；尺寸错了 makensis 不报错，装出来才发现，
+  # 所以规格写在生成器里并由它自检。
+  # 装出来的界面只剩卸载器页链用它俩（builder 对自定义脚本跳过卸载 pass，那几页由 build/installer.nsi
+  # 照抄 assistedInstaller 的 MUI_UNPAGE_* 自带；这两张被 builder 接成 MUI_HEADERIMAGE_BITMAP /
+  # MUI_UNWELCOMEFINISHPAGE_BITMAP 落到页上。MUI2 默认 *_STRETCH = FitControl，会把位图拉伸填满随
+  # 系统 DPI 变大的槽位：1x 图在 200% 下就是小图拉大，sidebar 的 logo 与发丝线全糊（卸载页「图标模糊」
+  # 的成因），而 MUI 只认编译期一张图，所以直接给最大档的 2x）——安装器页面层已换成自定义脚本，
+  # 同批生成的皮肤素材不在这里出现：cover / btn-primary / btn-close / btn-min 按 100/125/150/175/200
+  # 各出一组常态 / hover / 按下三态（贴图静态没有系统的悬停反馈，只能自己换图，见 wizard.nsh 的
+  # WizHoverTick），解包清单在 build/wizard.nsh 的 WizUnpackArt 宏里，由 build/installer.nsi 的 .onInit 插入。
+  # 按档出图是因为皮肤层贴图不做任何缩放：只备一倍图时 200% 屏上整窗底图会被拉成两倍，边缘发糊。
+  installerHeader: wizard-header.bmp
+  installerSidebar: wizard-sidebar.bmp
+  # 不写 script：electron-builder 会自动取用 build/installer.nsi（NsisTarget.computeFinalScript 里
+  # packager.getResource(this.options.script, "installer.nsi")），写死绝对路径反而多一份会漂移的源头。
+  # 那份脚本以模板为底、只换页面层，皮肤页在 build/wizard.nsh；改完跑 tools/installer-lab/check-skin.ps1
+  # （皮肤层单编）和 check-installer.ps1（整脚本，模拟 builder 的 define/flags/addLangs 契约）各过一遍
+  # -WX——本机安全软件拦住新编译的 NSIS 包运行，编译是唯一还能自动跑的闸门。
 
 mac:
   icon: icons/icon.icns

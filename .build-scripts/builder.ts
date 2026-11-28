@@ -57,7 +57,12 @@ function build(packaging: boolean) {
   addSpinnerTask(rendererConfig)
 }
 
+// webpack 编译失败原先只打印不置退出码，`yarn pkg` 会带着坏产物继续跑 electron-builder，CI 也拦不住
+let pending = 0
+let failed = 0
+
 function addSpinnerTask(config: BaseConfig) {
+  pending++
   spinnies.add(config.name as string, { text: `  build ${config.name}...` })
   pack(config)
 }
@@ -78,6 +83,8 @@ function pack(config: BaseConfig) {
     } else {
       spinnies.succeed(config.name as string, { text: `  ${config.name} build success, cost ${cost}s` })
     }
+    if (err != null || stats?.hasErrors() !== false) failed++
+    if (--pending === 0 && failed > 0) process.exitCode = 1
     compiler.close(() => { })
   })
 }
