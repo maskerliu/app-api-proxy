@@ -5,8 +5,8 @@
         <van-row class="onboarding-title" align="center" :wrap="false">
           <i class="iconfont icon-link onboarding-logo" />
           <span>{{ $t('onboarding.title') }}</span>
+          <span class="onboarding-subtitle">{{ $t('onboarding.subtitle') }}</span>
         </van-row>
-        <div class="onboarding-subtitle">{{ $t('onboarding.subtitle') }}</div>
         <van-steps :active="step" active-color="var(--van-success-color)" inactive-color="var(--van-gray-5)">
           <van-step>{{ $t('onboarding.step.service') }}</van-step>
           <van-step>{{ $t('onboarding.step.client') }}</van-step>
@@ -354,6 +354,7 @@ async function finish() {
 
 .onboarding-title {
   gap: var(--app-sp-lg);
+  margin-bottom: var(--app-sp-xl);
   font-size: var(--van-font-size-lg);
   font-weight: 600;
 }
@@ -365,9 +366,11 @@ async function finish() {
 }
 
 .onboarding-subtitle {
-  margin: var(--app-sp-md) 0 var(--app-sp-xl);
+  margin-left: auto;
+  text-align: right;
   color: var(--van-text-color-2);
   font-size: var(--van-font-size-sm);
+  font-weight: normal;
 }
 
 .onboarding-body {

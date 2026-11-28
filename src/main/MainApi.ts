@@ -8,6 +8,7 @@ import type {
   MockShareBackupEstimate, MockShareBackupProgress, MockShareBackupResult, MockShareCheckResult,
   MockShareRemoteOverview,
 } from '@shared/mock.share'
+import type { MockShareCredentialInput, MockShareCredentialState } from '@shared/mock.share.credential'
 import {
   IMainAPI, MAIN_API_CMD, MainCallResult, SaveFileResult, SaveMockPackResult, SelectSavePathResult,
 } from '@shared/ipc.api'
@@ -62,6 +63,15 @@ const mainApi: IMainAPI = {
   },
   async mockShareImport(keys: string[], options: MockPackImportOptions): Promise<MainCallResult<MockPackImportResult>> {
     return ipcRenderer.invoke(MAIN_API_CMD.MockShareImport, keys, options)
+  },
+  async mockShareSetCredential(input: MockShareCredentialInput): Promise<MainCallResult<MockShareCredentialState>> {
+    return ipcRenderer.invoke(MAIN_API_CMD.MockShareSetCredential, input)
+  },
+  async mockShareClearCredential(): Promise<MainCallResult<MockShareCredentialState>> {
+    return ipcRenderer.invoke(MAIN_API_CMD.MockShareClearCredential)
+  },
+  async mockShareCredentialState(): Promise<MainCallResult<MockShareCredentialState>> {
+    return ipcRenderer.invoke(MAIN_API_CMD.MockShareCredentialState)
   },
   openDevTools(...args: any) {
     ipcRenderer.invoke(MAIN_API_CMD.OpenDevTools, args)

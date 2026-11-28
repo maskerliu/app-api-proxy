@@ -67,6 +67,11 @@
               <van-tag v-if="exportRunning" class="rule-progress-tag" plain type="primary" @click="showExport = true">
                 {{ $t('mock.export.viewProgress') }}
               </van-tag>
+              <!-- 备份同理：云共享弹窗关掉之后任务仍在主进程里跑，这枚浮标把它找回来。
+                   两条浮标共用同一档样式，同时出现的窗口很窄（导出与备份各自锁着对方的按钮） -->
+              <van-tag v-if="shareRunning" class="rule-progress-tag" plain type="primary" @click="showShare = true">
+                {{ $t('settings.share.runningTag') }}
+              </van-tag>
               <span class="rule-head-desc truncate" v-tip="curRule?.desc">{{ curRule?.desc || $t('mock.rule.desc')
                 }}</span>
             </van-row>
@@ -111,8 +116,7 @@
                    --app-switch-size 里（Vant 把 size 落到 font-size，盒高还要加那 4px 壳），全站同排开关都读它。
                    原先对的是 hover 方格那一档（--app-action-square，26 / 28px）——方格平时看不见，
                    开关按它做出来就比同排图标大一截。 -->
-              <van-switch v-model="curRule.isMock" size="var(--app-switch-size)"
-                @change="onMockSwitchChanged(curRule)"
+              <van-switch v-model="curRule.isMock" size="var(--app-switch-size)" @change="onMockSwitchChanged(curRule)"
                 :disabled="curRule._id == null || (curRule.limitState?.reject === true && !curRule.isMock)" />
             </van-row>
           </template>
@@ -272,6 +276,9 @@
     <mock-import-dialog v-model:show="showImport" :rule-id="curRule?._id" :rule-name="curRule?.name"
       @goto="onImportGoto" @imported="onImported" />
 
+    <!-- 云共享从设置页搬进来：备份/恢复的落点就是这一页的场景列表，恢复完「查看场景」只有在这里才接得上 -->
+    <mock-cloud-share-dialog v-model:show="showShare" v-model:running="shareRunning" @goto="onShareGoto" />
+
   </van-row>
 </template>
 
@@ -288,6 +295,7 @@ import { useI18n } from 'vue-i18n'
 import { scrollOptions } from '../../../common/scroll'
 import { methodTagType } from '../../../common/tag'
 import MiniSelect from '../../components/MiniSelect.vue'
+import MockCloudShareDialog from './MockCloudShareDialog.vue'
 import MockExportDialog from './MockExportDialog.vue'
 import MockImportDialog from './MockImportDialog.vue'
 import MockRecordEditor from './MockRecordEditor.vue'
@@ -314,6 +322,9 @@ const showConflict = ref(false)
 const showExport = ref(false)
 // 导入的整个流程（选文件→预览→写库→结果）都在 MockImportDialog 里，这一页只留开关与跳转
 const showImport = ref(false)
+// 云共享同样整份住在自己的弹窗里；这一页只留开关、进行中的镜像与「查看场景」的落点
+const showShare = ref(false)
+const shareRunning = ref(false)
 const showHeadMenu = ref(false)
 // 导出任务住在弹窗组件里，这里只镜像它的在跑状态：菜单条目与标题行的浮标都读这一个数
 const exportRunning = ref(false)
@@ -917,13 +928,24 @@ const headMenuActions = computed(() => [
     hint: exportRunning.value
       ? t('mock.export.menuBusy')
       : exportRuleTotal.value === 0 ? t('mock.export.menuEmpty') : undefined
-  }
+  },
+  // 云共享从设置页搬进这一排：备份/恢复的对象是「全部场景」，而这一页正好就是场景；
+  // 更要紧的是恢复完要「查看场景」，那条路只有挂在场景管理里面才接得上。
+  // 备份进行中不置灰——那枚条目恰恰是进度被关掉之后唯一的找回入口（标题行那枚浮标是第二个）
+  ...(window.isWeb ? [] : [{ key: 'share', text: t('settings.share.title'), icon: 'icon-share' }])
 ])
 
 function onHeadMenuSelect(action: { key?: string }) {
   showHeadMenu.value = false
   if (action.key === 'export') showExport.value = true
   if (action.key === 'import') showImport.value = true
+  if (action.key === 'share') showShare.value = true
+}
+
+/** 「查看场景」跳的就是恢复结果里那几个场景之一，与导入那枚走的是同一条选中路径（含未保存改动的确认） */
+function onShareGoto(ruleId: string) {
+  showShare.value = false
+  onRuleSelect({ _id: ruleId } as ProxyMock.MockRule)
 }
 
 /** 「查看场景」跳的就是导入结果里那几个场景之一，走的是与列表选中同一条路径（含未保存改动的确认） */

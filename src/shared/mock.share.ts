@@ -31,7 +31,15 @@ export const MOCK_SHARE_KEY_HEX = 12
 export const MOCK_SHARE_MAX_FILE_BYTES = 8 * 1024 * 1024
 /** 单场景最多 4 片 ⇒ 云侧单场景硬上限，超过拒绝该场景、其余照常备份（C2-5） */
 export const MOCK_SHARE_MAX_SHARDS = 4
-/** 单次目录列举按 750 项的服务商限制取一半余量，给冲突副本留位置（PRD 6.4） */
+/**
+ * 单次目录列举按 750 项的服务商限制取一半余量，给冲突副本留位置（PRD 6.4）。
+ *
+ * **值没改，但 WebDAV 上这把尺的真实理由已经换了**（技术设计 §10 结论 ③，S-B6 按 §16 那行登记改口）：
+ * 读路径清单驱动、一次都不列举，750 那条限制根本不在主路径上；真正管住 300 这个数字的是**请求预算**——
+ * L1 首次全量 ≈ 727 个请求，已经在「600 次/30 分钟」那面墙之外。下一个人拿这句注释去找「列举限制」
+ * 的代码是找不到的：那把尺在 `shareRequestBudgetOf`，而 600 这个数**刻意不进代码**——服务商数字必须带
+ * 复测日期（§12 矩阵逐格空白），对照是界面那一格的话，不是主进程里的一个常量。
+ */
 export const MOCK_SHARE_MAX_SCENES = 300
 /** 未变即跳过不可关（Q5 裁决：给了开关就等于把额度约束变成用户可关的选项） */
 export const MOCK_SHARE_SKIP_UNCHANGED = true
@@ -50,11 +58,53 @@ export const MOCK_SHARE_MAX_SCENE_BYTES = MOCK_SHARE_MAX_FILE_BYTES * MOCK_SHARE
 export const MOCK_SHARE_DIGEST_TAG = 'appapi-mock-share-scene-v1'
 
 /**
- * 用户在设置页选的那一种远端（PRD 10 节第 1 项）。`off` 是默认值，也是「除版本检查外零对外请求」
+ * 用户在云共享弹窗选的那一种远端（PRD 10 节第 1 项）。`off` 是默认值，也是「除版本检查外零对外请求」
  * 那条承诺的落点（C6/AC-C-11）：拦在配置这一层，而不是只把界面按钮藏起来。
+ *
+ * `webdav` 这一档在配置面**只有通道名本身**：地址、账号、口令三件一起进
+ * `userData/mock_share/credential.enc`（技术设计 §7），用户名是邮箱形态算半秘密，不单独放配置面，
+ * 连「已保存凭据」的布尔标记都不写——那个读数由主进程现算，多写一个标记就多一个可能与实际不一致的来源。
+ * 于是「配置有效」与「通道可用」第一次不是同一件事：这一档可以在凭据缺失时照样存进配置文件（§8），
+ * 可用性由运行时报 `credential=missing` 交代，不在归一化时静默回落成 `off`——回落会让用户以为保存成功了。
  */
-export const MOCK_SHARE_CHANNELS = ['off', 'dir', 'url'] as const
+export const MOCK_SHARE_CHANNELS = ['off', 'dir', 'url', 'webdav'] as const
 export type MockShareChannel = typeof MOCK_SHARE_CHANNELS[number]
+
+/**
+ * WebDAV 写通道的三档（技术设计 §5.3）：L1 临时名 + `MOVE`、L2 同左但服务端不支持 `MOVE` 时退直写、
+ * L3 直接 `PUT` 目标名。
+ *
+ * 枚举放契约层而不是只留在探测那一层，是因为请求预算要把「按哪一档算的」这句读数说过 IPC（S-B6）——
+ * 档位一旦跨进程就是一句承诺，而 `MockShareCode`、`MockShareChannel` 同族读数已经在这一层，
+ * 同一份跨进程数据不该有两种真源。**分叉行为仍然只在主进程**：谁按档位走不同写法看
+ * `mock.share.capability.ts` 的 `planShareWebDavWrite`，谁按档位换算请求数看下面的 `shareRequestBudgetOf`；
+ * 契约层这里只给名字。
+ */
+export const MOCK_SHARE_WEBDAV_LEVELS = ['L1', 'L2', 'L3'] as const
+export type MockShareWebDavLevel = typeof MOCK_SHARE_WEBDAV_LEVELS[number]
+
+/** 这句档位是从哪来的：缓存、刚探出来的、还是压根没探过（按默认档行事） */
+export type MockShareCapabilitySource = 'cache' | 'probe' | 'default'
+
+/**
+ * 调用方要的那句「现在按哪一档行事」，S-B7 把它说过 IPC 交给云共享弹窗那一行只读读数。
+ *
+ * 住在契约层而不是只留在探测那一层，与上面枚举上提是同一条理由（云共享弹窗要显示的不只是档位名，
+ * 还有「这句从哪来、多旧」）；`source` 就是技术设计 §9「未探测那一格当且仅当 `source === 'default'`」
+ * 的直接来源，界面不许自己按 `probedAt == null` 反推——两件事今天恰好同真值，但那是缓存实现的巧合。
+ *
+ * 一次探测的完整读数里那三项诊断（`OPTIONS` 的 `DAV` 头、条件请求是否被遵守、`PROPFIND` 形态）
+ * **一概不过这一层**：§5.2 那份缓存清单里没有它们的位置，§9 那 6 个状态格里也没有一格要显示它们，
+ * 把它们带上 IPC 等于给界面一个「可以顺手显示」的入口，而它们今天的唯一读者是主进程自己的判档代码。
+ */
+export interface MockShareCapabilityReading {
+  level: MockShareWebDavLevel
+  source: MockShareCapabilitySource
+  /** 该档位在探测当时从 `Allow` 读到的方法集；`default` 时为空数组 */
+  methods: string[]
+  /** 探测时刻（ms epoch）；`default` 时为 null，界面不许显示一个没有来源的时间 */
+  probedAt: number | null
+}
 
 export interface MockShareConfig {
   channel: MockShareChannel
@@ -68,6 +118,10 @@ export interface MockShareConfig {
  * 配置文件里的这一段是用户能手工编辑的，所以归一化不信任读到的值：认不出的通道一律回 `off`。
  * 宁可让用户多点一次「选择目录」，也不要拿着一个残缺配置去发请求或写盘——
  * 缺目录时的 `remotePathMissing` 与「没开」是两种交代，这里就先分开。
+ *
+ * 但「这一档的素材齐不齐」不在这里判（§8）：`webdav` 只看通道名，地址与口令根本不在配置面，
+ * 归一化既查不到也**不该**查——一查就要碰密钥链，而那之后的 `credential=missing` 与 `channel=off`
+ * 是两句完全不同的话。缺凭据的 `webdav` 原样存下来，交给 `resolveShareChannel` 在运行时说。
  */
 export function normalizeMockShareConfig(raw: unknown): MockShareConfig {
   const value = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>
@@ -104,6 +158,14 @@ export interface MockShareBackupFailure {
   detail: string
 }
 
+/**
+ * 这次备份的结果。`capability` 那一格是 S-B7 为技术设计 §9「档位与实际矛盾（触发自愈）」那一格给的落点：
+ * 界面那行读数要在本次操作之后自己更新，而不是等用户再点一次「测试连接」（那要多付 7～10 个请求，
+ * 而 §5.2 第一条硬规则不许为读数现探）。所以装配层在备份跑完之后取 `current()`——**一个请求都不发**，
+ * 读的是缓存本身；自愈刚把新档位写进缓存，这一格因此天然带出改过之后的值。
+ *
+ * 目录与 URL 两档不带这一格，理由与 `MockShareCheckResult.capability` 同一条。
+ */
 export interface MockShareBackupResult {
   /** 远端此刻真正存得住内容的场景数：超限失败且上次也没备份成的不计 */
   scenes: number
@@ -115,6 +177,59 @@ export interface MockShareBackupResult {
   failed: MockShareBackupFailure[]
   createdAt: number
   device: string
+  capability?: MockShareCapabilityReading
+}
+
+/**
+ * 写侧「一个文件要发几个请求」这把尺（技术设计 §10）。装配层按档位读数算好交给你，执行器只转交、
+ * **不在估算里判通道**：备份与估算只认 `MockShareDirectoryChannel` 那四个方法，为拿这个读数给通道
+ * 加一个「你一次发几个请求」的方法，等于把 §2 第一条「新通道实现四方法即可接入」破掉。
+ *
+ * 档位读数取自能力缓存的 `current()`，**估算期间不发探测请求**——否则一次「先看要花多少」的点按
+ * 自己就要付掉几个请求，而这条链的产出恰恰是「你要付几个」。没探过就按默认档 L3 算，并把
+ * `probedAt` 留成 null，让「这是按默认档估的」这件事在 DTO 上看得见，而不是躲在实现里。
+ */
+export interface MockShareWriteCost {
+  /** 写一个文件发几个请求：原子档 L1/L2 是 `PUT .part` + `MOVE` = 2，L3 直写 = 1 */
+  perFile: number
+  /** 每次动作开头那对探针 `PUT` + `DELETE`（`assertWritable`，S-B4 定死只付 2 次、与片数无关） */
+  probe: number
+  /** D-B4 那枚 `MKCOL scenes` 的单价。它不进乘积：清单落在根目录、不在 `scenes/` 之下，只有分片才逼它 */
+  collection: number
+  level: MockShareWebDavLevel
+  /** 档位是什么时候探出来的（null = 这台设备还没探过，按默认档估） */
+  probedAt: number | null
+}
+
+/**
+ * 这次备份在 WebDAV 配额上花掉几个请求。§10 那张表的逐行落地，算式只有这一处：
+ * `perFile × 文件数 + 探针 + 有没有分片的 MKCOL`，其中文件数 = 真正要写的分片 + 清单写次数。
+ *
+ * 两个不自明的项，改动时先看这两句：
+ * - **清单写次数是 1 还是 2 看远端有没有上一版**：`index.json.bak` 只在读得到旧清单时才写（留一枚
+ *   保险丝而不是留一枚指向不存在文件的保险丝），所以 §10 行末那个 `+4` 里含「上一版清单存在」这一格；
+ *   对着一个空端点做首次全量少一次清单写，L1 上是 725 而不是 727。估算按当前实际远端状态给数，
+ *   因此可能比 §10 那张表少一档——表是预算上界，不是这次的确切花费。
+ * - **这是读数不是闸门**：Q-B5（超预算拒跑还是提示后照跑）尚未裁决，本卡只把数报出来，
+ *   不做「超过 N 就拒绝」。阈值一旦进代码就变成了裁决，而 600 这个服务商数字还需要复测。
+ */
+export interface MockShareRequestBudget extends MockShareWriteCost {
+  /** 这次真正要写的文件数：未变的场景已跳过，超上限的场景也不计 */
+  files: number
+  requests: number
+}
+
+/** 请求预算的算式单源。§10 那 4 格读数由它产出，界面那行「预计 N 个请求」也由它产出 */
+export function shareRequestBudgetOf(
+  cost: MockShareWriteCost,
+  files: { shards: number; manifest: number },
+): MockShareRequestBudget {
+  const total = files.shards + files.manifest
+  return {
+    ...cost,
+    files: total,
+    requests: cost.perFile * total + cost.probe + (files.shards > 0 ? cost.collection : 0),
+  }
 }
 
 export interface MockShareBackupEstimate {
@@ -128,6 +243,11 @@ export interface MockShareBackupEstimate {
   skipped: number
   /** 超上限、这次不会备份出去的场景名 */
   oversize: string[]
+  /**
+   * 请求预算（S-B6 / AC-C-24）。目录通道与 URL 档为 null：那两边的开销是本地 IO 与体积，
+   * 报一个「请求数」是凭空造一把尺。WebDAV 档必须有值，界面与 600 次/30 分钟并列显示的就是它。
+   */
+  budget: MockShareRequestBudget | null
 }
 
 /** C3-1 清单上的一格：不下载正文就能报出来的那几个字段 */
@@ -160,6 +280,11 @@ export interface MockShareRemoteOverview {
  * 「测试连接」的回执。两种通道的信息量不同：目录那边有清单，能报场景数与上次备份信息；
  * URL 那边只有一个正文，没有清单可数，所以那几项是 `undefined` 而不是 0——
  * 「没数过」与「远端是空的」在这一格上必须区分得开。
+ *
+ * `capability` 是 S-B7 给 WebDAV 那一档多加的一句话（技术设计 §9：`测试连接` 在这条通道上多做一件事，
+ * 探能力）：界面那行「这台端点写一个文件用几步」从此只有一个来源，就是这一格，
+ * 不许渲染层自己去问缓存、也不许按 `channel` 猜。目录与 URL 两档没有这一格——
+ * 那不是「还没实现」，是同一条 `budget` 为 `null` 的理由（§10 结论 ①：只有协议层有请求墙这回事）。
  */
 export interface MockShareCheckResult {
   channel: MockShareChannel
@@ -168,6 +293,7 @@ export interface MockShareCheckResult {
   records?: number
   createdAt?: number
   device?: string
+  capability?: MockShareCapabilityReading
 }
 
 export interface MockShareShard {

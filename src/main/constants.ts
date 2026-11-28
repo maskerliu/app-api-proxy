@@ -18,5 +18,6 @@ export const IOC_TYPES = {
   MockCache: Symbol.for('MockCache'),
   MockPackService: Symbol.for('MockPackService'),
   MockShareService: Symbol.for('MockShareService'),
+  MockShareCredentialStore: Symbol.for('MockShareCredentialStore'),
   MockMigration: Symbol.for('MockMigration')
 }

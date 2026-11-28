@@ -12,11 +12,13 @@ import {
   MOCK_SHARE_MAX_SCENES, MOCK_SHARE_MAX_SHARDS, MOCK_SHARE_READ_TIMEOUT, MOCK_SHARE_SCENE_DIR,
   assertShareManifest, buildShareManifest, planShareShards, shareErrorDetailOf, shareSceneDigestOf,
   shareSceneKeyOf, shareShardFileOf, shareShardBytesOf, shareSkipsUnchanged, unwrapShareRemoteText,
+  shareRequestBudgetOf,
 } from '@shared/mock.share'
 import type {
   MockShareBackupEstimate, MockShareBackupFailure, MockShareBackupProgress, MockShareBackupResult,
   MockShareConfig, MockShareManifest, MockShareRemoteOverview, MockShareSceneEntry,
   MockShareSceneInput, MockShareSceneSummary, MockShareShard, MockShareStage,
+  MockShareWriteCost,
 } from '@shared/mock.share'
 import { mergeShareScenePacks } from '@shared/mock.share'
 import { MOCK_PACK_MAX_FILE_BYTES } from '@shared/mock.pack'
@@ -89,13 +91,13 @@ const WRITE_FAILED = ['EDQUOT', 'EEXIST', 'EFBIG', 'EINVAL', 'ENAMETOOLONG', 'EN
 const LONG_PATH_THRESHOLD = 260
 
 /** 取消不是失败归因：原样抛 AbortError，让上层把它变成「已取消」这个状态，而不是一个错误码 */
-function shareAbortError(): Error {
+export function shareAbortError(): Error {
   const err = new Error('share aborted')
   err.name = 'AbortError'
   return err
 }
 
-function abortIfRequested(signal?: AbortSignal): void {
+export function abortIfRequested(signal?: AbortSignal): void {
   if (signal?.aborted) throw shareAbortError()
 }
 
@@ -143,7 +145,12 @@ function resolveSharePath(root: string, name: string): string {
   return target
 }
 
-function digestOf(text: string): string {
+/**
+ * 校验和的单源。清单、分片、设备名、恢复侧逐片验摘要，与 WebDAV 通道「`MOVE` 超时后回读目标名」比的
+ * 都是这一个函数：素材或输出若在两处各写一遍，目录通道落盘的 sha1 会在另一侧被读成半包。
+ * S-B4 曾在 WebDAV 通道里留一份同名副本（那个文件的工作树当时正被一批类型改名占着），S-B5 装配收口时并掉。
+ */
+export function shareDigestOf(text: string): string {
   return createHash('sha1').update(text, 'utf8').digest('hex')
 }
 
@@ -173,7 +180,7 @@ async function readOnce(root: string, name: string, options: MockShareReadOption
     throw new MockError('remoteUnreachable', shareErrorDetailOf('read', `short read ${buffer.length}/${expected}`))
   }
   const text = buffer.toString('utf8')
-  return { text, sha1: digestOf(text), bytes: buffer.length }
+  return { text, sha1: shareDigestOf(text), bytes: buffer.length }
 }
 
 /**
@@ -209,7 +216,7 @@ async function writeOnce(root: string, name: string, text: string, signal?: Abor
     } catch (err) {
       throw toShareError(err, { stage: 'write', target })
     }
-    return { text, sha1: digestOf(text), bytes: Buffer.byteLength(text, 'utf8') }
+    return { text, sha1: shareDigestOf(text), bytes: Buffer.byteLength(text, 'utf8') }
   } finally {
     await rm(staging, { force: true })
   }
@@ -348,21 +355,21 @@ function planShareSceneShards(parts: MockPackSceneParts, key: string):
     ? [`${parts.before}${parts.after}`]
     : groups.map(([from, to]) => `${parts.before}${parts.records.slice(from, to).join(',')}${parts.after}`)
   return {
-    shards: texts.map((text, index) => ({ file: shareShardFileOf(key, index), sha1: digestOf(text), bytes: bytesOf(text), text }))
+    shards: texts.map((text, index) => ({ file: shareShardFileOf(key, index), sha1: shareDigestOf(text), bytes: bytesOf(text), text }))
   }
 }
 
 /** 单场景的计划：走 `readMockPackSceneParts`，与本地导出同一段循环，脱敏与变体口径不可能在这里走偏 */
 export async function planMockShareScene(source: MockPackSource, rule: ProxyMock.MockRule): Promise<MockShareScenePlan> {
   const parts = await readMockPackSceneParts(source, { scope: 'rule', ruleId: rule._id, redact: true })
-  const key = shareSceneKeyOf(digestOf(rule._id))
+  const key = shareSceneKeyOf(shareDigestOf(rule._id))
   const { shards, rejected } = planShareSceneShards(parts, key)
   return {
     key,
     name: rule.name ?? '',
     records: parts.records.length,
     shards,
-    sha1: shareSceneDigestOf(shards, digestOf),
+    sha1: shareSceneDigestOf(shards, shareDigestOf),
     rejected,
   }
 }
@@ -471,8 +478,8 @@ export async function backupMockScenesToShare(source: MockPackSource, channel: M
 
   const now = runtime.now ?? Date.now()
   // 机器名哈希：清单要回答「哪台机器备份的」，但真实机器名常带用户名，出本机就得换成一串 hex
-  const device = digestOf(hostname()).slice(0, MOCK_SHARE_KEY_HEX)
-  const manifest = buildShareManifest(inputs, { now, device, digestOf })
+  const device = shareDigestOf(hostname()).slice(0, MOCK_SHARE_KEY_HEX)
+  const manifest = buildShareManifest(inputs, { now, device, digestOf: shareDigestOf })
   // 提交点。这两步之间崩溃留下的场景文件比清单新，读侧按 sha1 拒读、重跑一次备份即恢复（C2-3）
   if (prevText != null) await channel.write(MOCK_SHARE_MANIFEST_BAK, prevText, runtime.signal)
   await channel.write(MOCK_SHARE_MANIFEST_FILE, JSON.stringify(manifest), runtime.signal)
@@ -493,14 +500,22 @@ export async function backupMockScenesToShare(source: MockPackSource, channel: M
  * 备份前的「预计写入体积」（上限三问第 6 行）。算的是准数，代价是把库序列化一遍：
  * 不这么算只能报上次备份的体积，而「这次会写多少」正是未变即跳过之后唯一用户想知道的数。
  * 内存峰值与备份相同——一次只持有一个场景的正文。
+ *
+ * 第三个入参是 WebDAV 那把「一个文件几个请求」的尺（§10），由装配层按档位算好交进来；目录通道与
+ * URL 档传 null，`budget` 跟着就是 null。这里**不问通道是什么类型**：估算只认读接口，
+ * 一旦在这里出现 `if (channel is webdav)`，S-B5 刚收掉的那个口就又被顶开了。
+ *
+ * `budget` 是顺利路径的读数：写失败路径上的清理（`DELETE .part`、`MOVE` 超时后的回读）与矛盾自愈的
+ * 重探都不在数里，那两笔只在真的失败之后才发生。
  */
-export async function estimateShareBackup(source: MockPackSource, channel: MockShareReadChannel):
-  Promise<MockShareBackupEstimate> {
-  const { scenes: prev } = await readPrevManifestForBackup(channel)
+export async function estimateShareBackup(source: MockPackSource, channel: MockShareReadChannel,
+  cost: MockShareWriteCost | null = null): Promise<MockShareBackupEstimate> {
+  const { text: prevText, scenes: prev } = await readPrevManifestForBackup(channel)
   const rules = await source.listRules()
   let records = 0
   let bytes = 0
   let writtenBytes = 0
+  let shardFiles = 0
   let skipped = 0
   const oversize: string[] = []
   for (const rule of rules) {
@@ -517,8 +532,15 @@ export async function estimateShareBackup(source: MockPackSource, channel: MockS
       continue
     }
     writtenBytes += sceneBytes
+    // 与备份执行器同一判据：只有「既没超限也没跳过」的场景才会真的写出去，片数按草稿数算
+    shardFiles += plan.shards.length
   }
-  return { scenes: rules.length, records, bytes, writtenBytes, skipped, oversize }
+  return {
+    scenes: rules.length, records, bytes, writtenBytes, skipped, oversize,
+    budget: cost == null ? null
+      // 清单写几次看远端有没有上一版：`index.json.bak` 只在旧清单读得到时才落成（备份那一支同条件）
+      : shareRequestBudgetOf(cost, { shards: shardFiles, manifest: prevText == null ? 1 : 2 }),
+  }
 }
 
 /** 正在进行的那一个备份任务：取消与「查看进度」都从这一份状态出（11.1） */
@@ -574,14 +596,38 @@ export async function runShareBackup(source: MockPackSource, channel: MockShareD
  */
 
 /**
+ * 「这个位置还没有备份」在四种通道里的两个错误码：`remoteNotFound` 是清单这个名字读不到（读侧 404、
+ * 目录侧 ENOENT），`remotePathMissing` 是装它的那一层集合不存在（WebDAV 的 409、目录侧的 ENOENT 变体）。
+ * 两条只在这里合成一句「还不会有备份」，恢复侧仍然分辨得开——那边的 `remoteNotFound` 有别的用途。
+ */
+function isShareUnbackedError(err: unknown): boolean {
+  return err instanceof MockError && (err.code === 'remoteNotFound' || err.code === 'remotePathMissing')
+}
+
+/**
  * 「读取并预览」的第一步：只读清单，不碰正文（C3-1）。
  * 清单缺失在这里是错误而不是空列表：备份侧把「没有上一版」当成正常起步，
  * 恢复侧同一个 `null` 要说的是「这个目录里还没有备份」，两种读法不能共用一个返回值。
+ *
+ * `unbackedAsEmpty` 只为「测试连接」那一格开。它要的读数是「这台端点答不答、答什么」，而一个从没备份过
+ * 的位置恰好是首次用户唯一会去点测试连接的时刻：界面那句「还没探测这台端点，点「测试连接」可探一次」
+ * 承诺的就是这一次。清单不在与集合不存在（见 `isShareUnbackedError`）在协议上是两格，但「这里还没有
+ * 备份」是它们的共同实情，于是同一格放宽。401/403、不可达、坏清单都不在此列：那些情形下探测大概率吃
+ * 同一个回答，白付 §10 记在测试连接名下的 7～10 个请求。
  */
-export async function readShareRemoteOverview(channel: MockShareReadChannel, signal?: AbortSignal):
-  Promise<MockShareRemoteOverview> {
-  const manifest = await readShareManifest(channel, signal)
-  if (manifest == null) throw new MockError('remoteNotFound', shareErrorDetailOf('list', MOCK_SHARE_MANIFEST_FILE))
+export async function readShareRemoteOverview(channel: MockShareReadChannel, signal?: AbortSignal,
+  opts: { unbackedAsEmpty?: boolean } = {}): Promise<MockShareRemoteOverview> {
+  let manifest: MockShareManifest | null
+  try {
+    manifest = await readShareManifest(channel, signal)
+  } catch (err) {
+    if (!opts.unbackedAsEmpty || !isShareUnbackedError(err)) throw err
+    manifest = null
+  }
+  if (manifest == null) {
+    if (opts.unbackedAsEmpty) return { scenes: [], unavailable: [], records: 0, bytes: 0 }
+    throw new MockError('remoteNotFound', shareErrorDetailOf('list', MOCK_SHARE_MANIFEST_FILE))
+  }
   const scenes: MockShareSceneSummary[] = []
   const unavailable: MockShareRemoteOverview['unavailable'] = []
   let records = 0
@@ -867,32 +913,8 @@ export async function readShareUrlPack(url: string, runtime: MockShareUrlRuntime
 }
 
 /**
- * 「关掉云共享之后零对外请求」（C6 / AC-C-11）的落点：通道只能从这两个函数里拿。
- * 关闭、没填地址、拿只读通道去备份，都在这里抛码，调用方连 fs 与 axios 的手都碰不到——
- * 这条保证因此是结构而不是界面自觉，界面把按钮藏起来只是它的第二道。
- *
- * detail 只说通道不说地址与路径：订阅 URL 那一串里可能藏着口令（C6「地址不带凭证」），
- * 而目录路径重抄一遍对排查没有增量，设置页上就写着。
+ * 「关掉云共享之后零对外请求」（C6 / AC-C-11）的落点在 `mock.share.channel.ts` 的
+ * `resolveShareChannel`：Phase A 这里是两个函数（`requireShareDirectoryChannel` / `requireShareUrl`），
+ * 各自把「不是我这档」判成另一种说法，第四档进来就会落进 `channel=off` 那句 detail——
+ * S-B5 收成一处之后，本文件不再参与选通道，只留通道契约与四个执行器。
  */
-export function requireShareDirectoryChannel(config?: MockShareConfig): MockShareDirectoryChannel {
-  if (config == null || config.channel === 'off') {
-    throw new MockError('remotePathMissing', shareErrorDetailOf('list', 'channel=off'))
-  }
-  if (config.channel === 'url') {
-    throw new MockError('remotePathMissing', shareErrorDetailOf('list', 'channel=url-readonly'))
-  }
-  if (!config.dir) {
-    throw new MockError('remotePathMissing', shareErrorDetailOf('list', 'channel=dir no-dir'))
-  }
-  return createDirectoryShareChannel(config.dir)
-}
-
-/** 订阅地址：URL 通道只读，本期也不支持「拿备份目录当订阅」，所以不是这条通道就抛码而不回落 */
-export function requireShareUrl(config?: MockShareConfig): string {
-  if (config?.channel !== 'url') {
-    throw new MockError('remotePathMissing',
-      shareErrorDetailOf('list', config?.channel === 'dir' ? 'channel=dir-no-url' : 'channel=off'))
-  }
-  if (!config.url) throw new MockError('remotePathMissing', shareErrorDetailOf('list', 'channel=url no-url'))
-  return config.url
-}

@@ -13,6 +13,8 @@ import { bizContainer } from './IocContainer'
 import { IOC_TYPES, USER_DATA_DIR } from './constants'
 import type { MockPackService } from './service/mock.pack.service'
 import type { MockShareService } from './service/mock.share.service'
+import type { MockShareCredentialInput } from '@shared/mock.share.credential'
+import type { MockShareCredentialStore } from './service/mock.share.credential'
 import { cancelUpdate, runUpdate } from './update.runner'
 import { getAppWindow } from './misc/utils'
 import { saveDialogOptions, toSaveFileName } from './misc/save-path'
@@ -195,6 +197,17 @@ ipcMain.handle(MAIN_API_CMD.MockSharePreview, (_, keys: string[], options: MockP
 
 ipcMain.handle(MAIN_API_CMD.MockShareImport, (_, keys: string[], options: MockPackImportOptions) =>
   shareCall(() => bizContainer.get<MockShareService>(IOC_TYPES.MockShareService).import(keys, options)))
+
+// 凭据三条的方向是单向的：入参里的口令只往下交，这一层不回显它、也不把它拼进 detail。
+// 「读方向拿不到口令」由 `MockShareCredentialState` 的类型形状守住，不是由下面这三句注释守住。
+ipcMain.handle(MAIN_API_CMD.MockShareSetCredential, (_, input: MockShareCredentialInput) =>
+  shareCall(() => bizContainer.get<MockShareCredentialStore>(IOC_TYPES.MockShareCredentialStore).set(input)))
+
+ipcMain.handle(MAIN_API_CMD.MockShareClearCredential, () =>
+  shareCall(() => bizContainer.get<MockShareCredentialStore>(IOC_TYPES.MockShareCredentialStore).clear()))
+
+ipcMain.handle(MAIN_API_CMD.MockShareCredentialState, () =>
+  shareCall(() => bizContainer.get<MockShareCredentialStore>(IOC_TYPES.MockShareCredentialStore).state()))
 
 ipcMain.handle(MAIN_API_CMD.OpenDevTools, (_, args?: any) => {
   getAppWindow()?.webContents.openDevTools({ mode: 'detach', activate: false })

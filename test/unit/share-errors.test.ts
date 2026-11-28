@@ -86,4 +86,113 @@ describe('v1.3 云共享码表与 i18n', () => {
     assert.match(String((zhCN as any).mock.share.remoteNotFound), /还没有备份/)
     assert.doesNotMatch(String((zhCN as any).mock.share.remoteUnreachable), /还没有备份/)
   })
+
+  // 云共享弹窗把主进程的证据串拼在这句后面（`（stage=read name=…）`），字面里再钉死一个文件名，
+  // 遇到证据不是 index.json 的那一格（清单列出的分片、写侧的探针名）就自相矛盾
+  it('remoteNotFound 的字面不替远端证据报文件名', () => {
+    for (const [locale, dict] of [['zh', zhCN], ['en', en]] as const) {
+      assert.doesNotMatch(String((dict as any).mock.share.remoteNotFound), /index\.json/i,
+        `${locale} 的字面钉死了文件名，与后面拼的证据串冲突`)
+    }
+  })
+})
+
+// S-B7：云共享弹窗 WebDAV 那几格。这些断言不进码表那一族，因为文案住在 `settings.share` 而不在 `mock.share`——
+// 但风险是同一个：裁决定的句子一旦被后人「顺手改顺嘴」，界面上就没任何东西能证明口令存哪儿、401 该怎么办。
+// 所以 D-B1/D10 点名的句子按字面锁，`C6` 那条夸大扫描一并扩到这一族（任务拆分卡 S-B7 最后一条）。
+describe('v1.3 云共享弹窗 WebDAV 文案', () => {
+  const webdavKeys = [
+    'channelWebdav', 'webdavUrlLabel', 'webdavUrlPlaceholder', 'webdavUserLabel', 'webdavUserPlaceholder',
+    'webdavSecretLabel', 'webdavSecretSaved', 'webdavSave', 'webdavClear',
+    'webdavCredKeptNote', 'webdavCredAskNote', 'webdavAppPassword',
+    'capabilityLabel', 'capabilityProbing', 'capabilityUnknown', 'capabilityJustProbed', 'capabilityCached',
+    'levelAtomic', 'levelSemiAtomic', 'levelNonAtomic',
+    'levelNoteAtomic', 'levelNoteSemi', 'levelNoteNonAtomic', 'levelNoteUnknown',
+    'budgetValue', 'budgetByDefaultLevel', 'budgetNote',
+    'statusNoCredential', 'statusCredentialPending', 'credentialSaved', 'credentialCleared',
+  ]
+
+  it('WebDAV 新增键在中英两侧齐全且非空', () => {
+    for (const [locale, messages] of [['zh-CN', zhCN], ['en', en]] as const) {
+      for (const key of webdavKeys) {
+        const text = String(messages?.settings?.share?.[key] ?? '')
+        assert.notEqual(text.trim(), '', `${locale} settings.share.${key} 缺失或为空`)
+      }
+    }
+  })
+
+  it('整组 settings.share 不许出现夸大措辞（含本期新增的凭据说明）', () => {
+    const banned = [/放心/, /不会泄露/, /无风险/, /绝对/, /safe to share/, /fully private/, /no privacy risk/, /perfectly safe/]
+    for (const [locale, messages] of [['zh-CN', zhCN], ['en', en]] as const) {
+      for (const [key, value] of Object.entries(messages?.settings?.share ?? {})) {
+        for (const re of banned) {
+          assert.equal(re.test(String(value)), false, `${locale} settings.share.${key} 含夸大措辞：${value}`)
+        }
+      }
+    }
+  })
+
+  it('401 那句必须直接点名「第三方应用授权密码」（§9 唯一能让用户自己走出来的话）', () => {
+    const zh = String((zhCN as any).settings.share.webdavAppPassword)
+    assert.match(zh, /第三方应用授权密码/)
+    assert.match(zh, /不是登录密码/)
+    const text = String((en as any).settings.share.webdavAppPassword)
+    assert.match(text, /app-specific password/i)
+    assert.match(text, /not your login password/i)
+  })
+
+  it('口令的去向、留空语义与重输的触发挤在同一句里，两态各一句且都不许省略', () => {
+    // 2026-11-27 并句（D-B11）：原先「密钥链不可用」与「换机重输」是两把键，在凭据只活在内存那一态会同时出现，
+    // 而「只以密钥链加密保存」在那一态根本不成立。
+    // 2026-11-28 并渲染点：界面上那一族只剩 `credNote` 一个位置，「存哪儿」因此必须跟着「留空算什么」两把键各写一遍——
+    // 断言按两把键循环，锁的是并点之后没有任何一把键把六个事实说丢。
+    for (const key of ['webdavCredAskNote', 'webdavCredKeptNote']) {
+      const zh = String((zhCN as any).settings.share[key])
+      assert.match(zh, /加密/, `${key} 丢了存储形态`)
+      assert.match(zh, /不上传/, `${key} 丢了「不上传」`)
+      assert.match(zh, /不进配置文件/, `${key} 丢了「不进配置文件」`)
+      assert.match(zh, /留空/, `${key} 丢了留空语义`)
+      assert.match(zh, /密钥链不可用/, `${key} 丢了密钥链不可用那一态`)
+      assert.match(zh, /换机器/, `${key} 丢了换机器`)
+      assert.match(zh, /重新输入/, `${key} 丢了出路`)
+      // DPAPI 绑定当前用户这条（§7 反过来那条「必须写」）：不写就等于让人以为拷目录能带走凭据，
+      // 英文侧靠 "this machine's keychain" 那三个词说它
+      const text = String((en as any).settings.share[key])
+      assert.match(text, /encrypted/i, `${key} lost its storage form`)
+      assert.match(text, /never uploaded/i, `${key} lost "never uploaded"`)
+      assert.match(text, /config file/i, `${key} lost the config-file clause`)
+      assert.match(text, /empty/i, `${key} lost the empty-field meaning`)
+      assert.match(text, /keychain is unavailable/i, `${key} lost the unavailable-keychain case`)
+      assert.match(text, /another machine/i, `${key} lost the machine move`)
+      assert.match(text, /retype/i, `${key} lost the way out`)
+    }
+  })
+
+  it('口令格显示的是「已保存 · 更换」，不是一句会被读成回填的话', () => {
+    const zh = String((zhCN as any).settings.share.webdavSecretSaved)
+    assert.equal(zh, '已保存 · 更换')
+    assert.match(String((en as any).settings.share.webdavSecretSaved), /Saved/i)
+    // 「保持原值」这条语义只在留空时成立，界面上得有第二句话说清，否则人会以为留空 = 清空口令
+    assert.match(String((zhCN as any).settings.share.webdavCredKeptNote), /留空/)
+  })
+
+  it('非原子那句带「重做备份」，半原子那句带「不保证互斥」（§5.3 界面措辞真源）', () => {
+    assert.match(String((zhCN as any).settings.share.levelNoteNonAtomic), /非原子/)
+    assert.match(String((zhCN as any).settings.share.levelNoteNonAtomic), /重做/)
+    assert.match(String((zhCN as any).settings.share.levelNoteSemi), /互斥/)
+    assert.match(String((en as any).settings.share.levelNoteNonAtomic), /non-atomic/i)
+    assert.match(String((en as any).settings.share.levelNoteSemi), /exclusive/i)
+    // 「未探测」三个字是 §9 点名的读数，且不许在它句子里冒充一个探测时间
+    assert.equal(String((zhCN as any).settings.share.capabilityUnknown), '未探测')
+    assert.doesNotMatch(String((zhCN as any).settings.share.levelNoteUnknown), /探测于/)
+  })
+
+  it('凭据未保存说成引导而不是远端故障，请求预算不说成月配额', () => {
+    // §9 第一格「不许报成远端不可达」：这一句是界面把「本机没存凭据」与「连不上」分开说的唯一机会
+    assert.doesNotMatch(String((zhCN as any).settings.share.statusNoCredential), /不可达|连不上/)
+    assert.doesNotMatch(String((en as any).settings.share.statusNoCredential), /unreachab|cannot connect/i)
+    // S-B6 那条措辞禁令：600 请求/30min 是速率墙不是月配额，且服务商额度在 §12 复测之前不许进界面
+    assert.doesNotMatch(String((zhCN as any).settings.share.budgetNote), /一个月|600/)
+    assert.doesNotMatch(String((en as any).settings.share.budgetNote), /month|600/)
+  })
 })

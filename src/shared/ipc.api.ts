@@ -7,6 +7,7 @@ import type {
   MockShareBackupEstimate, MockShareBackupProgress, MockShareBackupResult, MockShareCheckResult,
   MockShareRemoteOverview,
 } from './mock.share'
+import type { MockShareCredentialInput, MockShareCredentialState } from './mock.share.credential'
 
 export const MAIN_API_CMD = {
   Relaunch: 'relaunch',
@@ -25,6 +26,9 @@ export const MAIN_API_CMD = {
   MockShareOverview: 'mockShareOverview',
   MockSharePreview: 'mockSharePreview',
   MockShareImport: 'mockShareImport',
+  MockShareSetCredential: 'mockShareSetCredential',
+  MockShareClearCredential: 'mockShareClearCredential',
+  MockShareCredentialState: 'mockShareCredentialState',
   OpenDevTools: 'openDevTools',
   OpenMockRuleMgr: 'openMockRuleMgr',
   OpenSettings: 'openSettings',
@@ -110,6 +114,19 @@ export interface IMainAPI {
   mockSharePreview(keys: string[], options: MockPackPreviewOptions): Promise<MainCallResult<MockPackPreviewResult>>
 
   mockShareImport(keys: string[], options: MockPackImportOptions): Promise<MainCallResult<MockPackImportResult>>
+
+  /**
+   * WebDAV 凭据（Phase B / S-B1）。三条命令的方向是刻意的：**口令只进不出**。
+   *
+   * 读方向（`mockShareCredentialState`）的返回类型里根本没有放口令的字段，所以「不许把口令搬回渲染进程」
+   * 不靠纪律而靠类型挡住；`secret` 传空串表示保持原值，界面因此能在只改地址的场景下不逼用户重输。
+   * 这三条也不走 8884 那两个 multipart 端点，理由与 Phase A 那八个命令相同（PRD §6.3）。
+   */
+  mockShareSetCredential(input: MockShareCredentialInput): Promise<MainCallResult<MockShareCredentialState>>
+
+  mockShareClearCredential(): Promise<MainCallResult<MockShareCredentialState>>
+
+  mockShareCredentialState(): Promise<MainCallResult<MockShareCredentialState>>
 
   onMockShareProgress(callback: (progress?: MockShareBackupProgress) => void): void
 

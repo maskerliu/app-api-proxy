@@ -376,3 +376,63 @@ describe('云共享备份执行器（C2 / S-A3）', () => {
     assert.equal(JSON.parse(await readFile(path.join(root, MOCK_SHARE_MANIFEST_FILE), 'utf8')).device, result.device)
   })
 })
+
+describe('估算的请求预算：文件数由执行器定，单价由档位定（S-B6 / AC-C-24 的自动那半）', () => {
+  // 这一族刻意用**目录通道**跑：文件数是执行器决定的，与通道类型无关；把单价换成字面 L3/L1 只是为了
+  // 让读数能被算出来。真 WebDAV 通道发几个请求由 `share-webdav-channel.test.ts` 与序列对账，
+  // 装配层按档位取单价由 `share-config.test.ts` 管——三格分开，任何一格漂了都有人红。
+  const L3 = { perFile: 1, probe: 2, collection: 1, level: 'L3', probedAt: null }
+  const L1 = { ...L3, perFile: 2, level: 'L1' }
+
+  it('空远端首次估算：清单只写一枚，文件数与实际写出的文件数相等', async () => {
+    const { root } = await tempRoot()
+    const { channel, writes } = countedChannel(root)
+    const source = fakeSource([{ id: 'r-1', bodies: [48] }, { id: 'r-2', bodies: [48, 48] }])
+    const estimate = await estimateShareBackup(source, channel, L3)
+    assert.equal(estimate.budget.files, 3, '两片分片 + 一枚 `index.json`，远端还没有上一版可留保险丝')
+    assert.equal(estimate.budget.requests, 3 + 2 + 1)
+    // 同一份远端状态在两档下文件数相同：档位只改乘数，不改「这次要写几个文件」
+    assert.equal((await estimateShareBackup(source, channel, L1)).budget.files, estimate.budget.files)
+    await backupMockScenesToShare(source, channel)
+    assert.equal(writes.length, estimate.budget.files)
+  })
+
+  it('备份过一次再估算：清单要写两枚，但没有一片分片 ⇒ 那枚 `MKCOL` 不付', async () => {
+    const { root } = await tempRoot()
+    const { channel, writes } = countedChannel(root)
+    const source = fakeSource([{ id: 'r-1', bodies: [48] }, { id: 'r-2', bodies: [48, 48] }])
+    await backupMockScenesToShare(source, channel)
+    writes.length = 0
+
+    const second = await estimateShareBackup(source, channel, L3)
+    assert.equal(second.skipped, 2)
+    assert.equal(second.budget.files, 2, '`index.json.bak` + `index.json`')
+    assert.equal(second.budget.requests, 2 + 2, '探针照付，`scenes/` 之下这次一个写都没有')
+    await backupMockScenesToShare(source, channel)
+    assert.equal(writes.length, second.budget.files)
+  })
+
+  it('超限场景不进文件数：报了 oversize 就等于这次不会为它写一个字节', async () => {
+    const { root } = await tempRoot()
+    const { channel, writes } = countedChannel(root)
+    const source = fakeSource([
+      { id: 'r-big', name: '大场景', bodies: [5 * MB, 5 * MB, 5 * MB, 5 * MB, 5 * MB] },
+      { id: 'r-small', name: '小场景', bodies: [48] },
+    ])
+    const estimate = await estimateShareBackup(source, channel, L1)
+    assert.deepEqual(estimate.oversize, ['大场景'])
+    assert.equal(estimate.budget.files, 2, '小场景一片 + 清单一枚')
+    assert.equal(estimate.budget.requests, 2 * 2 + 2 + 1)
+    await backupMockScenesToShare(source, channel)
+    assert.equal(writes.length, estimate.budget.files)
+  })
+
+  it('没给成本尺（目录通道那一格）：budget 是 null，其余读数一字不变', async () => {
+    const { root, channel } = await tempRoot()
+    const source = fakeSource([{ id: 'r-1', bodies: [48] }])
+    const without = await estimateShareBackup(source, channel)
+    const withCost = await estimateShareBackup(source, channel, L3)
+    assert.equal(without.budget, null)
+    assert.deepEqual({ ...without, budget: withCost.budget }, withCost)
+  })
+})

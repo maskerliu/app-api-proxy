@@ -390,7 +390,7 @@ body {
 
 /* ---- 行内输入控件：与 .btn-icon-only 同一档高度的下划线输入框 ---- */
 
-/* Mock 匹配 tab 里六格 van-field（Host / Path、待忽略参数、条件表的键列与值列、试匹配 URL，分属四条规则）
+/* Mock 匹配 tab 里六格 van-field（Host / Path、优先级、条件表的键列与值列、试匹配 URL，分属四条规则）
    外加 WebSocket 详情页的消息搜索框，共七格，原先各抄了一遍这六条声明，外加压掉发丝线、把高度交进 Field 内部三层的适配。
    外观与适配在此单源；
    各站点自己的 flex / width / min-width 留下——那是这一格在行里占多宽，不属于这一格长什么样。
@@ -660,9 +660,16 @@ body {
 
 /* 宽度按内容取，不再写死一档：条目最长也就一句「为什么现在还不能点」，原先的 md×22 让只有五个字的菜单
    也撑出 242~308px。超过上限的那句（英文「导出进行中」）折行，行高仍交给内容。
-   上限的 min() 兜的是视口：弹层不在面板里，面板的 overflow 裁不到它，超出的是窗口右缘。 */
+   上限的 min() 兜的是视口：弹层不在面板里，面板的 overflow 裁不到它，超出的是窗口右缘。
+   取的是 auto 而不是 max-content：Vant 把这条宽度声明逐条挂在每个 .van-popover__action 上，
+   max-content 让只有五个字的那条（量的时候字面还是「云共享」，本族改名后叫「备份与共享」，字数相同）量到
+   78.8px 而整张菜单是 208px（md13），于是点击态
+   （:active 底色钉在 action 自身）右侧空出一大条没底色，分隔线也只画到那儿。auto 是让每条填满
+   所在的收缩贴合块，块宽仍由最宽那条的 max-content 决定——离线复测 9 档（三档字号 × 三种说明）
+   弹层内宽与改前逐档相同（208/136/286 那三组一字未动，说明下面那条 max-width 上限照样生效），
+   三条 action 与弹层内右缘之差从 [115.2, −0.8, 128.2] 收成一档 −0.8。 */
 .head-menu-popover {
-  --van-popover-action-width: max-content;
+  --van-popover-action-width: auto;
   --van-popover-action-height: auto;
 }
 
@@ -750,7 +757,7 @@ body {
 
 /* ---- 设置页单元格图标 ---- */
 
-/* Settings、VersionTheme、DataBackup 三个页面各写了一份相同的左缩进，Settings 那条还单独占了一个 style 块。 */
+/* 设置页那几个组件原先各写了一份相同的左缩进，其中一处还单独占了一个 style 块。 */
 .setting-cell-icon {
   margin-left: var(--app-sp-3xl);
 }

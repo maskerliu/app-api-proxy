@@ -6,17 +6,22 @@ import { registerHooks } from 'node:module'
 import { after, describe, it } from 'node:test'
 import type { ProxyMock } from '@shared/proxy.models'
 import { MockError } from '@shared/mock.errors'
-import { normalizeMockShareConfig } from '@shared/mock.share'
-import type { MockShareConfig } from '@shared/mock.share'
+import { normalizeMockShareConfig, shareErrorDetailOf } from '@shared/mock.share'
+import type { MockShareChannel, MockShareConfig } from '@shared/mock.share'
+import type { MockShareCredential } from '@shared/mock.share.credential'
 import { makeMatch, makeRecord } from './fixtures'
 
 // `mock.share.service` 经 `common.service` → `constants` 摸到 electron 的 `app.getPath`；
-// 这里不需要真窗口，替身只要能被 import 就够。
+// 这里不需要真窗口，替身只要能被 import 就够。装配层经 `mock.share.channel` 摸到协议客户端，
+// 所以 `net` 也必须给：本文件一次服务器都没起，`net.request` 一被调用就炸就是把「走了真传输层」当场暴露出来。
 registerHooks({
   resolve(specifier, context, nextResolve) {
     if (specifier === 'electron') {
       return {
-        url: 'data:text/javascript,export const app={getPath:()=>"",getVersion:()=>"0.0.0-test"}',
+        url: 'data:text/javascript,' + [
+          'export const app={getPath:()=>"",getVersion:()=>"0.0.0-test"}',
+          'export const net={request:()=>{throw new Error("用例不许碰真传输层")}}',
+        ].join(';'),
         shortCircuit: true,
       }
     }
@@ -25,16 +30,52 @@ registerHooks({
 })
 
 const { MockShareService } = await import('@main/service/mock.share.service')
-const { backupMockScenesToShare, createDirectoryShareChannel, requireShareDirectoryChannel, requireShareUrl } =
-  await import('@main/service/mock.share')
+const { backupMockScenesToShare, createDirectoryShareChannel } = await import('@main/service/mock.share')
+const { createShareCapabilityCache, resolveShareChannel, shareEndpointDirectory,
+  shareEndpointWriteCost } = await import('@main/service/mock.share.channel')
+const { createShareWebDavClient } = await import('@main/service/mock.share.webdav')
 
 /**
- * 配置这一格与主进程直调的入口（PRD C1 / C6 / S-A6）。
+ * 配置这一格与主进程直调的入口（PRD C1 / C6 / S-A6，Phase B 的 S-B5 续到四档）。
  *
  * 这一批真正要保证的只有一句：**关闭之后什么都不发生**（AC-C-11）。所以用例几乎全在反向——
  * 拿着残缺配置去点每一个动作，看它是不是在碰到文件系统与库之前就被挡回来，
  * 并且用一个哨兵目录证明「挡回来」不是「试了一下没成功」。
+ *
+ * S-B5 把同一把尺加到第四档上，加的是两问（技术设计 §2 那行坑位、RK-B2）：
+ * ① 每一档的每个动作报的是**它自己那句缺参**，`webdav` 一次都没被说成「你没开云共享」；
+ * ② 没选 `webdav` 的时候，凭据提供者一次都不被调用——密钥链与 `credential.enc` 都不该被碰。
  */
+
+/** `MockShareCredentialStore.require()` 在盘上没文件时的原话：装配层不另造一句说法 */
+function credentialMissing(): never {
+  throw new MockError('remoteForbidden', shareErrorDetailOf('read', 'credential=missing'))
+}
+
+const WEBDAV_CREDENTIAL: MockShareCredential = {
+  baseUrl: 'https://dav.example.com/dav/AppApiProxy', username: 'liu@example.com', secret: '不该出现在任何读数里',
+}
+
+/**
+ * 凭据来源的替身，同时是计数器。
+ * 「非 `webdav` 档不碰凭据」这句话没有别的观测点：读的是密钥链加一份 `.enc`，
+ * 既不产生网络也不写盘，只能数 provider 被叫了几次。
+ */
+function credentials(credential?: MockShareCredential) {
+  const calls: number[] = []
+  return {
+    calls,
+    provider: () => {
+      calls.push(1)
+      return credential == null ? credentialMissing() : Promise.resolve(credential)
+    },
+  }
+}
+
+/** 工厂的运行时：每次调用给一份自己的缓存，免得用例之间串了档位读数 */
+function runtimeFor(creds: ReturnType<typeof credentials>) {
+  return { credential: creds.provider, capabilityOf: createShareCapabilityCache() }
+}
 
 const bases: string[] = []
 
@@ -120,13 +161,15 @@ function fakePackService() {
   return { seen, service }
 }
 
-/** 装配层只读 `serverConfig.mockShare`，替身给到这一格就够，不必拖着 electron 与配置文件 */
-function serviceFor(config: MockShareConfig | undefined, pack = fakePackService()) {
+/** 装配层只读 `serverConfig.mockShare` 与凭据，替身给到这两格就够，不必拖着 electron 与配置文件 */
+function serviceFor(config: MockShareConfig | undefined, pack = fakePackService(),
+  creds = credentials(WEBDAV_CREDENTIAL)) {
   const service = new MockShareService()
   Object.assign(service as any, {
     mockRepo: fakeSource([{ id: 'r1', name: '场景一', bodies: [10, 10] }]),
     commonService: { serverConfig: { mockShare: config } },
     mockPackService: pack.service,
+    credentialStore: { require: creds.provider },
   })
   return service
 }
@@ -139,7 +182,21 @@ describe('归一化：配置文件里那一格不信任读到的值', () => {
   })
 
   it('认不出的通道回 off，而不是留着让下一次点击去撞', () => {
-    assert.deepEqual(normalizeMockShareConfig({ channel: 'webdav', dir: '/x' }), { channel: 'off', dir: '/x' })
+    // 反面样例原本用的是 `webdav`——S-B5 之后它是真档位，配不上「认不出」这三个字了，换 `sftp`
+    assert.deepEqual(normalizeMockShareConfig({ channel: 'sftp', dir: '/x' }), { channel: 'off', dir: '/x' })
+  })
+
+  it('选了 WebDAV 而凭据缺失：配置照样成立，回落成 off 才是撒谎', () => {
+    // 技术设计 §8「配置有效 ≠ 通道可用」。归一化看不见密钥链，也不许去看见——查一次就要碰凭据文件，
+    // 而把「没配过凭据」报成 `credential=missing` 是运行时的话，报成 `channel=off` 就变成另一件事了
+    assert.deepEqual(normalizeMockShareConfig({ channel: 'webdav' }), { channel: 'webdav' })
+    // 配置面只有通道名（§7）：手工塞进 `baseUrl` 不留，免得两份地址各说一句话
+    assert.deepEqual(normalizeMockShareConfig({ channel: 'webdav', baseUrl: 'https://a/dav', username: 'me' }),
+      { channel: 'webdav' })
+    // 换档时另一档的旧值**留着**（`dir`→`url`→`dir` 不该逼用户重选目录），但它不参与那一档的判断：
+    // 判据在工厂那一处，配置里有几格不相干的字面都不影响「这一档用哪一格」
+    assert.deepEqual(normalizeMockShareConfig({ channel: 'webdav', dir: 'D:\\Share' }),
+      { channel: 'webdav', dir: 'D:\\Share' })
   })
 
   it('目录与地址去掉首尾空白；只剩空白的当作没填', () => {
@@ -156,40 +213,96 @@ describe('归一化：配置文件里那一格不信任读到的值', () => {
   })
 })
 
-describe('闸门：通道只能从 requireShare* 拿', () => {
-  it('关闭 → remotePathMissing，说一句 channel=off', async () => {
-    assert.deepEqual(await rejectCode(async () => requireShareDirectoryChannel(configOf('off'))),
-      { code: 'remotePathMissing', detail: 'stage=list channel=off' })
-    assert.deepEqual(await rejectCode(async () => requireShareDirectoryChannel(undefined)),
-      { code: 'remotePathMissing', detail: 'stage=list channel=off' })
-    assert.deepEqual(await rejectCode(async () => requireShareUrl(configOf('off'))),
-      { code: 'remotePathMissing', detail: 'stage=list channel=off' })
+describe('工厂：四档的缺参各说一句，没有一档借别人的说法（AC-C-23）', () => {
+  it('关闭与「配置里没这一段」同格：一句 channel=off', async () => {
+    for (const config of [undefined, configOf('off')]) {
+      const creds = credentials(WEBDAV_CREDENTIAL)
+      assert.deepEqual(await rejectCode(() => resolveShareChannel(config, runtimeFor(creds))),
+        { code: 'remotePathMissing', detail: 'stage=list channel=off' })
+      assert.deepEqual(creds.calls, [], '没开的时候连凭据都不该问')
+    }
   })
 
   it('选了目录没填路径，与「没开」是两种交代', async () => {
-    assert.deepEqual(await rejectCode(async () => requireShareDirectoryChannel({ channel: 'dir' })),
+    assert.deepEqual(await rejectCode(() => resolveShareChannel({ channel: 'dir' }, runtimeFor(credentials()))),
       { code: 'remotePathMissing', detail: 'stage=list channel=dir no-dir' })
   })
 
-  it('订阅通道拿不到可写的通道：备份这一步压根不该出现在 URL 那边', async () => {
-    assert.deepEqual(await rejectCode(async () => requireShareDirectoryChannel(configOf('url', { url: 'https://a/b.json' }))),
-      { code: 'remotePathMissing', detail: 'stage=list channel=url-readonly' })
-    assert.deepEqual(await rejectCode(async () => requireShareUrl(configOf('dir', { dir: await sentinelDir() }))),
-      { code: 'remotePathMissing', detail: 'stage=list channel=dir-no-url' })
-    assert.deepEqual(await rejectCode(async () => requireShareUrl({ channel: 'url' })),
+  it('选了订阅没填地址：说的还是这一档自己的那一格', async () => {
+    assert.deepEqual(await rejectCode(() => resolveShareChannel({ channel: 'url' }, runtimeFor(credentials()))),
       { code: 'remotePathMissing', detail: 'stage=list channel=url no-url' })
   })
 
-  it('地址原样交出去，一个字符都不重新编码', () => {
+  it('选了 WebDAV 而凭据缺失：报的是没配凭据，不是没开云共享（§8）', async () => {
+    const creds = credentials()
+    assert.deepEqual(await rejectCode(() => resolveShareChannel(configOf('webdav'), runtimeFor(creds))),
+      { code: 'remoteForbidden', detail: 'stage=read credential=missing' })
+    assert.deepEqual(creds.calls, [1], '只有 webdav 这一档问凭据，且只问一次')
+  })
+
+  it('选了 WebDAV 且凭据齐：这一档有自己的名字，四方法齐、一个请求都没发', async () => {
+    // 整批的正题就落在这一格：技术设计 §2 那行说的坑是「第四档落进 `channel=off` 那句 detail」，
+    // 今天它落进的是自己那一档。`channel` 这个字面随后原样进 `MockShareCheckResult`，
+    // 界面那句「远端是什么」到这里才有唯一的来源，而不是装配层替它猜一个 `dir`
+    const endpoint = await resolveShareChannel(configOf('webdav'), runtimeFor(credentials(WEBDAV_CREDENTIAL)))
+    assert.equal(endpoint.channel, 'webdav')
+    const directory = shareEndpointDirectory(endpoint) as any
+    for (const method of ['exists', 'read', 'assertWritable', 'write']) {
+      assert.equal(typeof directory[method], 'function')
+    }
+  })
+
+  it('订阅档做不了写侧那三件：报「那一档只读」而不是「你没开」（C4-1）', async () => {
+    const endpoint = await resolveShareChannel(configOf('url', { url: 'https://a/b.json' }), runtimeFor(credentials()))
+    assert.deepEqual(await rejectCode(async () => shareEndpointDirectory(endpoint)),
+      { code: 'remotePathMissing', detail: 'stage=list channel=url-readonly' })
+  })
+
+  it('地址原样交出去，一个字符都不重新编码', async () => {
     const url = 'https://a/%E5%9C%BA%20景.json?x=1+2'
-    assert.equal(requireShareUrl(configOf('url', { url })), url)
+    const endpoint = await resolveShareChannel(configOf('url', { url }), runtimeFor(credentials()))
+    assert.equal(endpoint.channel === 'url' ? endpoint.url : '', url)
   })
 
   it('拿到通道不等于碰了目录：通道是惰性的', async () => {
     const base = await sentinelDir()
-    const channel = requireShareDirectoryChannel(configOf('dir', { dir: base }))
-    assert.equal(typeof channel.write, 'function')
+    const endpoint = await resolveShareChannel(configOf('dir', { dir: base }), runtimeFor(credentials()))
+    assert.equal(typeof shareEndpointDirectory(endpoint).write, 'function')
     assert.deepEqual(await readdir(base), [])
+  })
+
+  it('非 WebDAV 那三档一次都不问凭据：密钥链与 `credential.enc` 都没被碰', async () => {
+    const creds = credentials(WEBDAV_CREDENTIAL)
+    const base = await sentinelDir()
+    const seen: string[] = []
+    for (const config of [undefined, configOf('off'), configOf('dir', { dir: base }),
+      configOf('url', { url: 'https://a/b.json' })]) {
+      // 前两档本该抛，抛的是哪句由上面几格各自管；这一格只盯两件事：哪一档被认成哪一档、凭据问没问
+      seen.push(await resolveShareChannel(config, runtimeFor(creds)).then(e => e.channel, () => 'rejected'))
+    }
+    assert.deepEqual(seen, ['rejected', 'rejected', 'dir', 'url'])
+    assert.deepEqual(creds.calls, [], 'AC-C-11 那句「什么都不发生」在 Phase B 延伸到凭据面')
+  })
+})
+
+describe('能力缓存：同一端点只有一份实例（§5.2 第一条硬规则的装配侧）', () => {
+  const clientFor = (baseUrl: string) => createShareWebDavClient(
+    { ...WEBDAV_CREDENTIAL, baseUrl }, { transport: async () => { throw new Error('缓存层不该发请求') } })
+
+  it('少一个尾斜杠、多一组连续斜杠：同一个集合，复用同一份实例', () => {
+    const cache = createShareCapabilityCache()
+    const one = cache(WEBDAV_CREDENTIAL, clientFor('https://dav.example.com/dav/AppApiProxy'))
+    const two = cache(WEBDAV_CREDENTIAL, clientFor('https://dav.example.com//dav/AppApiProxy/'))
+    assert.equal(one, two, '两份实例各记一份「本次读过的档位」，自愈就只写得进其中一份')
+  })
+
+  it('换账号与换端点各一份：同一台 Nextcloud 的管理员与访客能力可以完全不同', () => {
+    const cache = createShareCapabilityCache()
+    const client = clientFor(WEBDAV_CREDENTIAL.baseUrl)
+    assert.notEqual(cache({ ...WEBDAV_CREDENTIAL, username: 'other@example.com' }, client),
+      cache(WEBDAV_CREDENTIAL, client))
+    assert.notEqual(cache(WEBDAV_CREDENTIAL, clientFor('https://other.example.com/dav')),
+      cache(WEBDAV_CREDENTIAL, client))
   })
 })
 
@@ -230,6 +343,81 @@ describe('装配层：关闭时每个动作都停在闸门前面', () => {
     }
     assert.deepEqual(await readdir(base), [])
   })
+
+  it('选了 WebDAV 而没配凭据：六个动作没有一个被说成「没开云共享」', async () => {
+    // 这一格是 RK-B2 的自动化证明：装配层收口之前，`webdav` 会在某一处落进 `channel=off` 的 detail，
+    // 用户听到「你没开」而实情是「开了但没配凭据」，排查方向整个被带偏
+    const base = await sentinelDir()
+    const creds = credentials()
+    const pack = fakePackService()
+    const service = serviceFor(configOf('webdav'), pack, creds)
+    for (const [name, run] of actions(service)) {
+      const { code, detail } = await rejectCode(run)
+      assert.equal(code, 'remoteForbidden', name)
+      assert.ok(detail.includes('credential=missing'), `${name}：报的是凭据，不是通道`)
+    }
+    // 六个动作各问一次：口令不在装配层里缓存，那是凭据存储那一层的裁决（可用时一律读盘，不在内存留明文）
+    assert.equal(creds.calls.length, 6)
+    assert.deepEqual(pack.seen, [])
+    assert.deepEqual(await readdir(base), [])
+  })
+})
+
+describe('装配层给出的成本尺：只有 WebDAV 那一档有请求墙（S-B6 / 技术设计 §10）', () => {
+  /**
+   * 能力缓存的替身。只答 `current()`，`probe()` 一被调用就把用例弄红：§5.2 第一条硬规则说不为这一刻现探，
+   * 而估算正是「这一刻」——一次点按若自己先付掉 7～10 个探测请求，它报出来的预算当场就不准了。
+   */
+  function capabilityStub(reading: { level: string; probedAt: number | null }) {
+    const calls: string[] = []
+    const capability = {
+      key: 'stub',
+      current: async () => ({ source: reading.probedAt == null ? 'default' : 'cache', methods: [], ...reading }),
+      probe: async () => {
+        calls.push('probe')
+        throw new Error('预算读数不许现探')
+      },
+      reconcile: async () => null,
+    }
+    return { calls, capability }
+  }
+
+  function runtimeWith(capability: unknown) {
+    return { credential: () => Promise.resolve(WEBDAV_CREDENTIAL), capabilityOf: () => capability }
+  }
+
+  it('目录档与订阅档给 null，而不是 1：请求配额这把尺只属于协议层', async () => {
+    // 返回 1 的话，界面那句「预计 N 个请求」会在本机目录上显示一个凭空造的数，
+    // 而 `budget` 的 null 才是「这里没有那面墙」的说法（§10 结论 ①）
+    const base = await sentinelDir()
+    const dir = await resolveShareChannel(configOf('dir', { dir: base }), runtimeFor(credentials()))
+    assert.equal(await shareEndpointWriteCost(dir), null)
+    const url = await resolveShareChannel(configOf('url', { url: 'https://a/b.json' }), runtimeFor(credentials()))
+    assert.equal(await shareEndpointWriteCost(url), null)
+  })
+
+  it('选了 WebDAV 而没探过：按默认档 L3 报单价，时刻留 null，一个探测请求都不付', async () => {
+    const stub = capabilityStub({ level: 'L3', probedAt: null })
+    const endpoint = await resolveShareChannel(configOf('webdav'), runtimeWith(stub.capability))
+    assert.deepEqual(await shareEndpointWriteCost(endpoint),
+      { perFile: 1, probe: 2, collection: 1, level: 'L3', probedAt: null })
+    assert.deepEqual(stub.calls, [])
+  })
+
+  it('缓存说 L1：乘数换成 2，探测时刻原样带出（S-B7 那行要显示这条读数多旧）', async () => {
+    const stub = capabilityStub({ level: 'L1', probedAt: 1_700_000_000_000 })
+    const endpoint = await resolveShareChannel(configOf('webdav'), runtimeWith(stub.capability))
+    assert.deepEqual(await shareEndpointWriteCost(endpoint),
+      { perFile: 2, probe: 2, collection: 1, level: 'L1', probedAt: 1_700_000_000_000 })
+    assert.deepEqual(stub.calls, [])
+  })
+
+  it('成本尺与通道共用同一份缓存实例：两份实例会各按各的档位说话', async () => {
+    const stub = capabilityStub({ level: 'L2', probedAt: 1_700_000_000_000 })
+    const endpoint = await resolveShareChannel(configOf('webdav'), runtimeWith(stub.capability))
+    assert.equal((endpoint as any).capability, stub.capability,
+      '装配层造第二份的话，写入按一份的档位行事、预算按另一份报价')
+  })
 })
 
 describe('装配层：通道接上之后只做转交', () => {
@@ -244,6 +432,13 @@ describe('装配层：通道接上之后只做转交', () => {
     assert.equal(result.records, 2)
     assert.equal(result.createdAt, 1_700_000_000_000)
     assert.equal(typeof result.device, 'string')
+  })
+
+  it('estimate 把成本尺一并交给估算：目录档这一格是 null，界面那句「预计请求数」因此不显示', async () => {
+    const base = await sentinelDir()
+    const estimate = await serviceFor(configOf('dir', { dir: base })).estimate()
+    assert.equal(estimate.scenes, 1)
+    assert.equal(estimate.budget, null)
   })
 
   it('预览与导入把合并出来的包文本交给 R4，渲染层一次都不经手', async () => {
