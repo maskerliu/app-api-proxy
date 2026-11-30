@@ -30,8 +30,8 @@
         <span v-for="(line, idx) in diffLines" :key="idx" class="preview-tag">{{ line }}</span>
       </van-row>
       <van-row class="preview-actions" :wrap="false">
-        <van-button size="mini" plain @click="pending = null">{{ $t('common.cancel') }}</van-button>
-        <van-button size="mini" type="primary" :disabled="pending.reason === 'sourceMissing'" @click="applyPending">
+        <van-button size="mini" plain class="match-mini-button" @click="pending = null">{{ $t('common.cancel') }}</van-button>
+        <van-button size="mini" type="primary" class="match-mini-button" :disabled="pending.reason === 'sourceMissing'" @click="applyPending">
           {{ $t('mock.match.apply') }}
         </van-button>
       </van-row>
@@ -58,7 +58,7 @@
       <van-row v-if="match.pathOriginal && match.pathOriginal !== match.path" class="path-original hint" align="center"
         :wrap="false">
         <span>{{ $t('mock.match.pathParameterized', { original: match.pathOriginal, path: match.path }) }}</span>
-        <van-button size="mini" plain type="primary" class="restore-path" @click="restorePath">
+        <van-button size="mini" plain type="primary" class="restore-path match-mini-button" @click="restorePath">
           {{ $t('mock.match.restorePath') }}
         </van-button>
       </van-row>
@@ -170,7 +170,7 @@
         <mini-select v-model="testMethod" class="match-select method-select" :options="methodOptions" font-size="md"
           v-tip="$t('mock.match.method')" />
         <van-field v-model="testUrl" class="control-field test-url" :placeholder="$t('mock.match.testUrlPlaceholder')" />
-        <van-button size="mini" type="primary" :loading="testing" @click="runTest">
+        <van-button size="mini" type="primary" class="match-mini-button" :loading="testing" @click="runTest">
           {{ $t('mock.match.testRun') }}
         </van-button>
         <van-icon name="replay" class="icon-action action-glyph" v-tip="$t('mock.match.testSeed')"
@@ -566,8 +566,8 @@ defineExpose({ focusField })
   padding-bottom: var(--app-sp-lg);
 }
 
-/* mini 按钮默认继承 xs，表单里统一提到 sm，高度也随字号一起变化 */
-.match-tab :deep(.van-button--mini) {
+/* 宿主表单的 mini 按钮统一提到 sm；专用类挡住 :deep 穿透到子面板 */
+.match-tab :deep(.van-button--mini.match-mini-button) {
   height: var(--app-control-height);
   padding: 0 var(--match-control-padding-y);
   font-size: var(--van-font-size-sm);

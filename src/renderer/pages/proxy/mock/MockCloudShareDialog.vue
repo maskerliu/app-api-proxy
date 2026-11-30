@@ -26,7 +26,7 @@
 
       <div class="share-scroll">
         <!-- 配置区只放「让这台端点可用」的动作：选目录、应用地址、保存/清除凭据。
-             对远端做事的那几枚（测试连接 / 预统计 / 备份 / 恢复）一律在底部动作行，不混进这里 -->
+             测试连接归连接状态行、预统计归预统计行，其余对远端做事的动作在底部动作行，都不混进配置区 -->
         <div v-if="share.channel === 'dir'" class="share-config">
           <!-- `:border="false"`：下面那句说明属于这一行，线不能夹在两者之间，组底那道由 `.share-config:after` 收尾
                （与 MockImportDialog 的 `.import-block.has-note` 同一判据：说明紧贴所属行、分界画在组底）。 -->
@@ -92,28 +92,31 @@
           </div>
         </div>
 
-        <!-- 读数行之间的分隔线走 Vant cell 自己那条（`:border` 不再关成 false）：线与全站行线天然同源，
-             不需要第二处定义；Vant 的 `.van-cell:last-child:after{display:none}` 还会自己收掉真收尾那一格的线。
-             代价写在技术设计 §9：带说明的那两格（能力等级、预统计撞速率限制那句），线落在读数与它的解释之间。 -->
-        <!-- 连接状态这格单行、超出省略，全文交 `v-tip`（2026-11-27 用户「共享目录的 连接状态 单行显示，超出部分省略」）。
-             它是这一族里唯一会随备份次数与设备名变长的一格（「已连通 · N 个场景、N 条可恢复，合计 … · 上次备份 … · 来自 …」），
-             换成两行会把整族读数一起撑高一档。另外三格（预统计、立即备份、恢复）照旧整幅换行：
-             那几句是操作指引与读数的落点，截掉后半句等于没说完，而右侧没有按钮要争宽度。 -->
-        <van-cell class="share-readout" :title="$t('settings.share.statusLabel')">
+        <!-- 读数族的分隔线由 Vant cell 自己画，真收尾格由 `:last-child` 收线；说明都留在各自 cell 内。 -->
+        <!-- 连接状态这格单行、超出省略，全文交 `v-tip`。远端清单统计只由「立即备份」与「恢复」承载，
+             这里不再拼场景数、记录数、字节数、上次备份时间或设备名；错误与操作结论仍可能较长，所以保留截断。 -->
+        <van-cell class="share-readout" center :title="$t('settings.share.statusLabel')">
           <template #value>
             <span class="share-status truncate" :class="{ 'is-problem': status.problem }" v-tip="statusText">{{ statusText }}</span>
           </template>
+          <!-- `#right-icon` 不生成额外包裹层，按钮直接吃 cell 的剩余空间；状态文字先收缩，按钮保持完整。 -->
+          <template #right-icon>
+            <van-button v-if="share.channel !== 'off'" size="small" plain class="share-readout-action"
+              :disabled="busy || !canUseRemote || (share.channel === 'dir' && !share.dir)" @click="onCheck">
+              {{ $t('settings.share.testAction') }}
+            </van-button>
+          </template>
         </van-cell>
 
-        <!-- 能力等级是 WebDAV 独有的一行读数。它常驻而不是一条只在探测完才出现的提示：
-               「探测中用占位而不消失」那一格要求的正是布局不许被推走。 -->
+        <!-- 能力等级是 WebDAV 独有的常驻读数，探测中只换占位、不收起这一行。 -->
         <template v-if="share.channel === 'webdav'">
           <van-cell class="share-readout" :title="$t('settings.share.capabilityLabel')">
             <template #value>
-              <div>{{ capabilityText }}</div>
-              <!-- 解释常驻不删（D13），但它住在这一格的值列里而不是另占一个兄弟节点：
-                   左缘由值列自己给，读数的收尾线由 cell 自己画在解释之下，不再夹在读数与解释之间 -->
-              <div class="hint share-readout-note">{{ capabilityNote }}</div>
+              <van-row class="share-capability" align="center" :wrap="false">
+                <div class="share-capability-value truncate" v-tip="capabilityText">{{ capabilityText }}</div>
+                <!-- 说明与读数同行，上距只在能力等级这一格归零；预统计说明仍保留自己的第二行。 -->
+                <div class="hint share-readout-note share-capability-note truncate" v-tip="capabilityNote">{{ capabilityNote }}</div>
+              </van-row>
             </template>
           </van-cell>
         </template>
@@ -122,13 +125,20 @@
                不是「是不是目录通道」：S-B5 在主进程收掉的那处按通道分支，在界面这边长的是同一个形状——
                多一档时漏改一处的后果是这一族在新通道上根本不出现。 -->
         <template v-if="hasManifest">
-          <van-cell class="share-readout" :title="$t('settings.share.estimateLabel')">
+          <van-cell class="share-readout" center :title="$t('settings.share.estimateLabel')">
             <template #value>
               <div>{{ estimateText }}</div>
               <!-- 请求数那一格只在有请求墙的通道上说（`budget` 为 null 时这句不出现，而不是显示「0 个请求」）；
                    它与「撞速率限制怎么办」合住值列这一段，住处的理由在 budgetText 那里；
                    这一行刻意不带数字对照：服务商的额度必须带复测日期才敢写进界面，而矩阵那一格至今空白 -->
               <div v-if="budget != null" class="hint share-readout-note">{{ budgetText }}</div>
+            </template>
+            <!-- 与连接状态同款：读数先收缩，按钮保持完整，不参与底部动作行的折行。 -->
+            <template #right-icon>
+              <van-button size="small" plain class="share-readout-action"
+                :disabled="busy || !canUseRemote" @click="onEstimate">
+                {{ $t('settings.share.estimateAction') }}
+              </van-button>
             </template>
           </van-cell>
 
@@ -146,13 +156,10 @@
         <!-- 清单读完就地展开，跟着内容区一起滚，不再自己封顶：设置页时代两层滚动会互相抢，
              弹窗里同理，而「恢复所选」已经搬到底部动作行，滚到哪都按得到 -->
         <div v-if="overview != null" class="share-scenes">
-          <!-- 组标题占标签列、清单内容缩进进值列（2026-11-28 用户「share-scenes 与上部分显示不太协调」，裁决 A）：
-               上方每一格都是「6.2em 右对齐标签列 + 值列」，清单原先从容器左缘起排、读数紧跟名字，两套列并排摆着。
-               这一行只说组名不带计数——场景数与已选数已经由「恢复」那格和底部「恢复所选」两处说过了。 -->
           <div class="share-scenes-head">
             <span class="share-head-label">{{ $t('settings.share.scenesLabel') }}</span>
           </div>
-          <van-checkbox-group v-model="checkedKeys">
+          <van-checkbox-group v-model="checkedKeys" class="share-scene-list">
             <van-checkbox v-for="scene in overview.scenes" :key="scene.key" :name="scene.key" shape="square"
               class="share-scene">
               <span class="share-scene-name truncate" v-tip="scene.name">{{ scene.name }}</span>
@@ -173,15 +180,9 @@
         <span class="hint share-foot-note" v-tip="footNote">{{ footNote }}</span>
         <van-row class="share-foot-buttons actions-bar" align="center" justify="end">
           <template v-if="share.channel !== 'off'">
-            <!-- `!canUseRemote` 拦的是「凭据还没存就点备份/测试连接」：那一格要求的是界面上就先拦住，
-                 而不是发一次请求拿 `credential=missing` 回来报成远端故障（技术设计 §9 第一格） -->
-            <van-button size="small" plain :disabled="busy || !canUseRemote" @click="onCheck">
-              {{ $t('settings.share.testAction') }}
-            </van-button>
             <template v-if="hasManifest">
-              <van-button size="small" plain :disabled="busy || !canUseRemote" @click="onEstimate">
-                {{ $t('settings.share.estimateAction') }}
-              </van-button>
+              <!-- `!canUseRemote` 拦的是「凭据还没存就点备份」：那一格要求的是界面上就先拦住，
+                   而不是发一次请求拿 `credential=missing` 回来报成远端故障（技术设计 §9 第一格） -->
               <!-- 备份进行中那枚「开始备份」原位换成「取消」：槽位不增删，这一行的高度不随任务状态跳 -->
               <van-button v-if="running" size="small" plain type="warning" @click="onCancel">
                 {{ $t('settings.share.cancelAction') }}
@@ -219,7 +220,7 @@ import { MOCK_SHARE_CODES } from '@shared/mock.errors'
 import type { MockPackImportOptions, MockPackImportResult, MockPackPreviewResult } from '@shared/mock.pack'
 import type {
   MockShareBackupEstimate, MockShareBackupProgress, MockShareBackupResult, MockShareCapabilityReading,
-  MockShareChannel, MockShareCheckResult, MockShareConfig, MockShareRemoteOverview, MockShareSceneSummary,
+  MockShareChannel, MockShareConfig, MockShareRemoteOverview, MockShareSceneSummary,
   MockShareWebDavLevel,
 } from '@shared/mock.share'
 import type { MockShareCredentialInput, MockShareCredentialState } from '@shared/mock.share.credential'
@@ -243,6 +244,10 @@ const progress = ref<MockShareBackupProgress>(null)
 const status = ref({ text: '', problem: false })
 const estimate = ref<MockShareBackupEstimate>(null)
 const backup = ref<MockShareBackupResult>(null)
+const lastBackup = ref<MockShareRemoteOverview>(null)
+const lastBackupLoading = ref(false)
+const lastBackupFailed = ref(false)
+const lastBackupKnown = ref(false)
 const overview = ref<MockShareRemoteOverview>(null)
 const checkedKeys = ref<string[]>([])
 const showImport = ref(false)
@@ -277,6 +282,19 @@ const channelOptions = computed(() => [
 
 /** 有没有清单可数、可勾：`dir` 与 `webdav` 同一族，`url` 只读回一个整包 */
 const hasManifest = computed(() => share.value.channel === 'dir' || share.value.channel === 'webdav')
+
+/** 上次备份读数的来源；本机档跟着目录，云备份跟着已保存凭据里的端点，缺任一素材都不算读过 */
+const lastBackupSource = computed(() => {
+  const value = share.value
+  if (value.channel === 'dir') return value.dir == null || value.dir === '' ? '' : `dir:${value.dir}`
+  if (value.channel === 'webdav') {
+    const state = credential.value
+    return state?.hasCredential === true && state.baseUrl != null && state.baseUrl !== ''
+      ? `webdav:${state.baseUrl}`
+      : ''
+  }
+  return ''
+})
 
 const hasCredential = computed(() => credential.value?.hasCredential === true)
 
@@ -421,18 +439,32 @@ const progressText = computed(() => {
     })
   }
   const value = backup.value
-  if (value == null) return t('settings.share.backupUnknown')
-  const base = t('settings.share.backupResult', {
-    scenes: value.scenes,
-    records: value.records,
-    bytes: formatBytes(value.bytes),
-    written: formatBytes(value.writtenBytes),
-    skipped: value.skipped,
-    time: timeText(value.createdAt),
-  })
-  return value.failed.length > 0
-    ? `${base} ${t('settings.share.backupFailedNote', { count: value.failed.length })}`
-    : base
+  if (value != null) {
+    const base = t('settings.share.backupResult', {
+      scenes: value.scenes,
+      records: value.records,
+      bytes: formatBytes(value.bytes),
+      written: formatBytes(value.writtenBytes),
+      skipped: value.skipped,
+      time: timeText(value.createdAt),
+    })
+    return value.failed.length > 0
+      ? `${base} ${t('settings.share.backupFailedNote', { count: value.failed.length })}`
+      : base
+  }
+  if (lastBackupLoading.value) return t('settings.share.backupLoading')
+  if (lastBackupFailed.value) return t('settings.share.backupReadFailed')
+  if (!lastBackupKnown.value) return t('settings.share.notRead')
+  const last = lastBackup.value
+  if (last == null) return t('settings.share.backupUnknown')
+  const parts = [t('settings.share.checkDir', {
+    scenes: last.scenes.length,
+    records: last.records,
+    bytes: formatBytes(last.bytes),
+  })]
+  if (last.createdAt != null) parts.push(t('settings.share.checkAt', { time: timeText(last.createdAt) }))
+  if (last.unavailable.length > 0) parts.push(t('settings.share.backupFailedNote', { count: last.unavailable.length }))
+  return parts.join(' · ')
 })
 
 const sceneSummary = computed(() => {
@@ -476,6 +508,19 @@ function onGoto(ruleId: string) {
 watch(() => share.value.channel, (channel) => {
   if (channel !== 'off') lastChannel.value = channel
   channelTab.value = channel === 'off' ? lastChannel.value : channel
+}, { immediate: true })
+
+let lastBackupRequest = 0
+watch([show, lastBackupSource], ([visible, source]) => {
+  if (!visible || source === '') {
+    lastBackupRequest += 1
+    lastBackup.value = null
+    lastBackupLoading.value = false
+    lastBackupFailed.value = false
+    lastBackupKnown.value = false
+    return
+  }
+  void loadLastBackup()
 }, { immediate: true })
 
 onMounted(() => {
@@ -669,21 +714,7 @@ async function onCheck() {
   // 档位由这格回执单独带出来，不进上面那句状态文案：两个读数各说各的，混在一行会让「状态」那一格
   // 在目录档与 WebDAV 档说不同的话，而 §9 要的是那一行常驻可见。
   capability.value = value.capability ?? null
-  setStatus(checkText(value), false)
-}
-
-function checkText(value: MockShareCheckResult): string {
-  const parts = [t('settings.share.checkOk')]
-  if (value.channel === 'url') {
-    parts.push(t('settings.share.checkUrl', { bytes: formatBytes(value.bytes) }))
-  } else {
-    parts.push(value.scenes > 0
-      ? t('settings.share.checkDir', { scenes: value.scenes ?? 0, records: value.records ?? 0, bytes: formatBytes(value.bytes) })
-      : t('settings.share.checkEmpty'))
-  }
-  if (value.createdAt != null) parts.push(t('settings.share.checkAt', { time: timeText(value.createdAt) }))
-  if (value.device != null && value.device !== '') parts.push(t('settings.share.checkDevice', { device: value.device }))
-  return parts.join(' · ')
+  setStatus(t('settings.share.checkOk'), false)
 }
 
 async function onEstimate() {
@@ -716,12 +747,53 @@ function onCancel() {
   void window.mainApi?.mockShareCancel()
 }
 
+/** 打开或换端点时只读清单；没有清单是正常空态，其他失败不能冒充「还没备份过」 */
+async function loadLastBackup(preview = false) {
+  if (lastBackupSource.value === '' || running.value) return
+  const request = ++lastBackupRequest
+  lastBackupLoading.value = true
+  lastBackupFailed.value = false
+  backup.value = null
+  if (preview) busy.value = true
+  try {
+    const result = await window.mainApi.mockShareOverview()
+    if (request !== lastBackupRequest) return
+    if (result.status === 'ok') {
+      const value = result.data ?? null
+      lastBackup.value = value
+      lastBackupKnown.value = true
+      if (preview) {
+        overview.value = value
+        checkedKeys.value = []
+        setStatus(t('settings.share.checkOk'), false)
+      }
+      return
+    }
+    if (result.status === 'canceled') {
+      if (preview) setStatus(t('settings.share.canceled'), false)
+      return
+    }
+    lastBackup.value = null
+    lastBackupKnown.value = false
+    if (preview) {
+      overview.value = null
+      checkedKeys.value = []
+    }
+    if (result.code === 'remoteNotFound') {
+      lastBackupKnown.value = true
+      if (preview) setStatus(t('settings.share.checkOk'), false)
+      return
+    }
+    lastBackupFailed.value = true
+    setStatus(problemText(result), true)
+  } finally {
+    if (request === lastBackupRequest) lastBackupLoading.value = false
+    if (preview) busy.value = false
+  }
+}
+
 async function onReadOverview() {
-  const value = await call(() => window.mainApi.mockShareOverview())
-  if (value == null) return
-  overview.value = value
-  checkedKeys.value = []
-  setStatus(sceneSummary.value, false)
+  await loadLastBackup(true)
 }
 
 function unwrap<T>(run: Promise<MainCallResult<T> | undefined>): Promise<T> {
@@ -842,12 +914,10 @@ function onRestore() {
    配置组里传 `:border="false"` 的是「备份目录」那枚 field 与 WebDAV 的口令格那枚：它们下面那句说明（口令格是说明 +
    保存/清除同一行）属于这一行，线压在两者之间会把说明推到分界之外（2026-11-28 用户「框选的 note 放在分割线内」）；
    组底那道仍由这里画，收掉 cell 的线不会让它消失。
-   远端场景那两截同理：勾选框不是 cell，Vant 那条规则对它没有作用点，所以组标题下面与清单行之间由这里画，
-   末行用 `:not(:last-child)` 收线，与 Vant 给 cell 收尾那个动作对齐。
+   远端场景的勾选框不是 cell：组标题下不画线，清单行之间仍由这里补线，末行用 `:not(:last-child)` 收线。
    几何照 `global.css` 的 `.van-cell:after`：左右读同一个 `--van-cell-horizontal-padding`（本弹窗外壳把它设成 0，
-   于是线与 field 的线一样铺满内宽），颜色与压细都取 cell 那一份 token，不留第二处定义。 */
+   于是线只铺满场景值列，不穿过标题列），颜色与压细都取 cell 那一份 token，不留第二处定义。 */
 .share-config:after,
-.share-scenes-head:after,
 .share-scene:not(:last-child):after {
   position: absolute;
   box-sizing: border-box;
@@ -900,14 +970,21 @@ function onRestore() {
   text-align: right;
 }
 
-/* 值列整幅可换行，不设截断：这些句子（预统计、立即备份、远端清单摘要）在任何档宽下都要读全，
-   截断在这里没有意义——右侧已经没有按钮要争宽度。唯一的例外是连接状态那一格，见 `.share-status`。 */
+/* 值列整幅可换行，不设截断：这些句子（预统计、立即备份、远端清单摘要）在任何档宽下都要读全。
+   连接状态那格右侧有按钮，所以只有它另走截断；预统计虽然也有按钮，但读数与说明仍要读全。 */
 .share-status {
   /* `truncate` 那三条（nowrap + hidden + ellipsis）要落在盒子上才截得动，而插槽里这枚 span 默认是行内盒：
      补 `display: block` 让它自己变成那个盒子，`.share-scene-name`、`.share-foot-note` 两个截断点同形——
      这样 `v-tip` 的锚点就是可见那一段，而不是溢出到列外、看不见却可悬停的一截。 */
   display: block;
 }
+
+.share-readout-action {
+  flex: none;
+  margin-left: var(--app-sp-sm);
+  white-space: nowrap;
+}
+
 .share-readout :deep(.van-cell__value) {
   text-align: left;
   min-width: 0;
@@ -919,6 +996,23 @@ function onRestore() {
 .share-readout-note {
   margin-top: var(--van-cell-label-margin-top);
   line-height: var(--van-cell-label-line-height);
+}
+
+.share-capability {
+  gap: var(--app-sp-md);
+}
+
+.share-capability-value {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 40%;
+}
+
+.share-capability .share-readout-note {
+  flex: 1 1 0;
+  min-width: 0;
+  margin-top: 0;
+  text-align: right;
 }
 
 .share-cred {
@@ -968,36 +1062,36 @@ function onRestore() {
    （= lg = 设置值 + 6），比同弹窗的读数行（cell 的 md）大一档，成了整个弹窗里最大的一段字。
    次级那两截（每行的读数、清单末尾那句不可用说明）仍由 global `.hint` 给 sm，不跟在这里。 */
 .share-scenes {
+  display: grid;
+  grid-template-columns: var(--van-field-label-width) minmax(0, 1fr);
+  column-gap: var(--van-padding-sm);
   font-size: var(--van-font-size-md);
   padding: var(--app-sp-xs) 0 var(--app-sp-sm);
 }
 
-/* 组标题那一行照读数行的标题列排（6.2em 右对齐 + 同一个列间距），行高与留白读 cell 那两把，
-   于是「远端场景」与上面「连接状态」「能力等级」落在同一列、占同样高的一行。
-   线由下面 `.share-config:after` 那一份几何画，这里只补它的定位父盒。 */
+/* 标题与上方读数共用标签列宽、沟道与右对齐，首条场景仍与它同排。 */
 .share-scenes-head {
-  position: relative;
+  grid-column: 1;
+  align-self: start;
   padding: var(--van-cell-vertical-padding) 0;
   line-height: var(--van-cell-line-height);
 }
 
 .share-head-label {
   display: block;
-  width: var(--van-field-label-width);
-  margin-right: var(--van-padding-sm);
   text-align: right;
 }
 
-/* 清单缩进进值列（2026-11-28 用户「与上部分显示不太协调」，裁决 A）：上方每一格都是「标签列 + 值列」，
-   清单原先从容器左缘起排、行距用 checkbox 自己的窄档，同一段正文里就并排摆着两套列。
-   缩进量照抄标题列的宽 + 列间距，勾选框因此与上面读数的值文字同一条左缘，读数右缘也与它们同一条。
-   行高换成 cell 那一档（`margin` 那档窄间距同时撤掉，行距不再由外边距给）：清单与读数行同节奏，
-   代价是清单变高、定高弹窗里多滚一些；缩进吃掉的宽度由场景名截断承接，全文本来就走 `v-tip`。
-   块级 flex 容器在 `width:auto` 下 padding 吃的是内容宽、不外溢，故不补 `box-sizing`。 */
+.share-scene-list {
+  grid-column: 2;
+  min-width: 0;
+}
+
+/* 清单落在值列，行高与留白仍读 cell token；多出的宽度由场景名截断承接。 */
 .share-scene {
   position: relative;
   margin: 0;
-  padding: var(--van-cell-vertical-padding) 0 var(--van-cell-vertical-padding) calc(var(--van-field-label-width) + var(--van-padding-sm));
+  padding: var(--van-cell-vertical-padding) 0;
 }
 
 /* 勾选框标签那一格自己是场景名 + 读数两段：名称吃剩余宽度并截断，读数靠右不收缩。
@@ -1024,11 +1118,10 @@ function onRestore() {
   flex: none;
 }
 
-/* 这句是清单自己的说明（哪几个场景读不到正文），不是整组的收尾话：清单已缩进进值列，
-   说明留在容器左缘会被读成标签列的第二截，因此与清单同一条左缘。 */
+/* 与清单值列同左缘；它只说明读不到正文的场景，不是组收尾话。 */
 .share-unavailable {
+  grid-column: 2;
   padding-top: var(--app-sp-sm);
-  padding-left: calc(var(--van-field-label-width) + var(--van-padding-sm));
 }
 
 /* 底部动作行贴底常驻（`margin-top: auto` 是固定高度弹窗里按钮行的既有做法）：
@@ -1054,9 +1147,9 @@ function onRestore() {
 /* 按钮组的排版全部交给 Vant：`display/flex-wrap` 由 `.van-row`，居中与右对齐由 `van-row--align-center` /
    `van-row--justify-end`，间距由全站那一条 `.actions-bar`（与导出、导入、记录面板、冲突弹窗四处动作行同一档）。
    原先这里是手写的一份同款。
-   组内保留折行能力，但它现在只是最后兜底：说明先归零之后仍放不下（md14 + 940 宽的窗口下六枚连起来比弹窗正文
-   宽 14.5px）才折成第二行，而不是让最后那枚「关闭」整枚越出 `.van-dialog{overflow:hidden}` 的右缘——
-   越出去命中测试打在遮罩上＝按不到。折行时行高由固定的外壳吃，正文滚动区自己缩 0.4 档，弹窗高度不动。 */
+   组内保留折行能力，但它现在只是最后兜底：说明先归零之后，单行按钮本身也放不下时才折成第二行，
+   而不是让最后那枚「关闭」整枚越出 `.van-dialog{overflow:hidden}` 的右缘——越出去命中测试打在遮罩上＝按不到。
+   折行时行高由固定的外壳吃，正文滚动区自己缩 0.4 档，弹窗高度不动。 */
 .share-foot-buttons {
   min-width: 0;
 }

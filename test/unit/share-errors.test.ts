@@ -195,4 +195,21 @@ describe('v1.3 云共享弹窗 WebDAV 文案', () => {
     assert.doesNotMatch(String((zhCN as any).settings.share.budgetNote), /一个月|600/)
     assert.doesNotMatch(String((en as any).settings.share.budgetNote), /month|600/)
   })
+
+  it('上次备份的读取中、读取失败与确实无备份是三句不同的话', () => {
+    for (const [locale, messages] of [['zh-CN', zhCN], ['en', en]] as const) {
+      for (const key of ['backupLoading', 'backupReadFailed', 'backupUnknown']) {
+        assert.notEqual(String(messages?.settings?.share?.[key] ?? '').trim(), '',
+          `${locale} settings.share.${key} 缺失或为空`)
+      }
+    }
+    assert.match(String((zhCN as any).settings.share.backupLoading), /正在读取/)
+    assert.match(String((zhCN as any).settings.share.backupReadFailed), /读取失败/)
+    assert.match(String((zhCN as any).settings.share.backupUnknown), /还没有备份/)
+    assert.doesNotMatch(String((zhCN as any).settings.share.backupUnknown), /目录/)
+    assert.match(String((en as any).settings.share.backupLoading), /Reading/i)
+    assert.match(String((en as any).settings.share.backupReadFailed), /Could not read/i)
+    assert.match(String((en as any).settings.share.backupUnknown), /no backup/i)
+    assert.doesNotMatch(String((en as any).settings.share.backupUnknown), /folder/i)
+  })
 })

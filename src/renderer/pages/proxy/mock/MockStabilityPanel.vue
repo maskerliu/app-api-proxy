@@ -225,8 +225,6 @@ async function showConfirm(message: string) {
 
 <style scoped>
 .stability-panel {
-  /* 外框读 global.css 的 .section-card，这里只补面板自身的正文色（主题切换下必须显式取色） */
-  color: var(--van-text-color);
   /* 分区与行改由 cell-group / cell 承担后，四条内衬在这个面板上收口：
      组标题的默认内衬是恒定 16px（左右那份会把标题从卡片的内容左缘推出去，且不跟字号），
      所以块间距与「标题—首行」的下距都写进这把 padding 的三个支（上 sp-md、下 sp-xs），
@@ -253,10 +251,6 @@ async function showConfirm(message: string) {
 .head-side {
   gap: var(--app-sp-md);
   flex: none;
-}
-
-.panel-stamp {
-  white-space: nowrap;
 }
 
 .block-head {
@@ -298,7 +292,6 @@ async function showConfirm(message: string) {
 .link-action {
   flex: none;
   color: var(--van-primary-color);
-  font-size: var(--van-font-size-md);
   white-space: nowrap;
   cursor: pointer;
 }

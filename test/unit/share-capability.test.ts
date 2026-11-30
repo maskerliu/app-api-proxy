@@ -211,6 +211,46 @@ describe('§5.1 探测四项与档位判据', () => {
     assert.equal((await capabilityFor(dir, scene).probe()).level, 'L3')
   })
 
+  it('第一次 `MOVE` 吃 404 = 与 405 同判 L3：源名刚被 `PUT` 成功，那一句说的不是目录', async () => {
+    const dir = await freshDir()
+    const scene = stub([
+      { status: 200 }, { status: 201 }, { status: 404 },
+      { status: 200, text: '{}' }, { status: 200 }, { status: 403 }, { status: 204 },
+    ])
+    const probed = await capabilityFor(dir, scene).probe()
+    assert.equal(probed.level, 'L3', '2026-11-28 真机：这台端点对改名答 404，而备份开头同一枚名字的 `PUT` 通得过')
+    assert.equal(scene.calls.length, 7, '与 405 那一支共用同一条出口，不该多问一次第二次 MOVE')
+    assert.equal(scene.calls.filter((c) => c.method === 'MOVE').length, 1)
+    assert.deepEqual(scene.calls.filter((c) => c.method === 'DELETE').map((c) => tail(c.url)),
+      [MOCK_SHARE_PROBE_NAMES[0]], '改名没搬走任何东西，要清的只有源名')
+  })
+
+  it('第一次 `MOVE` 吃 409 同样落 L3：404 与 409 在这一格是同一句读数', async () => {
+    const dir = await freshDir()
+    const scene = stub([
+      { status: 200 }, { status: 201 }, { status: 409 },
+      { status: 200, text: '{}' }, { status: 200 }, { status: 403 }, { status: 204 },
+    ])
+    assert.equal((await capabilityFor(dir, scene).probe()).level, 'L3')
+  })
+
+  it('放宽只覆盖第一次 `MOVE`：带 `Overwrite: F` 的那一次吃 409 仍是 §6 的 `remotePathMissing`', async () => {
+    const dir = await freshDir()
+    const scene = stub([{ status: 200 }, { status: 201 }, { status: 201 }, { status: 201 }, { status: 409 }])
+    const err = await rejectOf(capabilityFor(dir, scene).probe())
+    assert.equal(err.code, 'remotePathMissing')
+    assert.equal(scene.calls.length, 5,
+      '「F 那一格的 409 是不答应改名还是遵守」是一格没有读数的未测，裁决前不许在这里静默降档')
+  })
+
+  it('第一次 `MOVE` 吃 401 不许被读成 L3：认证失败仍然当场中止', async () => {
+    const dir = await freshDir()
+    const scene = stub([{ status: 200 }, { status: 201 },
+      { status: 401, headers: { 'www-authenticate': 'Basic realm="dav"' } }])
+    const err = await rejectOf(capabilityFor(dir, scene).probe())
+    assert.equal(err.code, 'remoteForbidden')
+  })
+
   it('拿不到 `Allow` 不等于不可用：`OPTIONS` 答 404 也照样按探针判档', async () => {
     const dir = await freshDir()
     const scene = stub([

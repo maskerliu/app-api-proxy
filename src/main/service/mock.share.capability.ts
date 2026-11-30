@@ -82,6 +82,19 @@ const MOCK_SHARE_WEBDAV_PART_SUFFIX = '.part'
 const METHOD_UNSUPPORTED = [405, 501]
 
 /**
+ * 「这台端点答不答应改名」在探测里是读数，四种答法都算：405/501 是明说不支持，404/409 是
+ * 2026-11-28 真机跑出来的第二支——`MOVE probe.cap-a → probe.cap-b` 答「找不到/放不下去」。
+ *
+ * 这一支不许走 §6 那句「写侧 404/409 = 备份目录不存在」的翻译，因为源名在**上一个请求**刚被
+ * `PUT` 成功：同一个名字、同一句正文，`assertWritable` 每次备份开头都发这一句，备份能成功就是
+ * 「这个名字放得下去」的读数。对着一个刚写进去的名字改名答 404，说的不是目录不在，是这台端点
+ * 不答应改名——把它报成「重新选择目录」会把人引去改一个本来就对的地址。
+ *
+ * 「目录真被删了」这一支仍然拦在前面：那次探针 `PUT` 自己先报错，走不到这里。
+ */
+const RENAME_AS_DATA = [404, 409, ...METHOD_UNSUPPORTED]
+
+/**
  * `OPTIONS` 与 `PROPFIND` 的任何状态码都不构成「不可用」：对面可能是静态目录（404/403）、
  * 可能不实现该方法（405）、可能要求先认证（401）。真正的「这台端点能不能写」由探针的 `PUT` 回答，
  * 那里 401/403/409 一概照 §6 抛出去——§5.1 第一行「拿不到 Allow 不等于不可用」落地就是这一串。
@@ -244,7 +257,7 @@ async function probeShareWebDavCapability(client: MockShareWebDavClient, now: ()
   // ② `MOVE` + `Overwrite: F`：原子性就写在这几步的顺序里
   await client.request('PUT', MOCK_SHARE_PROBE_NAMES[0], { body: MOCK_SHARE_PROBE_BODY, signal })
   const moved = await client.request('MOVE', MOCK_SHARE_PROBE_NAMES[0], {
-    destination: MOCK_SHARE_PROBE_NAMES[1], allow: METHOD_UNSUPPORTED, signal,
+    destination: MOCK_SHARE_PROBE_NAMES[1], allow: RENAME_AS_DATA, signal,
   })
   // `level` / `stale` / `target` 是这一段唯一的三个出口：档位、最后要清理哪几个名字、条件请求问哪个名字。
   // `target` 一律取「此刻确实存在的最后一个名字」，因为 §5.1 第三行问的是远端答不答 412，
@@ -252,7 +265,7 @@ async function probeShareWebDavCapability(client: MockShareWebDavClient, now: ()
   let level: MockShareWebDavLevel
   let stale: readonly string[]
   let target: string
-  if (METHOD_UNSUPPORTED.includes(moved.status)) {
+  if (RENAME_AS_DATA.includes(moved.status)) {
     level = 'L3'
     stale = [MOCK_SHARE_PROBE_NAMES[0]]
     target = MOCK_SHARE_PROBE_NAMES[0]

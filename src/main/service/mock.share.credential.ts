@@ -29,13 +29,13 @@ import { USER_DATA_DIR } from '../constants'
 export interface MockShareSecretCrypto {
   available(): boolean
   encrypt(plain: string): Buffer
-  decrypt(blob: Buffer): string
+  decrypt(blob: Buffer): Promise<string>
 }
 
 const systemCrypto: MockShareSecretCrypto = {
   available: () => safeStorage.isEncryptionAvailable(),
   encrypt: (plain) => safeStorage.encryptString(plain),
-  decrypt: (blob) => safeStorage.decryptString(blob),
+  decrypt: async (blob) => (await safeStorage.decryptStringAsync(blob)).result,
 }
 
 export interface MockShareCredentialRuntime {
@@ -87,7 +87,7 @@ export class MockShareCredentialStore {
     }
     let plain: string
     try {
-      plain = crypto.decrypt(blob)
+      plain = await crypto.decrypt(blob)
     } catch {
       // 不带原始消息：证据串只留前 32 字（`describeValue` 的尺），DPAPI 那句长消息注定被截，
       // 而「解不开 = 这份字节不是给当前用户加密的」这个结论本身就在 token 里。

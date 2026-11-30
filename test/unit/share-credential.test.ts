@@ -14,7 +14,7 @@ registerHooks({
   resolve(specifier, context, nextResolve) {
     if (specifier === 'electron') {
       return {
-        url: 'data:text/javascript,export const app={getPath:()=>""};export const safeStorage={isEncryptionAvailable:()=>false,encryptString:()=>"",decryptString:()=>""}',
+        url: 'data:text/javascript,export const app={getPath:()=>""};export const safeStorage={isEncryptionAvailable:()=>false,encryptString:()=>"",decryptStringAsync:async()=>({shouldReEncrypt:false,result:""})}',
         shortCircuit: true,
       }
     }
@@ -50,7 +50,7 @@ function fakeCrypto(initial: { available?: boolean; boundTo?: string } = {}) {
         box.encrypted.push(plain)
         return Buffer.from(`${box.boundTo}|${plain}`, 'utf8')
       },
-      decrypt: (blob: Buffer) => {
+      decrypt: async (blob: Buffer) => {
         const text = blob.toString('utf8')
         const split = text.indexOf('|')
         if (split < 0 || text.slice(0, split) !== box.boundTo) throw new Error('DPAPI: 该数据不能解密')

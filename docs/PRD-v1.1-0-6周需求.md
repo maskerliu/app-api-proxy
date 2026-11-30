@@ -1194,6 +1194,8 @@ interface MockMissDiagnostic {
    > **落地缺口（2026-11-22 本批文档回写时查出）**：这一句里「需用户手动打开」的**控件在界面上不存在**。启用有两层——场景头部开关切的是「当前生效场景」（`rule.isMock`，且每个客户端只有一个），单条记录另有 `match.enabled`；导入强制的是后者（`mock.pack.service.ts`），而全工程写 `match.enabled` 的只有主进程的导入与迁移路径，「匹配」页签的两枚开关是「允许多余参数」和「优先级」。结果页那颗「前往启用」也只把人选中导入的场景（`MockRuleMgr.vue` 的 `onImportGoto` → `onRuleSelect`），落不到记录上。因此当前唯一的启用手段是记录「原始」JSON 页签手改 `match.enabled`，属第 13.2 节「已展示未实现入口」那一类盲区。
    >
    > **同日补记（缺口已闭合，本条不再属「已展示未实现」）**：同一天把上面三个方向里的两个一起落地了。记录「匹配」页签顶部新增「启用此记录」开关（`MockMatchTab.vue` 的 `toggleEnabled`，刻意不走 `touch()`——`canonicalMatch` 不含 `enabled`，把它当成手动编辑会无故把档位改成「自定义」）；结果页那颗「前往启用」拆成两枚：「启用这 N 条」调新端点 `enableMockRecords`，范围只含本次新建的那几条，「查看场景」保留原来的跳转。仓库层 `MockRepo.enableRecords` 只翻 `match.enabled` 一个字段：不刷新 `updatedAt`（它是匹配排序的兜底键，Q3 同源）、不重算指纹、本来开着的那条不重写；一次点击跨多个场景时迁移闸门整体预检后才落笔，不允许半截启用。**由此暴露出一条新的未裁决项**：「覆盖」档把库里那条记录替换成包内那条，而包内那条一律带停用标记——于是覆盖会静默把库里原本启用的一条改成停用（预览只用 `existingEnabled` 提示，不保留原值）；本批按实况写文档，未改这个行为。
+   >
+   > **后续修正（2026-11-22 晚些时候，提交 `479799f`）**：上面这条未裁决项已按「覆盖不换开关」落地——覆盖写下去时沿用库里那条原本的 `match.enabled`，包内自带的启用状态照旧作废；判据与预览那格「原本是否在生效」收成同一个函数。结果页的「启用这 N 条」仍只覆盖本次新建的记录。原文保留当时读数，不再代表当前行为。
 
 **时间戳与命中优先级（2026-11-19 裁决 Q3）**：`updatedAt` 是匹配排序的兜底键（见 12.1），因此导入不得无条件刷新时间戳。
 
@@ -2231,7 +2233,7 @@ interface MockMissDiagnostic {
 | Windows 防火墙放行规则 | 未提及 | 已交付：按名查询再添加规则，且需同时匹配中英文输出 | `src/main/MainApp.ts:314`、`:317` |
 | Linux/root 与 HiDPI 启动差异 | 未提及 | 已交付：root 下禁用沙箱并强制 2× 缩放因子 | `src/main/MainApp.ts:57-60` |
 | Mock 模板变量与预览 | 4.2.0 已回写「本期未实现」 | 与文档一致（不算缺口） | `{{...}}` 按原文返回 |
-| R4 规则导入/导出 + HAR | 1.4 包含、O4 目标 | **完全未实现**，无任何调用方 | `src/renderer/pages/proxy/mock/MockRuleMgr.vue` 无导入导出模块 |
+| R4 规则导入/导出 + HAR | 1.4 包含、O4 目标 | **规则包导入导出已交付**（2026-11-19～22）；**HAR 的解析、映射与导入端点已交付，但界面入口未接**（R4C-35 渲染层半边），用户从界面用不到（2026-11-30 复核） | `MockExportDialog.vue` / `MockImportDialog.vue`；HAR：`mock.pack.service.ts` 的 `buildMockPackFromHar` / `importHarPack`；渲染层 `pickPackFile('har')` 与 `importHar` 调用方为 0 |
 | 迁移复核页与撤销 UI | 6.5 + 4.1 | 后端与 API 封装齐备，**渲染层零调用** | `src/main/service/mock.migration.ts:49`；`src/shared/proxy.api.ts:70-77` |
 | 第 8 节本地埋点指标 | 独立成章 | **全部缺失**，指标无法验证 | `mockHitTotal` 等标识符在 `src/` 零命中 |
 | i18n 覆盖（7.5 要求中英完整） | 一句要求 | 托盘菜单与开发者面板入口标签硬编码中文；文件对话框过滤器名硬编码英文 `Image`，同样未走 i18n（2026-11-19 校正：原引 `IPCServices.ts:104` 随 `c6c74cd` 改名为 `ipc-handlers.ts`，且「文件对话框硬编码**中文**」的表述不准确） | `src/main/MainApp.ts:188-223`、`src/main/ipc-handlers.ts:67` |
