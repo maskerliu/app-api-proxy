@@ -532,7 +532,6 @@ export default {
       lastAnalyzed: 'Analyzed {time}',
       path: 'Path Parameterization',
       pathApply: 'Analyze & Parameterize',
-      pathUndo: 'Restore Path',
       empty: 'No stability suggestions; re-analyze after changing conditions',
       reason: {
         highRisk: 'Request-level noise parameter',

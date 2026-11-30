@@ -20,8 +20,7 @@
           <van-icon class="sev" name="warning" color="var(--van-warning-color)" />
           <span>{{ $t('mock.stability.suggestions') }}</span>
           <van-tag round>{{ listSuggestions.length }}</van-tag>
-          <span class="head-spacer" />
-          <span v-if="applicableSuggestions.length > 1" class="link-action" @click="applyAllSuggestions">
+          <span v-if="applicableSuggestions.length > 1" class="link-action link-action-end" @click="applyAllSuggestions">
             {{ $t('mock.stability.applyAll') }}
           </span>
         </van-row>
@@ -44,7 +43,7 @@
         </template>
       </van-cell>
     </van-cell-group>
-    <p v-if="hasSemanticSuggestion" class="panel-hint">{{ $t('mock.stability.suggestionHint') }}</p>
+    <p v-if="hasSemanticSuggestion" class="hint panel-hint">{{ $t('mock.stability.suggestionHint') }}</p>
 
     <van-cell-group>
       <template #title>
@@ -72,33 +71,28 @@
       </van-cell>
     </van-cell-group>
 
-    <van-cell-group v-if="pathParameterized || isPathDynamic || pathSuggestion != null">
+    <!-- 「已参数化」那句与它的还原动作，Path 输入框下面那一行已经说了同一句话（那里才是 Path 的编辑面），
+         这一格只留宿主给不了的入口：把还能参数化这件事落成可点的动作 -->
+    <van-cell-group v-if="pathActionable">
       <template #title>
         <van-row class="block-head" align="center" :wrap="false">
-          <van-icon class="sev" :name="pathParameterized ? 'success' : 'info'"
-            :color="pathParameterized ? 'var(--van-success-color)' : 'var(--van-primary-color)'" />
+          <van-icon class="sev" name="info" color="var(--van-primary-color)" />
           <span>{{ $t('mock.stability.path') }}</span>
         </van-row>
       </template>
       <van-cell class="path-cell" center>
         <template #title>
           <span class="path-value mono">{{ match.path }}</span>
-          <span v-if="match.pathOriginal && match.pathOriginal !== match.path" class="path-original hint">
-            {{ $t('mock.match.pathParameterized', { original: match.pathOriginal, path: match.path }) }}
-          </span>
         </template>
         <template #right-icon>
-          <span v-if="pathParameterized" class="link-action" @click="undoPath">
-            {{ $t('mock.stability.pathUndo') }}
-          </span>
-          <span v-else class="link-action" :class="{ 'link-action-off': !canAnalyze }" @click="analyze">
+          <span class="link-action" :class="{ 'link-action-off': !canAnalyze }" @click="analyze">
             {{ $t('mock.stability.pathApply') }}
           </span>
         </template>
       </van-cell>
     </van-cell-group>
 
-    <p v-if="listSuggestions.length === 0 && ignoredKeys.length === 0 && !pathParameterized && pathSuggestion == null"
+    <p v-if="listSuggestions.length === 0 && ignoredKeys.length === 0 && !pathActionable && !pathParameterized"
       class="panel-empty hint">
       {{ $t('mock.stability.empty') }}
     </p>
@@ -132,6 +126,9 @@ const hasSemanticSuggestion = computed(() => listSuggestions.value.some(it => it
 const ignoredKeys = computed(() => ignoredKeysOf(match.value?.query?.conditions ?? []))
 const pathParameterized = computed(() => derivation.value?.pathParameterized === true)
 const isPathDynamic = computed(() => /\*/.test(match.value?.path ?? ''))
+// 已参数化那一态由 Path 输入框下面那行说（那是 Path 的编辑面），这一格只在「还能参数化」时出现
+const pathActionable = computed(
+  () => pathSuggestion.value != null || (isPathDynamic.value && !pathParameterized.value))
 const canAnalyze = computed(() => {
   const url = props.record?.source?.url ?? props.record?.url ?? ''
   return url !== '' && props.record?.ruleId != null
@@ -184,16 +181,6 @@ function undoIgnore(key: string) {
   removeIgnoreRow(match.value, key)
 }
 
-function undoPath() {
-  if (match.value == null) return
-  if (match.value.pathOriginal != null && match.value.pathOriginal !== '') {
-    match.value.path = match.value.pathOriginal
-  }
-  match.value.pathOriginal = undefined
-  match.value.parameterizedSegmentIndex = null
-  if (derivation.value != null) derivation.value.pathParameterized = false
-}
-
 async function analyze() {
   if (!canAnalyze.value || analyzing.value) return
   analyzing.value = true
@@ -242,10 +229,11 @@ async function showConfirm(message: string) {
   color: var(--van-text-color);
   /* 分区与行改由 cell-group / cell 承担后，四条内衬在这个面板上收口：
      组标题的默认内衬是恒定 16px（左右那份会把标题从卡片的内容左缘推出去，且不跟字号），
-     所以只留上距当块间距、行高取相对档；cell 的横向内衬归零——卡片已给过 sp-lg，
+     所以块间距与「标题—首行」的下距都写进这把 padding 的三个支（上 sp-md、下 sp-xs），
+     站点不再另给 .block-head 补 margin；行高取相对档；cell 的横向内衬归零——卡片已给过 sp-lg，
      而 global.css 的 .van-cell:after 读的正是这个变量，缩进为 0 时分割线才仍是整行宽。
      纵向收到 sp-xs 是让单行格落在原先 --app-control-height 那一档高度上。 */
-  --van-cell-group-title-padding: var(--app-sp-md) 0 0;
+  --van-cell-group-title-padding: var(--app-sp-md) 0 var(--app-sp-xs);
   --van-cell-group-title-line-height: 1.5;
   --van-cell-horizontal-padding: 0;
   --van-cell-vertical-padding: var(--app-sp-xs);
@@ -273,12 +261,11 @@ async function showConfirm(message: string) {
 
 .block-head {
   gap: var(--app-sp-md);
-  margin-bottom: var(--app-sp-xs);
 }
 
-/* 标题与计数靠左、批量动作靠右，比 justify=space-between 更能在长标题下保住右缘 */
-.head-spacer {
-  flex: 1 1 auto;
+/* 批量动作钉在行尾：长标题下比 justify=space-between 更保得住右缘，也不必为空占位再摆一枚 span */
+.link-action-end {
+  margin-left: auto;
 }
 
 /* 图标与动作走的是插槽，插槽内容不带 Vant 的槽类（那些类只在 icon / is-link 属性分支上生成），
@@ -316,27 +303,20 @@ async function showConfirm(message: string) {
   cursor: pointer;
 }
 
-.link-action:hover {
+/* 下划线只给能点的那一枚：不可用态不必再反向覆盖一条 :hover */
+.link-action:not(.link-action-off):hover {
   text-decoration: underline;
 }
 
+/* 不可用态读文字档位，不读 -3：暗色 Vant 把 -3 钉成 #4d4d4d、压在卡片 #1c1c1e 上几乎读不出，
+   与 global.css 的 .action-glyph--disabled 同源（那条是同一裁决改的） */
 .link-action-off {
-  color: var(--van-text-color-3);
+  color: var(--van-text-color-2);
   cursor: default;
 }
 
-.link-action-off:hover {
-  text-decoration: none;
-}
-
+/* 长路径要断得开；块化随「已参数化」那行一起撤——只剩一行，不需要 block 才换得了行 */
 .path-value {
-  display: block;
-  word-break: break-all;
-}
-
-.path-original {
-  display: block;
-  margin-top: var(--app-sp-xs);
   word-break: break-all;
 }
 
@@ -344,9 +324,9 @@ async function showConfirm(message: string) {
   margin: var(--app-sp-sm) 0 0;
 }
 
+/* 字号与字色档走 global .hint（模板已挂），这句只多一个警告色与它的上距 */
 .panel-hint {
   margin: var(--app-sp-md) 0 0;
   color: var(--van-warning-color);
-  font-size: var(--van-font-size-sm);
 }
 </style>

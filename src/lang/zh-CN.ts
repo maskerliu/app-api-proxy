@@ -530,7 +530,6 @@ export default {
       lastAnalyzed: '上次分析 {time}',
       path: 'Path 参数化',
       pathApply: '分析并参数化',
-      pathUndo: '还原 Path',
       empty: '暂无稳定性建议，条件变化后可重新分析',
       reason: {
         highRisk: '请求级噪声参数',
