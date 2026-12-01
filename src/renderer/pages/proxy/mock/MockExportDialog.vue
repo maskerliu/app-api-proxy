@@ -1,10 +1,24 @@
 <template>
-  <van-dialog v-model:show="show" :title="$t('mock.export.dialogTitle')" :show-confirm-button="false"
-    close-on-click-overlay>
-    <div class="export-form">
+  <van-dialog v-model:show="show"
+    :title="target === 'backup' ? $t('mock.export.backupTitle') : $t('mock.export.dialogTitle')"
+    :width="target === 'backup' ? 'var(--app-popup-w-md)' : 'var(--app-popup-w-form)'"
+    :show-confirm-button="false" :close-on-click-overlay="!backupConfigOpen">
+    <!-- 导出目标：本机文件走 M03 的打包保存，备份位置走 M04 的远端备份；两条链路的数据面各自不变。
+         Web 只有文件一档，整行单选不出现（单项选择不是选择）。用 cell 与下面几行同形：
+         标题在左、控件在右，分隔线与标题色都读组件库那一份。 -->
+    <van-cell v-if="!isWeb" class="export-target" :title="$t('mock.export.targetLabel')">
+      <template #right-icon>
+        <van-radio-group v-model="target" direction="horizontal" class="form-radios"
+          :disabled="running || backupRunning">
+          <van-radio name="file">{{ $t('mock.export.targetFile') }}</van-radio>
+          <van-radio name="backup">{{ $t('mock.export.targetRemote') }}</van-radio>
+        </van-radio-group>
+      </template>
+    </van-cell>
+    <div v-if="target === 'file'" class="export-form dialog-body">
       <van-cell :title="$t('mock.export.scopeLabel')">
         <template #right-icon>
-          <van-radio-group v-model="scope" direction="horizontal" class="export-radios" :disabled="running">
+          <van-radio-group v-model="scope" direction="horizontal" class="form-radios" :disabled="running">
             <van-radio name="rule" :disabled="ruleId == null">{{ $t('mock.export.scopeCurrent') }}</van-radio>
             <van-radio name="all">{{ $t('mock.export.scopeAll') }}</van-radio>
           </van-radio-group>
@@ -44,6 +58,8 @@
         </van-button>
       </van-row>
     </div>
+    <MockSharePanel v-else v-model:running="backupRunning" v-model:config-open="backupConfigOpen"
+      :show="show" mode="backup" @close="show = false" />
   </van-dialog>
 </template>
 
@@ -56,9 +72,15 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { isOverImportLimit, normalizeExportFileName, packFileName } from './pack.export'
 import { normalizeErrorText } from './save-error'
+import MockSharePanel from './MockSharePanel.vue'
 
 const show = defineModel<boolean>('show', { required: true })
 const running = defineModel<boolean>('running', { required: true })
+// 导出目标：本机文件（本组件的表单）还是备份位置（MockSharePanel）
+const target = defineModel<'file' | 'backup'>('target', { default: 'file' })
+// 备份任务与文件导出各有自己的在跑状态：场景页标题行两枚浮标分别读它们
+const backupRunning = defineModel<boolean>('backupRunning', { default: false })
+const backupConfigOpen = ref(false)
 const props = defineProps<{
   ruleId?: string | null
   ruleName?: string
@@ -200,14 +222,13 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
-/* 自带内容的弹窗沿用全站弹窗沟道（见 MockRuleMgr 的 .conflict-message 注释）：
-   沟道只有 --app-dialog-gutter 一条，而 cell 自带的横向内边距会把标签推到标题右边 15.6px，
-   归零只能落在这里——tip/进度/按钮行不是 cell，它们必须与标签停在同一条沟道上。
-   分隔线与标签读同一条 var（见 global.css 的 .van-cell:after），归零后两头正好落在沟道上。
-   纵向内边距不动，行距由 cell 自己给，与全站表单同一来源。 */
-.export-form {
-  --van-cell-horizontal-padding: 0;
-  padding: var(--van-padding-xs) var(--app-dialog-gutter) var(--van-padding-md);
+/* 弹窗正文的沟道、横向内边距归零与上下小内边距都走全局 .dialog-body（见 global.css 的弹窗一节），
+   这里只留「非 cell 行补一档行距」这一条本弹窗的排版约束；分隔线与标签落同一条沟道也由那条共享规则给。 */
+
+/* 目标行与正文同一条沟道：cell 自带的 15.6px 横向内边距归零后改读 --app-dialog-gutter，
+   标题在左、单选在右，分隔线读同一条 var（见 global.css 的 .van-cell:after），两头正好压沟道。 */
+.export-target {
+  --van-cell-horizontal-padding: var(--app-dialog-gutter);
 }
 
 /* cell/field 已经自带行距，再叠一档会比全站表单松 6.5px；只有非 cell 的行读本弹窗这一档 */
@@ -217,25 +238,9 @@ onBeforeUnmount(() => {
 
 /* 行标签与全站表单行标签同一档置灰（--van-text-color-2）：cell 的标题默认是主文本色，
    而下面那枚 field 的标签已被 global.css 统一成 text-2，同屏两种深浅会读出两行型。 */
+.export-target :deep(.van-cell__title),
 .export-form :deep(.van-cell__title) {
   color: var(--van-text-color-2);
-}
-
-/* Vant 把 right-icon 那一栏钉成恒定的 16px 图标字号，radio 的选项文字跟着它就不随字号缩放了，
-   改读 cell 自己的字号，与同行标题同一档 */
-.export-radios {
-  font-size: var(--van-cell-font-size);
-}
-
-/* 置灰的「仅当前场景」：Vant 用 --van-text-color-3，暗色下覆成 #4d4d4d 压在弹窗底色上几乎读不出，
-   与时间戳同一口径改走 text-color-2（能看出比同行淡，但读得清） */
-.export-radios :deep(.van-radio--disabled .van-radio__label) {
-  color: var(--van-text-color-2);
-}
-
-/* Vant 给横向 radio 组里每枚都留了 12px 右间距，最后一枚那份会让选项文字比整栏右缘早收 12px */
-.export-radios :deep(.van-radio:last-child) {
-  margin-right: 0;
 }
 
 /* Web 分支的说明文字没有复用全局 .hint：那一档读 --van-text-color-3，Vant 暗色把它钉成字面量 #4d4d4d

@@ -30,16 +30,15 @@ import { createShareS3Channel, MOCK_SHARE_S3_COLLECTION_REQUESTS, MOCK_SHARE_S3_
  * 与调用方那种 `config.channel === 'xxx'` 不是一回事——后者若出现，就等于把刚收掉的口又开了一次。
  *
  * 返回值是**判别联合**而不是「通道对象 + 一个字符串」：第四档进不了 `else`，
- * 因为 `channel: 'dir' | 'webdav'` 那一支自己带着 `directory`，`url` 那一支压根没有 `directory` 这个成员
+ * 因为 `channel: 'dir'` 那一支自己带着 `directory`，而订阅已退役、类型里不再有那一支
  * （本仓库 `strictNullChecks` 是关的，所以这条保证来自类型形状本身，不是来自 null 检查）。
  * 这条形状还顺手收掉了另一格：`channel=dir-no-url` 那句 detail 没有对应代码了，因为
  * 「拿着目录通道去问订阅地址」在类型里没有地方放答案——原来靠一句错误文案守的边界，
  * 现在由联合类型守，比文案硬，也比文案少。
  */
 
-/** 一档配置的读数：订阅档只有地址，可写档只有通道对象——没有哪一档两者都有 */
+/** 一档配置的读数：装配结果只描述可写位置，订阅已退役成独立的 URL 导入，不经过这里 */
 export type MockShareEndpoint =
-  | { channel: 'url'; url: string }
   | { channel: 'dir'; directory: MockShareDirectoryChannel }
   /**
    * `webdav` 与 `dir` 分成两支（S-B6）：可写档里只有这一档带得出「一个文件几个请求」的读数，
@@ -96,13 +95,12 @@ function missing(kind: string): MockError {
  */
 export async function resolveShareChannel(config: MockShareConfig | undefined,
   runtime: MockShareChannelRuntime): Promise<MockShareEndpoint> {
-  switch (config?.channel) {
+  // 只认 `kind`：`channel` 已退成给旧版本看的镜像字段，读它等于允许「关闭备份」被误读成「换了一档」。
+  // 开关不在这里判——同一个位置在备份关着时仍可做测试连接与恢复，拦不拦由调用方按动作决定。
+  switch (config?.kind) {
     case 'dir':
       if (!config.dir) throw missing('channel=dir no-dir')
       return { channel: 'dir', directory: createDirectoryShareChannel(config.dir) }
-    case 'url':
-      if (!config.url) throw missing('channel=url no-url')
-      return { channel: 'url', url: config.url }
     case 'webdav': {
       // 地址、账号、口令三件全在凭据里（技术设计 §7：配置面只有通道名），所以这一档的「缺参」
       // 只有一种，而它不归本文件报：`require()` 抛的是 `remoteForbidden` + `credential=missing`，
@@ -133,15 +131,15 @@ export async function resolveShareChannel(config: MockShareConfig | undefined,
       return { channel: 's3', directory: createShareS3Channel(client) }
     }
     default:
-      // `off` 与「配置文件里这一段根本没有」同格：`normalizeMockShareConfig` 已经把认不出的通道
-      // 回落到 `off`，所以走到这一支的只有没开这一种实情
+      // `off` 与「配置文件里这一段根本没有」同格：`normalizeMockShareConfig` 已经把认不出的位置
+      // 回落到 `off`，所以走到这一支的只有「还没选备份位置」这一种实情。
+      // 备份开关关着但位置还在时不会走到这里——那件事由 `MockShareService` 在备份链路上单独拦。
       throw missing('channel=off')
   }
 }
 
-/** 备份 / 预估 / 清单：订阅通道做不了这三件，报的是「那一档只读」而不是「你没开」（C4-1） */
+/** 备份 / 预估 / 清单：装配结果已经只剩可写位置，这里不再有「只读档」要挡 */
 export function shareEndpointDirectory(endpoint: MockShareEndpoint): MockShareDirectoryChannel {
-  if (endpoint.channel === 'url') throw missing('channel=url-readonly')
   return endpoint.directory
 }
 

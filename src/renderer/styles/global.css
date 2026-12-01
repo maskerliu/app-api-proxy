@@ -463,6 +463,27 @@ body {
   color: var(--van-text-color-2);
 }
 
+/* ---- 弹窗表单里的横向单选组 ---- */
+
+/* 导入/导出两个弹窗共用（来源与目标、导出范围、导入方式、冲突策略）。两条机制收在一处：
+   1) 组落在 cell 的 right-icon 栏时吃的是那一栏 16px 的图标字号，选项文字不跟应用字号走；
+   2) 末枚自带 12px 右距，会让整组比相邻行的右缘早收一截。
+   white-space 管「复制为新记录」这类词内不许断行，min-width 让组在窄弹窗里可收缩、折行只发生在枚与枚之间。 */
+.form-radios {
+  font-size: var(--van-cell-font-size);
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.form-radios .van-radio:last-child {
+  margin-right: 0;
+}
+
+/* 禁用态：Vant 读 --van-text-color-3，暗色下覆成 #4d4d4d 压在弹窗底色上几乎读不出，全站同口径改走 -2 */
+.form-radios .van-radio--disabled .van-radio__label {
+  color: var(--van-text-color-2);
+}
+
 /* ---- 列表行：点一条、另一侧出详情 ---- */
 
 /* 同一个「选中」此前有四套面孔：淡主色底 + 左缘色条（Mock 规则管理器的记录行）、
@@ -595,6 +616,14 @@ body {
    分隔线跟着上面那条单元格规则读同一个缩进，于是也与标签同列（原先略宽 0.4px）。全站只有这一处 van-form 在弹窗里。 */
 .van-dialog .van-form {
   padding: 0 calc(var(--app-dialog-gutter) - var(--van-cell-horizontal-padding));
+}
+
+/* 自带内容的弹窗正文（导入/导出两个弹窗共用）：左右读同一条 --app-dialog-gutter，与标题同列；
+   cell 的横向内边距归零后，field 的标签与 cell 的分隔线才都落在这一条沟道上。
+   纵向只给上下两档小内边距，行距由 cell/field 自己给，与全站表单同源。 */
+.dialog-body {
+  --van-cell-horizontal-padding: 0;
+  padding: var(--van-padding-xs) var(--app-dialog-gutter) var(--van-padding-md);
 }
 
 /* 按钮区改成右对齐的描边按钮，与面板底部 .actions-bar 同款：全宽对分加发丝线是移动端手势区尺寸，

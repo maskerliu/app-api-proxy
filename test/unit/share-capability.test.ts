@@ -622,7 +622,7 @@ describe('§8 装配侧：一次测试连接付多少、探出来的档位谁读
    * 缓存实例从外面传进来（而不是每次现建）正是这一组用例的对象——`测试连接` 与写路径必须共用一份。
    */
   function assemble(cache: ReturnType<typeof createShareCapabilityCache>, transport: any): Promise<any> {
-    return resolveShareChannel({ channel: 'webdav' }, {
+    return resolveShareChannel({ channel: 'webdav', enabled: true, kind: 'webdav' }, {
       credential: () => Promise.resolve(CRED), capabilityOf: cache, transport,
     })
   }

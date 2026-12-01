@@ -1,6 +1,8 @@
 import { inject, injectable } from 'inversify'
 import 'reflect-metadata'
 import type { MockPackImportOptions, MockPackImportResult, MockPackPreviewOptions, MockPackPreviewResult } from '@shared/mock.pack'
+import { MockError } from '@shared/mock.errors'
+import { shareErrorDetailOf } from '@shared/mock.share'
 import type {
   MockShareBackupEstimate, MockShareBackupProgress, MockShareBackupResult, MockShareCheckResult,
   MockShareConfig, MockShareRemoteOverview,
@@ -49,9 +51,9 @@ export class MockShareService {
    */
   private capabilityOf = createShareCapabilityCache()
 
-  /** 缺省即关闭：配置文件里没这一段时不新建通道，也就不产生任何对外请求（C6） */
+  /** 缺省即关闭且没选位置：配置文件里没这一段时不新建通道，也就不产生任何对外请求（C6） */
   private config(): MockShareConfig {
-    return this.commonService.serverConfig.mockShare ?? { channel: 'off' }
+    return this.commonService.serverConfig.mockShare ?? { channel: 'off', enabled: false, kind: 'off' }
   }
 
   /**
@@ -69,14 +71,24 @@ export class MockShareService {
     })
   }
 
-  async check(): Promise<MockShareCheckResult> {
-    const endpoint = await this.endpoint()
-    if (endpoint.channel === 'url') {
-      // 订阅那边没有清单可探，能说的只有「这个地址答了，认得出是包正文，这么大」。
-      // 代价是把整个包取回来一次——与「读取并预览」同量，本期不为此另造一套只探不回的形状（已登记）。
-      const payload = await readShareUrlPack(endpoint.url)
-      return { channel: 'url', bytes: payload.bytes }
+  /**
+   * 备份链路的端点：只有这一段看总开关。
+   *
+   * `enabled` 只约束「往远端写」这一件事。测试连接、清单概览、恢复与 URL 导入都走上面那一句，
+   * 于是「为了恢复先打开备份」这件事不再存在；关掉备份时恢复仍按当前位置读清单、按勾选导入。
+   * 拦在这里而不是界面里，是因为界面禁用只是提示，真正让「关着就不写」成立的必须是主进程这一句。
+   */
+  private async backupEndpoint(): Promise<MockShareEndpoint> {
+    // 先按位置判：没选位置时说的仍是 `channel=off`，不拿「备份关着」替它解释
+    if (this.config().kind !== 'off' && !this.config().enabled) {
+      throw new MockError('remotePathMissing', shareErrorDetailOf('write', 'enabled=off'))
     }
+    return this.endpoint()
+  }
+
+  async check(): Promise<MockShareCheckResult> {
+    // 测试连接是只读动作，与恢复同一条：备份关着也能测——位置配对了才谈得上恢复。
+    const endpoint = await this.endpoint()
     // `unbackedAsEmpty` 对协议通道（WebDAV / S3）开：这两档的测试连接要探能力或空桶，
     // 而「这个位置还没备份过」恰恰是唯一会去点它的时刻——拦在那里就等于界面那句「点「测试连接」可探一次」兑现不了。
     // 目录档没有档位要探，同一个 404 维持原读数（那句「备份目录不存在…重新选择」在那一档有对应动作）
@@ -102,7 +114,7 @@ export class MockShareService {
   }
 
   async estimate(): Promise<MockShareBackupEstimate> {
-    const endpoint = await this.endpoint()
+    const endpoint = await this.backupEndpoint()
     // 通道与成本尺出自同一次装配、同一份能力缓存：各读一次的话，「预计几个请求」与真写出去的发数
     // 可能按两个档位报价，而这一格的用途正是让用户在点「开始备份」之前相信那个数
     const cost = await shareEndpointWriteCost(endpoint)
@@ -118,7 +130,7 @@ export class MockShareService {
    * 落进同一份缓存（同一次装配、同一个 `capabilityOf`），所以这一句读到的就是改过之后的值。
    */
   async backup(onProgress?: (progress: MockShareBackupProgress) => void): Promise<MockShareBackupResult> {
-    const endpoint = await this.endpoint()
+    const endpoint = await this.backupEndpoint()
     const result = await runShareBackup(this.mockRepo, shareEndpointDirectory(endpoint), onProgress)
     if (endpoint.channel === 'webdav') result.capability = await endpoint.capability.current()
     return result
@@ -138,13 +150,14 @@ export class MockShareService {
   }
 
   /**
-   * 恢复的正文：订阅通道没有场景可勾，一次取回一个包；目录与 WebDAV 通道按勾选的 key 在读侧合并成一个包（C3-6）。
+   * 恢复的正文：目录与 WebDAV/S3 通道按勾选的 key 在读侧合并成一个包（C3-6）。
    * 文本在这里只在主进程手里过一遍，交给渲染层的是预览结果或导入结果——和导出反方向的同一条理由。
+   *
+   * `url` 已退役为独立导入源：即便有调用方绕过归一化直接把 `channel='url'` 交进来，
+   * 这里也会在 `shareEndpointDirectory` 处被 `channel=url-readonly` 挡住，而不是悄悄走订阅读包。
    */
   private async packText(keys: string[]): Promise<string> {
-    const endpoint = await this.endpoint()
-    if (endpoint.channel === 'url') return (await readShareUrlPack(endpoint.url)).text
-    return (await restoreShareScenes(endpoint.directory, keys)).text
+    return (await restoreShareScenes(shareEndpointDirectory(await this.endpoint()), keys)).text
   }
 
   /** 预览不落库（C3-1 / C4-5）：闸门与计数口径全沿用 R4，这里不解释包内容 */
@@ -154,5 +167,19 @@ export class MockShareService {
 
   async import(keys: string[], options: MockPackImportOptions): Promise<MockPackImportResult> {
     return this.mockPackService.import(await this.packText(keys), options)
+  }
+
+  /**
+   * 从 URL 导入：只读地址，不读 `mockShare` 配置、不读凭据、不受备份总开关约束。
+   *
+   * 这两条与 `preview/import` 共用 `MockPackService` 的预览/导入锁与计数口径，区别只在于正文来自
+   * `readShareUrlPack`。闸门（协议、32MB、形态、状态码、重试）全在那一层，这里不复制。
+   */
+  async previewUrl(url: string, options: MockPackPreviewOptions): Promise<MockPackPreviewResult> {
+    return this.mockPackService.preview((await readShareUrlPack(url)).text, options)
+  }
+
+  async importUrl(url: string, options: MockPackImportOptions): Promise<MockPackImportResult> {
+    return this.mockPackService.import((await readShareUrlPack(url)).text, options)
   }
 }

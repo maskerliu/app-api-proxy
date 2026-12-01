@@ -64,6 +64,12 @@ const mainApi: IMainAPI = {
   async mockShareImport(keys: string[], options: MockPackImportOptions): Promise<MainCallResult<MockPackImportResult>> {
     return ipcRenderer.invoke(MAIN_API_CMD.MockShareImport, keys, options)
   },
+  async mockSharePreviewUrl(url: string, options: MockPackPreviewOptions): Promise<MainCallResult<MockPackPreviewResult>> {
+    return ipcRenderer.invoke(MAIN_API_CMD.MockSharePreviewUrl, url, options)
+  },
+  async mockShareImportUrl(url: string, options: MockPackImportOptions): Promise<MainCallResult<MockPackImportResult>> {
+    return ipcRenderer.invoke(MAIN_API_CMD.MockShareImportUrl, url, options)
+  },
   async mockShareSetCredential(input: MockShareCredentialInput): Promise<MainCallResult<MockShareCredentialState>> {
     return ipcRenderer.invoke(MAIN_API_CMD.MockShareSetCredential, input)
   },

@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import { mkdtemp, readdir, rm } from 'node:fs/promises'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import path from 'path'
 import { registerHooks } from 'node:module'
@@ -7,7 +9,7 @@ import { after, describe, it } from 'node:test'
 import type { ProxyMock } from '@shared/proxy.models'
 import { MockError } from '@shared/mock.errors'
 import { normalizeMockShareConfig, shareErrorDetailOf } from '@shared/mock.share'
-import type { MockShareChannel, MockShareConfig } from '@shared/mock.share'
+import type { MockShareConfig } from '@shared/mock.share'
 import type { MockShareCredential } from '@shared/mock.share.credential'
 import { makeMatch, makeRecord } from './fixtures'
 
@@ -101,6 +103,23 @@ function configOf(channel: MockShareConfig['channel'], extra: Partial<MockShareC
   return normalizeMockShareConfig({ channel, ...extra })
 }
 
+/** 只为 URL 导入起一次本机服务：`readShareUrlPack` 默认走 axios，替身注入点在服务里没有出口 */
+async function urlServer(body: string): Promise<{ url: string; close: () => Promise<void> }> {
+  const server = createServer((_req, res) => {
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.end(body)
+  })
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject)
+    server.listen(0, '127.0.0.1', resolve)
+  })
+  const { port } = server.address() as AddressInfo
+  return {
+    url: `http://127.0.0.1:${port}/pack.json`,
+    close: () => new Promise<void>((resolve, reject) => server.close(err => err ? reject(err) : resolve())),
+  }
+}
+
 async function rejectCode(run: () => Promise<unknown>): Promise<{ code: string; detail: string }> {
   try {
     await run()
@@ -192,33 +211,54 @@ describe('归一化：配置文件里那一格不信任读到的值', () => {
 
   it('认不出的通道回 off，而不是留着让下一次点击去撞', () => {
     // 反面样例原本用的是 `webdav`——S-B5 之后它是真档位，配不上「认不出」这三个字了，换 `sftp`
-    assert.deepEqual(normalizeMockShareConfig({ channel: 'sftp', dir: '/x' }), { channel: 'off', dir: '/x' })
+    assert.deepEqual(normalizeMockShareConfig({ channel: 'sftp', dir: '/x' }),
+      { channel: 'off', enabled: false, kind: 'off', dir: '/x' })
   })
 
   it('选了 WebDAV 而凭据缺失：配置照样成立，回落成 off 才是撒谎', () => {
     // 技术设计 §8「配置有效 ≠ 通道可用」。归一化看不见密钥链，也不许去看见——查一次就要碰凭据文件，
     // 而把「没配过凭据」报成 `credential=missing` 是运行时的话，报成 `channel=off` 就变成另一件事了
-    assert.deepEqual(normalizeMockShareConfig({ channel: 'webdav' }), { channel: 'webdav' })
+    assert.deepEqual(normalizeMockShareConfig({ channel: 'webdav' }),
+      { channel: 'webdav', enabled: true, kind: 'webdav' })
     // 配置面只有通道名（§7）：手工塞进 `baseUrl` 不留，免得两份地址各说一句话
     assert.deepEqual(normalizeMockShareConfig({ channel: 'webdav', baseUrl: 'https://a/dav', username: 'me' }),
-      { channel: 'webdav' })
+      { channel: 'webdav', enabled: true, kind: 'webdav' })
     // 换档时另一档的旧值**留着**（`dir`→`url`→`dir` 不该逼用户重选目录），但它不参与那一档的判断：
     // 判据在工厂那一处，配置里有几格不相干的字面都不影响「这一档用哪一格」
     assert.deepEqual(normalizeMockShareConfig({ channel: 'webdav', dir: 'D:\\Share' }),
-      { channel: 'webdav', dir: 'D:\\Share' })
+      { channel: 'webdav', enabled: true, kind: 'webdav', dir: 'D:\\Share' })
   })
 
   it('目录与地址去掉首尾空白；只剩空白的当作没填', () => {
     assert.deepEqual(normalizeMockShareConfig({ channel: 'dir', dir: '  D:\\Share  ' }),
-      { channel: 'dir', dir: 'D:\\Share' })
-    assert.deepEqual(normalizeMockShareConfig({ channel: 'dir', dir: '   ' }), { channel: 'dir' })
+      { channel: 'dir', enabled: true, kind: 'dir', dir: 'D:\\Share' })
+    assert.deepEqual(normalizeMockShareConfig({ channel: 'dir', dir: '   ' }),
+      { channel: 'dir', enabled: true, kind: 'dir' })
     assert.deepEqual(normalizeMockShareConfig({ channel: 'url', url: '  https://a/b.json ' }),
-      { channel: 'url', url: 'https://a/b.json' })
+      { channel: 'off', enabled: false, kind: 'off', url: 'https://a/b.json' })
+  })
+
+  it('旧订阅档降为关闭：地址保留作导入预填，不再被当成备份通道', () => {
+    const normalized = normalizeMockShareConfig({ channel: 'url', url: 'https://a/b.json' })
+    assert.equal(normalized.channel, 'off')
+    assert.equal(normalized.kind, 'off')
+    assert.equal(normalized.enabled, false)
+    assert.equal(normalized.url, 'https://a/b.json', '地址丢了，URL 导入就没有预填')
+  })
+
+  it('关掉备份不动位置：`kind` 留着，`channel` 镜像回 off 供旧版本读', () => {
+    const normalized = normalizeMockShareConfig({ channel: 'dir', enabled: false, kind: 'dir', dir: 'D:\\Share' })
+    assert.equal(normalized.enabled, false)
+    assert.equal(normalized.kind, 'dir', '关掉备份不等于没选位置，恢复还要按这一档读清单')
+    assert.equal(normalized.channel, 'off', '旧版本看到开着的 channel 会直接写远端')
   })
 
   it('归一化是幂等的：已经归一化过的值再读一遍说法不变', () => {
     const once = normalizeMockShareConfig({ channel: 'url', url: 'https://a/b.json' })
+    assert.equal(once.channel, 'off')
     assert.deepEqual(normalizeMockShareConfig(once), once)
+    const disabled = normalizeMockShareConfig({ channel: 'dir', enabled: false, kind: 'dir', dir: 'D:\\Share' })
+    assert.deepEqual(normalizeMockShareConfig(disabled), disabled)
   })
 
   it('S3 的端点坐标留在配置面：去空白、前缀去掉首尾斜杠、path-style 原样保留', () => {
@@ -231,6 +271,8 @@ describe('归一化：配置文件里那一格不信任读到的值', () => {
       forcePathStyle: false,
     }), {
       channel: 's3',
+      enabled: true,
+      kind: 's3',
       endpoint: 'https://acc.r2.cloudflarestorage.com',
       region: 'auto',
       bucket: 'mock-bucket',
@@ -239,7 +281,7 @@ describe('归一化：配置文件里那一格不信任读到的值', () => {
     })
     // 密钥不在配置面：手工塞进来也不留（与 WebDAV 的 `baseUrl`/`username` 同一条）
     assert.deepEqual(normalizeMockShareConfig({ channel: 's3', accessKeyId: 'AKIA', secretAccessKey: 's' }),
-      { channel: 's3' })
+      { channel: 's3', enabled: true, kind: 's3' })
   })
 })
 
@@ -254,13 +296,8 @@ describe('工厂：四档的缺参各说一句，没有一档借别人的说法�
   })
 
   it('选了目录没填路径，与「没开」是两种交代', async () => {
-    assert.deepEqual(await rejectCode(() => resolveShareChannel({ channel: 'dir' }, runtimeFor(credentials()))),
+    assert.deepEqual(await rejectCode(() => resolveShareChannel(configOf('dir'), runtimeFor(credentials()))),
       { code: 'remotePathMissing', detail: 'stage=list channel=dir no-dir' })
-  })
-
-  it('选了订阅没填地址：说的还是这一档自己的那一格', async () => {
-    assert.deepEqual(await rejectCode(() => resolveShareChannel({ channel: 'url' }, runtimeFor(credentials()))),
-      { code: 'remotePathMissing', detail: 'stage=list channel=url no-url' })
   })
 
   it('选了 WebDAV 而凭据缺失：报的是没配凭据，不是没开云共享（§8）', async () => {
@@ -316,16 +353,13 @@ describe('工厂：四档的缺参各说一句，没有一档借别人的说法�
     assert.equal('capability' in endpoint, false)
   })
 
-  it('订阅档做不了写侧那三件：报「那一档只读」而不是「你没开」（C4-1）', async () => {
-    const endpoint = await resolveShareChannel(configOf('url', { url: 'https://a/b.json' }), runtimeFor(credentials()))
-    assert.deepEqual(await rejectCode(async () => shareEndpointDirectory(endpoint)),
-      { code: 'remotePathMissing', detail: 'stage=list channel=url-readonly' })
-  })
-
-  it('地址原样交出去，一个字符都不重新编码', async () => {
-    const url = 'https://a/%E5%9C%BA%20景.json?x=1+2'
-    const endpoint = await resolveShareChannel(configOf('url', { url }), runtimeFor(credentials()))
-    assert.equal(endpoint.channel === 'url' ? endpoint.url : '', url)
+  it('关闭备份不碰位置：`channel` 镜像成 off 时仍按 `kind` 解析得出通道', async () => {
+    // 关掉备份后 `channel` 镜像写的是 off，但恢复要按 `kind` 走；读 `channel` 的实现会在这里炸成 channel=off
+    const disabled: MockShareConfig = normalizeMockShareConfig({
+      channel: 'dir', enabled: false, kind: 'dir', dir: 'D:\\Share',
+    })
+    const endpoint = await resolveShareChannel(disabled, runtimeFor(credentials()))
+    assert.equal(endpoint.channel, 'dir')
   })
 
   it('拿到通道不等于碰了目录：通道是惰性的', async () => {
@@ -339,12 +373,11 @@ describe('工厂：四档的缺参各说一句，没有一档借别人的说法�
     const creds = credentials(WEBDAV_CREDENTIAL)
     const base = await sentinelDir()
     const seen: string[] = []
-    for (const config of [undefined, configOf('off'), configOf('dir', { dir: base }),
-      configOf('url', { url: 'https://a/b.json' })]) {
+    for (const config of [undefined, configOf('off'), configOf('dir', { dir: base })]) {
       // 前两档本该抛，抛的是哪句由上面几格各自管；这一格只盯两件事：哪一档被认成哪一档、凭据问没问
       seen.push(await resolveShareChannel(config, runtimeFor(creds)).then(e => e.channel, () => 'rejected'))
     }
-    assert.deepEqual(seen, ['rejected', 'rejected', 'dir', 'url'])
+    assert.deepEqual(seen, ['rejected', 'rejected', 'dir'])
     assert.deepEqual(creds.calls, [], 'AC-C-11 那句「什么都不发生」在 Phase B 延伸到凭据面')
   })
 })
@@ -392,20 +425,30 @@ describe('装配层：关闭时每个动作都停在闸门前面', () => {
   })
 
   it('选了目录没填路径：同样六个动作，报的是没填', async () => {
-    const service = serviceFor({ channel: 'dir' })
+    const service = serviceFor(configOf('dir'))
     for (const [, run] of actions(service)) {
       assert.equal((await rejectCode(run)).detail, 'stage=list channel=dir no-dir')
     }
   })
 
-  it('订阅通道做不了备份、预估、清单，但预览那侧不碰目录', async () => {
+  it('关掉备份只拦写：测试连接、清单、预览、导入照常，估算与备份报 enabled=off', async () => {
+    // AC-M04-37：恢复不该先要求打开备份。位置还在（kind='dir'），只是 enabled=false
     const base = await sentinelDir()
+    const source = fakeSource([{ id: 'r1', name: '场景一', bodies: [10] }])
+    await backupMockScenesToShare(source as any, createDirectoryShareChannel(base), { now: 1_700_000_000_000 })
+    const disabled = normalizeMockShareConfig({ channel: 'off', enabled: false, kind: 'dir', dir: base })
     const pack = fakePackService()
-    const service = serviceFor(configOf('url', { url: 'https://127.0.0.1:1/p.json' }), pack)
-    for (const run of [() => service.backup(), () => service.estimate(), () => service.overview()]) {
-      assert.equal((await rejectCode(run)).detail, 'stage=list channel=url-readonly')
+    const service = serviceFor(disabled, pack, credentials())
+    assert.equal((await service.check()).channel, 'dir')
+    const overview = await service.overview()
+    assert.equal(overview.scenes.length, 1)
+    const key = overview.scenes[0].key
+    await service.preview([key], { mode: 'new' })
+    await service.import([key], { mode: 'merge', targetRuleId: 'r1' })
+    assert.equal(pack.seen.length, 2)
+    for (const run of [() => service.estimate(), () => service.backup()]) {
+      assert.deepEqual(await rejectCode(run), { code: 'remotePathMissing', detail: 'stage=write enabled=off' })
     }
-    assert.deepEqual(await readdir(base), [])
   })
 
   it('选了 WebDAV 而没配凭据：六个动作没有一个被说成「没开云共享」', async () => {
@@ -454,14 +497,12 @@ describe('装配层给出的成本尺：只有 WebDAV 那一档有请求墙（S-
     }
   }
 
-  it('目录档与订阅档给 null，而不是 1：请求配额这把尺只属于协议层', async () => {
+  it('目录档给 null，而不是 1：请求配额这把尺只属于协议层', async () => {
     // 返回 1 的话，界面那句「预计 N 个请求」会在本机目录上显示一个凭空造的数，
     // 而 `budget` 的 null 才是「这里没有那面墙」的说法（§10 结论 ①）
     const base = await sentinelDir()
     const dir = await resolveShareChannel(configOf('dir', { dir: base }), runtimeFor(credentials()))
     assert.equal(await shareEndpointWriteCost(dir), null)
-    const url = await resolveShareChannel(configOf('url', { url: 'https://a/b.json' }), runtimeFor(credentials()))
-    assert.equal(await shareEndpointWriteCost(url), null)
   })
 
   it('选了 WebDAV 而没探过：按默认档 L3 报单价，时刻留 null，一个探测请求都不付', async () => {
@@ -540,5 +581,29 @@ describe('装配层：通道接上之后只做转交', () => {
     const service = serviceFor(configOf('off'))
     assert.equal(service.cancel(), false)
     assert.equal(service.progress(), null)
+  })
+})
+
+describe('从 URL 导入：只认地址，不认通道', () => {
+  it('总开关关着也能预览与导入，且一次都不读凭据', async () => {
+    const packText = JSON.stringify({ format: 'appapi-mock-pack', version: 1, rules: [] })
+    const server = await urlServer(JSON.stringify({ code: 0, data: { content: packText } }))
+    try {
+      const pack = fakePackService()
+      const creds = credentials()
+      // 配置是 `off`：如果实现偷偷走 `resolveShareChannel`，这里会先撞 `channel=off` 或去读凭据
+      const service = serviceFor(configOf('off'), pack, creds)
+      assert.deepEqual(await service.previewUrl(server.url, { mode: 'new' }), { marker: 'preview' })
+      assert.deepEqual(await service.importUrl(server.url, { mode: 'merge', targetRuleId: 'r1' }),
+        { marker: 'import' })
+      assert.deepEqual(creds.calls, [])
+      assert.equal(pack.seen.length, 2)
+      // 包装体解开后的正文原样交给 M03 的预览/导入，不在这一层再解析一次
+      assert.equal(pack.seen[0].text, packText)
+      assert.deepEqual(pack.seen[0].options, { mode: 'new' })
+      assert.deepEqual(pack.seen[1].options, { mode: 'merge', targetRuleId: 'r1' })
+    } finally {
+      await server.close()
+    }
   })
 })

@@ -198,6 +198,14 @@ ipcMain.handle(MAIN_API_CMD.MockSharePreview, (_, keys: string[], options: MockP
 ipcMain.handle(MAIN_API_CMD.MockShareImport, (_, keys: string[], options: MockPackImportOptions) =>
   shareCall(() => bizContainer.get<MockShareService>(IOC_TYPES.MockShareService).import(keys, options)))
 
+// 从 URL 导入不再是「第四档备份」：这两条只认地址，不读 `mockShare` 配置，也不经过通道装配。
+// 地址不是当前备份位置，导入也不应该要求先打开备份开关。
+ipcMain.handle(MAIN_API_CMD.MockSharePreviewUrl, (_, url: string, options: MockPackPreviewOptions) =>
+  shareCall(() => bizContainer.get<MockShareService>(IOC_TYPES.MockShareService).previewUrl(url, options)))
+
+ipcMain.handle(MAIN_API_CMD.MockShareImportUrl, (_, url: string, options: MockPackImportOptions) =>
+  shareCall(() => bizContainer.get<MockShareService>(IOC_TYPES.MockShareService).importUrl(url, options)))
+
 // 凭据三条的方向是单向的：入参里的口令只往下交，这一层不回显它、也不把它拼进 detail。
 // 「读方向拿不到口令」由 `MockShareCredentialState` 的类型形状守住，不是由下面这三句注释守住。
 ipcMain.handle(MAIN_API_CMD.MockShareSetCredential, (_, input: MockShareCredentialInput) =>

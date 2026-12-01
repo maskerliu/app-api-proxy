@@ -26,6 +26,8 @@ export const MAIN_API_CMD = {
   MockShareOverview: 'mockShareOverview',
   MockSharePreview: 'mockSharePreview',
   MockShareImport: 'mockShareImport',
+  MockSharePreviewUrl: 'mockSharePreviewUrl',
+  MockShareImportUrl: 'mockShareImportUrl',
   MockShareSetCredential: 'mockShareSetCredential',
   MockShareClearCredential: 'mockShareClearCredential',
   MockShareCredentialState: 'mockShareCredentialState',
@@ -114,6 +116,16 @@ export interface IMainAPI {
   mockSharePreview(keys: string[], options: MockPackPreviewOptions): Promise<MainCallResult<MockPackPreviewResult>>
 
   mockShareImport(keys: string[], options: MockPackImportOptions): Promise<MainCallResult<MockPackImportResult>>
+
+  /**
+   * 从 URL 导入：订阅退役后的只读导入源。
+   *
+   * 这两条刻意不经过 `mockShare` 的通道装配：地址不是“当前备份位置”，导入也不该要求先开备份开关。
+   * 闸门与解析仍复用 `readShareUrlPack` 与 M03 的预览/导入，不另造第二条读包路径。
+   */
+  mockSharePreviewUrl(url: string, options: MockPackPreviewOptions): Promise<MainCallResult<MockPackPreviewResult>>
+
+  mockShareImportUrl(url: string, options: MockPackImportOptions): Promise<MainCallResult<MockPackImportResult>>
 
   /**
    * 云共享凭据（Phase B / S-B1；S3 档同构）。三条命令的方向是刻意的：**口令只进不出**。

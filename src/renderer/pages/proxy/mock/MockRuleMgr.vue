@@ -64,12 +64,12 @@
                 {{ curRule.isMock ? $t('mock.rule.enabled') : $t('mock.rule.disabled') }}
               </van-tag>
               <!-- 导出进行中：关掉弹窗不等于取消任务，这里留一个把它找回来的入口（并入标题行，不另起一行） -->
-              <van-tag v-if="exportRunning" class="rule-progress-tag" plain type="primary" @click="showExport = true">
+              <van-tag v-if="exportRunning" class="rule-progress-tag" plain type="primary" @click="openExport('file')">
                 {{ $t('mock.export.viewProgress') }}
               </van-tag>
-              <!-- 备份同理：云共享弹窗关掉之后任务仍在主进程里跑，这枚浮标把它找回来。
+              <!-- 备份同理：导出弹窗关掉之后任务仍在主进程里跑，这枚浮标把它带回「备份位置」那一档。
                    两条浮标共用同一档样式，同时出现的窗口很窄（导出与备份各自锁着对方的按钮） -->
-              <van-tag v-if="shareRunning" class="rule-progress-tag" plain type="primary" @click="showShare = true">
+              <van-tag v-if="backupRunning" class="rule-progress-tag" plain type="primary" @click="openExport('backup')">
                 {{ $t('settings.share.runningTag') }}
               </van-tag>
               <span class="rule-head-desc truncate" v-tip="curRule?.desc">{{ curRule?.desc || $t('mock.rule.desc')
@@ -270,14 +270,13 @@
       </van-row>
     </van-dialog>
 
-    <mock-export-dialog v-model:show="showExport" v-model:running="exportRunning" :rule-id="curRule?._id"
-      :rule-name="curRule?.name" />
+    <!-- 导出分两档：本机文件（M03 打包保存）与备份位置（M04 远端备份），同一弹窗里切 -->
+    <mock-export-dialog v-model:show="showExport" v-model:running="exportRunning" v-model:target="exportTarget"
+      v-model:backup-running="backupRunning" :rule-id="curRule?._id" :rule-name="curRule?.name" />
 
+    <!-- 导入分三档：本机文件 / URL / 备份位置；恢复与 URL 的预览、写库都回到同一个弹窗里 -->
     <mock-import-dialog v-model:show="showImport" :rule-id="curRule?._id" :rule-name="curRule?.name"
       @goto="onImportGoto" @imported="onImported" />
-
-    <!-- 云共享从设置页搬进来：备份/恢复的落点就是这一页的场景列表，恢复完「查看场景」只有在这里才接得上 -->
-    <mock-cloud-share-dialog v-model:show="showShare" v-model:running="shareRunning" @goto="onShareGoto" />
 
   </van-row>
 </template>
@@ -295,7 +294,6 @@ import { useI18n } from 'vue-i18n'
 import { scrollOptions } from '../../../common/scroll'
 import { methodTagType } from '../../../common/tag'
 import MiniSelect from '../../components/MiniSelect.vue'
-import MockCloudShareDialog from './MockCloudShareDialog.vue'
 import MockExportDialog from './MockExportDialog.vue'
 import MockImportDialog from './MockImportDialog.vue'
 import MockRecordEditor from './MockRecordEditor.vue'
@@ -320,14 +318,14 @@ const showRecordDelete = ref(false)
 const showConflict = ref(false)
 // 导出选项在打开对话框时按当前场景重置，那套状态与任务本身都住在 MockExportDialog 里
 const showExport = ref(false)
-// 导入的整个流程（选文件→预览→写库→结果）都在 MockImportDialog 里，这一页只留开关与跳转
+// 导出弹窗停在哪一档：本机文件还是备份位置；浮标与菜单各自点名，不靠弹窗记上次
+const exportTarget = ref<'file' | 'backup'>('file')
+// 导入的整个流程（选来源→预览→写库→结果）都在 MockImportDialog 里，这一页只留开关与跳转
 const showImport = ref(false)
-// 云共享同样整份住在自己的弹窗里；这一页只留开关、进行中的镜像与「查看场景」的落点
-const showShare = ref(false)
-const shareRunning = ref(false)
 const showHeadMenu = ref(false)
-// 导出任务住在弹窗组件里，这里只镜像它的在跑状态：菜单条目与标题行的浮标都读这一个数
+// 导出与备份两套任务都住在导出弹窗里，这里各镜像一个在跑状态：菜单条目与标题行的浮标读它们
 const exportRunning = ref(false)
+const backupRunning = ref(false)
 // 「无规则时导出置灰」需要知道库里到底有没有场景，页面上没有常驻的场景总数可读
 const exportRuleTotal = ref<number>(null)
 const curRule = ref<ProxyMock.MockRule>(new ProxyMock.MockRule())
@@ -915,37 +913,32 @@ async function onRecordDeleteConfirm() {
   }
 }
 
-// 导入与导出同类，都住在「更多」里；导入的选项、预览与结果都在 MockImportDialog 内部，
-// 这一页只负责给出合并模式的目标场景（curRule）和「查看场景」的落点
+// 数据搬运只留两个入口：导入（文件 / URL / 备份位置）与导出（本机文件 / 备份位置）。
+// 备份不再是独立入口——它只是导出的一种目标，恢复则是导入的一种来源。
 const headMenuActions = computed(() => [
   { key: 'import', text: t('mock.import.menuTitle'), icon: 'icon-import' },
   {
     key: 'export',
-    text: t('mock.export.dialogTitle'),
+    text: t('mock.export.menuTitle'),
     icon: 'icon-export',
-    // 进行中不再发起第二份，空库也不给导一个空包；两者的原因都写在条目第二行
-    disabled: exportRunning.value || exportRuleTotal.value === 0,
-    hint: exportRunning.value
+    // 进行中不再发起第二份（文件导出与备份共用这一项），空库也不给导一个空包；原因写在条目第二行
+    disabled: exportRunning.value || backupRunning.value || exportRuleTotal.value === 0,
+    hint: exportRunning.value || backupRunning.value
       ? t('mock.export.menuBusy')
       : exportRuleTotal.value === 0 ? t('mock.export.menuEmpty') : undefined
   },
-  // 云共享从设置页搬进这一排：备份/恢复的对象是「全部场景」，而这一页正好就是场景；
-  // 更要紧的是恢复完要「查看场景」，那条路只有挂在场景管理里面才接得上。
-  // 备份进行中不置灰——那枚条目恰恰是进度被关掉之后唯一的找回入口（标题行那枚浮标是第二个）
-  ...(window.isWeb ? [] : [{ key: 'share', text: t('settings.share.title'), icon: 'icon-share' }])
 ])
 
 function onHeadMenuSelect(action: { key?: string }) {
   showHeadMenu.value = false
-  if (action.key === 'export') showExport.value = true
+  if (action.key === 'export') openExport('file')
   if (action.key === 'import') showImport.value = true
-  if (action.key === 'share') showShare.value = true
 }
 
-/** 「查看场景」跳的就是恢复结果里那几个场景之一，与导入那枚走的是同一条选中路径（含未保存改动的确认） */
-function onShareGoto(ruleId: string) {
-  showShare.value = false
-  onRuleSelect({ _id: ruleId } as ProxyMock.MockRule)
+/** 打开导出弹窗并点名停在哪一档：菜单走本机文件，标题行的备份浮标走备份位置 */
+function openExport(target: 'file' | 'backup') {
+  exportTarget.value = target
+  showExport.value = true
 }
 
 /** 「查看场景」跳的就是导入结果里那几个场景之一，走的是与列表选中同一条路径（含未保存改动的确认） */

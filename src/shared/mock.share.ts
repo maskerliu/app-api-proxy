@@ -110,22 +110,41 @@ export interface MockShareCapabilityReading {
   probedAt: number | null
 }
 
+/**
+ * 当前位置的类型（`off` = 还没选）。与 `MockShareChannel` 分开：后者还留着退役的 `url`，
+ * 而 `url` 已经不能作为备份位置出现。
+ */
+export const MOCK_SHARE_KINDS = ['off', 'dir', 'webdav', 's3'] as const
+export type MockShareKind = typeof MOCK_SHARE_KINDS[number]
+
 export interface MockShareConfig {
+  /**
+   * 旧字段，只做两件事：认出升级前的配置；每次落盘按 `enabled` + `kind` 镜像一份，
+   * 让旧版本仍读得懂「开没开、哪一档」。新代码不读它——`resolveShareChannel` 只认 `kind`。
+   * `url` 是退役值：读到它按 `off` 处理，地址保留给 URL 导入预填。
+   */
   channel: MockShareChannel
-  /** `channel='dir'` 时的远端目录；不自动创建（C1-2） */
+  /**
+   * 备份开关。只拦备份（估算与写入）；测试连接、清单概览、恢复与 URL 导入都不看它——
+   * 换一台机器恢复数据，不该先为了恢复去打开「备份」。
+   */
+  enabled: boolean
+  /** 当前位置类型。与 `enabled` 分开，关掉备份不影响恢复用哪个位置 */
+  kind: MockShareKind
+  /** `kind='dir'` 时的远端目录；不自动创建（C1-2） */
   dir?: string
-  /** `channel='url'` 时订阅的地址，只读 */
+  /** 退役的订阅地址，只作 URL 导入的预填 */
   url?: string
-  /** `channel='s3'` 的服务端点，例如 `https://<account>.r2.cloudflarestorage.com` 或 `https://s3.us-east-1.amazonaws.com` */
+  /** `kind='s3'` 的服务端点，例如 `https://<account>.r2.cloudflarestorage.com` 或 `https://s3.us-east-1.amazonaws.com` */
   endpoint?: string
-  /** `channel='s3'` 的签名区域；R2 固定 `auto`，AWS 用桶所在区域 */
+  /** `kind='s3'` 的签名区域；R2 固定 `auto`，AWS 用桶所在区域 */
   region?: string
-  /** `channel='s3'` 的桶名 */
+  /** `kind='s3'` 的桶名 */
   bucket?: string
-  /** `channel='s3'` 的键前缀（可空）：所有远端名字都落在这个前缀之下，便于在一个桶里放多份备份 */
+  /** `kind='s3'` 的键前缀（可空）：所有远端名字都落在这个前缀之下，便于在一个桶里放多份备份 */
   prefix?: string
   /**
-   * `channel='s3'` 是否强制 path-style（`endpoint/bucket/key`）。
+   * `kind='s3'` 是否强制 path-style（`endpoint/bucket/key`）。
    * AWS 与 R2 默认用 virtual-hosted（`bucket.endpoint/key`），而 MinIO 这类自建端点常只认 path-style。
    */
   forcePathStyle?: boolean
@@ -140,12 +159,29 @@ export interface MockShareConfig {
  * 归一化既查不到也**不该**查——一查就要碰密钥链，而那之后的 `credential=missing` 与 `channel=off`
  * 是两句完全不同的话。缺凭据的 `webdav` 原样存下来，交给 `resolveShareChannel` 在运行时说。
  * `s3` 同一条：端点坐标在配置面，但缺哪一个由装配层报「这一档自己的缺参」，不回落成 `off`。
+ *
+ * `url` 已退役为「从 URL 导入」的只读导入源，不再是备份位置：旧配置里的 `channel='url'` 在这里降为
+ * `off`，但 `url` 地址原样保留，供导入入口预填。这样旧配置文件既不会在读取时被改写，也不会在
+ * 「开始备份」时对订阅地址发请求。
+ *
+ * 升级前的配置只有 `channel`，它同时表达「开没开」与「哪一档」；新形状把这两件事拆成 `enabled` 与
+ * `kind`，`channel` 退成镜像字段：每次归一化都按 `enabled && kind !== 'off' ? kind : 'off'` 重算，
+ * 于是落盘后旧版本读到的仍是它熟悉的语义，回滚不需要另一套迁移。反过来，读到没有 `enabled`/`kind`
+ * 的旧配置时按 `channel` 还原这两格——`channel='off'` 还原成「关闭且没选位置」，即便配置里还残留着
+ * 上一档的字段：那正是「关掉备份」当时的样子，不能猜成「仍选着某个位置」。
  */
 export function normalizeMockShareConfig(raw: unknown): MockShareConfig {
   const value = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>
-  const channel = MOCK_SHARE_CHANNELS.includes(value.channel as MockShareChannel)
+  const recognized = MOCK_SHARE_CHANNELS.includes(value.channel as MockShareChannel)
     ? value.channel as MockShareChannel : 'off'
-  const config: MockShareConfig = { channel }
+  const legacyKind: MockShareKind = recognized === 'url' ? 'off' : recognized
+  const kind: MockShareKind = MOCK_SHARE_KINDS.includes(value.kind as MockShareKind)
+    ? value.kind as MockShareKind : legacyKind
+  // `enabled` 缺省按旧语义还原：旧配置只要通道不是 `off`，那一刻就是开着的
+  const enabled = typeof value.enabled === 'boolean' ? value.enabled : legacyKind !== 'off'
+  // 镜像给旧版本：关掉备份或还没选位置时一律写 `off`，旧版本永远不会在「用户关了备份」时还去写远端
+  const channel: MockShareChannel = enabled && kind !== 'off' ? kind : 'off'
+  const config: MockShareConfig = { channel, enabled, kind }
   if (typeof value.dir === 'string' && value.dir.trim() !== '') config.dir = value.dir.trim()
   if (typeof value.url === 'string' && value.url.trim() !== '') config.url = value.url.trim()
   if (typeof value.endpoint === 'string' && value.endpoint.trim() !== '') config.endpoint = value.endpoint.trim()

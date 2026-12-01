@@ -1,8 +1,9 @@
 <template>
   <!-- 写库进行中遮罩不给关：那一段时间里唯一的有效动作是「取消导入」，而结果页（部分写入、场景名撞过号）
        只在弹窗里说明，关掉就等于把这些交代丢在后台 -->
-  <van-dialog v-model:show="show" width="var(--app-popup-w-form)" :show-confirm-button="false"
-    :close-on-click-overlay="!writing">
+  <van-dialog v-model:show="show"
+    :width="step === 'pick' && sourceKind === 'backup' ? 'var(--app-popup-w-md)' : 'var(--app-popup-w-form)'"
+    :show-confirm-button="false" :close-on-click-overlay="!writing && !remoteConfigOpen">
     <!-- 统计长在标题行：这一页要放的行本来就多，五个数各占一行会把明细区挤到看不全。
        常规计数排成一句弱色文本，只有需要用户处理的异常计数（非 0）才单独出一枚 tag——五枚 tag 里三枚恒亮等于没表达 -->
     <template #title>
@@ -13,66 +14,104 @@
       </div>
     </template>
 
-    <div class="import-body">
-      <template v-if="result == null">
-        <!-- 配置行的标签列宽、标签色、行距与分隔线都由组件给，本页不再自写表单排版。文件名是只读值 + 一枚动作，
-             不是输入框，所以那一格用 cell 的 #value 槽；选模式与冲突策略是真正的控件，用 field 的 #input 槽。
-             带说明的行由 import-block 成组：说明压在所属行下面而不是排在整块表单尾部，分隔线也跟着挪到组底，
-             所以 cell 自带的那份下留白归沟道管。配额那句留在整行宽度上而不是缩进进值列：值列比内容区窄 93px，
-             它在两种语言里都会多绕一行。 -->
-        <div class="import-block" :class="fileNote ? 'has-note' : ''">
-          <van-cell class="import-file-cell" :title="remote == null ? $t('mock.import.fileLabel') : $t('mock.import.remoteLabel')"
-            :border="false" center>
+    <!-- 选源屏没有明细区，按内容收高 -->
+    <div class="import-body dialog-body"
+      :class="{ 'is-pick': step === 'pick' && sourceKind !== 'backup', 'is-backup': step === 'pick' && sourceKind === 'backup' }">
+      <!-- 选源步骤：本机文件 / URL / 备份位置，各自只出自己那一行输入 -->
+      <template v-if="step === 'pick'">
+        <!-- Web 只有本机文件一档，单项选择不成选择，整行不出现 -->
+        <van-field v-if="!isWeb" :label="$t('mock.import.sourceLabel')">
+          <template #input>
+            <van-radio-group v-model="sourceKind" direction="horizontal" class="form-radios" :disabled="busy">
+              <van-radio name="file">{{ $t('mock.import.sourceFile') }}</van-radio>
+              <van-radio name="url">{{ $t('mock.import.sourceUrl') }}</van-radio>
+              <van-radio name="backup">{{ $t('mock.import.sourceRemote') }}</van-radio>
+            </van-radio-group>
+          </template>
+        </van-field>
+
+        <!-- 选源屏不含「已选文件」这一态：点完就进预览，这一行只负责给入口按钮 -->
+        <van-cell v-if="sourceKind === 'file'" class="import-file-cell" :title="$t('mock.import.fileLabel')" center>
+          <template #right-icon>
+            <van-button size="small" plain :disabled="busy" @click="onPickFile">
+              {{ $t('mock.import.pickFile') }}
+            </van-button>
+          </template>
+        </van-cell>
+
+        <div v-else-if="sourceKind === 'url'" class="import-block">
+          <!-- 分隔线由 import-block 画在说明下面，字段自己那条不再叠一层 -->
+          <van-field v-model="urlDraft" class="import-url-field" :border="false"
+            :label="$t('mock.import.sourceUrl')" :placeholder="$t('settings.share.urlPlaceholder')"
+            :error-message="urlInsecure ? $t('settings.share.urlInsecure') : ''" @keyup.enter="onReadUrl">
+            <template #button>
+              <van-button size="small" plain type="primary" :disabled="busy || urlDraft.trim() === ''" @click="onReadUrl">
+                {{ $t('mock.import.readAction') }}
+              </van-button>
+            </template>
+          </van-field>
+          <div class="hint import-note">{{ $t('settings.share.urlImportNote') }}</div>
+        </div>
+
+        <!-- 备份位置：选择远端场景后由面板交出导入源，本弹窗接着走下面的预览与写库 -->
+        <MockSharePanel v-else :show="show" :fill="true" mode="restore"
+          v-model:config-open="remoteConfigOpen" @source="onShareSource" @close="show = false" />
+      </template>
+
+      <!-- 预览/写库：来源已定，先给一行来源名（可更换），下面是写入选项 -->
+      <template v-else>
+        <div v-if="result == null" class="import-block" :class="fileNote ? 'has-note' : ''">
+          <van-cell class="import-file-cell" :title="$t('mock.import.remoteLabel')" :border="false" center>
             <template #value>
               <div class="import-control-main">
                 <span class="import-file truncate" :class="{ 'is-empty': sourceLabel === '' }"
                   v-tip="sourceLabel || $t('mock.import.noFile')">{{ sourceLabel || $t('mock.import.noFile') }}</span>
-                <!-- 输入源在别处已经定下来的时候不再给「选择文件」：那一格换成远端的名字，
-                     按钮留着等于给用户第二条路径去改他已经勾好的远端内容 -->
-                <van-button v-if="remote == null" class="import-pick" size="small" plain
-                  :disabled="busy || writing" @click="onPickFile">
-                  {{ $t('mock.import.pickFile') }}
+                <van-button class="import-pick" size="small" plain
+                  :disabled="busy || writing" @click="onChangeSource">
+                  {{ $t('mock.import.changeSource') }}
                 </van-button>
               </div>
             </template>
           </van-cell>
-          <!-- 包级失败与条数上限都只由「这个文件」决定，两者也互斥：读不出文件就没有预览数字。
-               包级失败留在原地而不是弹 toast：用户要对着同一行改成什么才能再试一次 -->
+          <!-- 包级失败与条数上限都只由「这个来源」决定，两者也互斥：读不出内容就没有预览数字。
+               失败留在原地而不是弹 toast：用户要对着同一行改成什么才能再试一次 -->
           <div v-if="fileNote === 'error'" class="import-help is-error">
-            <span class="import-help-title">{{ remote == null ? $t('mock.import.fileProblem') : $t('mock.import.remoteProblem') }}</span>
+            <span class="import-help-title">{{ sourceProblemTitle }}</span>
             <span>{{ packError }}</span>
           </div>
           <div v-else-if="fileNote === 'quota'" class="import-help" :class="{ 'is-reject': quotaReject }">{{ quotaText }}</div>
         </div>
 
-        <van-field :label="$t('mock.import.modeLabel')">
-          <template #input>
-            <div class="import-control-main">
-              <van-radio-group v-model="mode" direction="horizontal" class="import-radios" :disabled="busy || writing">
-                <van-radio name="new">{{ $t('mock.import.modeNew') }}</van-radio>
-                <van-radio name="merge" :disabled="ruleId == null">{{ $t('mock.import.modeMerge') }}</van-radio>
-              </van-radio-group>
-              <!-- 目标场景名顶到行尾右沟道（与「选择文件」那枚按钮的右缘落在同一条竖线上），不再紧跟 radio：
-                   紧跟会被读成「radio 的附属说明」，顶到右端读起来像整行的状态标注 -->
-              <span v-if="modeHint" class="import-mode-hint truncate" v-tip="modeHint">{{ modeHint }}</span>
-            </div>
-          </template>
-        </van-field>
+        <template v-if="result == null">
+          <van-field :label="$t('mock.import.modeLabel')">
+            <template #input>
+              <div class="import-control-main">
+                <van-radio-group v-model="mode" direction="horizontal" class="form-radios" :disabled="busy || writing">
+                  <van-radio name="new">{{ $t('mock.import.modeNew') }}</van-radio>
+                  <van-radio name="merge" :disabled="ruleId == null">{{ $t('mock.import.modeMerge') }}</van-radio>
+                </van-radio-group>
+                <!-- 目标场景名顶到行尾右沟道（与来源那枚按钮的右缘落在同一条竖线上），不再紧跟 radio：
+                     紧跟会被读成「radio 的附属说明」，顶到右端读起来像整行的状态标注 -->
+                <span v-if="modeHint" class="import-mode-hint truncate" v-tip="modeHint">{{ modeHint }}</span>
+              </div>
+            </template>
+          </van-field>
 
-        <!-- 冲突策略只在合并模式出现：新建模式包内每条都写进新场景，库里没有可撞的对象 -->
-        <van-field v-if="mode === 'merge'" :label="$t('mock.import.conflictLabel')">
-          <template #input>
-            <van-radio-group v-model="conflict" direction="horizontal" class="import-radios" :disabled="busy || writing">
-              <van-radio name="skip">{{ $t('mock.import.conflictSkip') }}</van-radio>
-              <van-radio name="overwrite">{{ $t('mock.import.conflictOverwrite') }}</van-radio>
-              <van-radio name="copy">{{ $t('mock.import.conflictCopy') }}</van-radio>
-            </van-radio-group>
-          </template>
-        </van-field>
+          <!-- 冲突策略只在合并模式出现：新建模式包内每条都写进新场景，库里没有可撞的对象 -->
+          <van-field v-if="mode === 'merge'" :label="$t('mock.import.conflictLabel')">
+            <template #input>
+              <van-radio-group v-model="conflict" direction="horizontal" class="form-radios" :disabled="busy || writing">
+                <van-radio name="skip">{{ $t('mock.import.conflictSkip') }}</van-radio>
+                <van-radio name="overwrite">{{ $t('mock.import.conflictOverwrite') }}</van-radio>
+                <van-radio name="copy">{{ $t('mock.import.conflictCopy') }}</van-radio>
+              </van-radio-group>
+            </template>
+          </van-field>
+        </template>
       </template>
 
       <!-- 结果页的三态标注：取消、部分写入、场景名追加过序号，各自说清库里现在是什么样子 -->
-      <template v-else>
+      <template v-if="result != null">
         <div v-if="result.aborted" class="import-note">{{ $t('mock.import.aborted') }}</div>
         <div v-else-if="result.partial" class="import-note">
           {{ $t('mock.import.partial', { count: writtenCount }) }}
@@ -114,7 +153,9 @@
         {{ $t('mock.import.noIssue') }}
       </div>
 
-      <van-row class="import-actions actions-bar" align="center" justify="end" :wrap="false">
+      <!-- 备份位置这一档由面板自己带「关闭」，这里不再重复一枚 -->
+      <van-row v-if="step !== 'pick' || sourceKind !== 'backup'" class="import-actions actions-bar"
+        align="center" justify="end" :wrap="false">
         <template v-if="writing">
           <van-button size="small" plain type="danger" :disabled="cancelSent" @click="onCancelImport">
             {{ cancelSent ? $t('mock.import.cancelSent') : $t('mock.import.cancelImport') }}
@@ -127,11 +168,14 @@
           <van-button size="small" plain @click="onRestart">{{ $t('mock.import.again') }}</van-button>
           <van-button size="small" type="primary" @click="show = false">{{ $t('mock.import.done') }}</van-button>
         </template>
-        <template v-else>
+        <template v-else-if="step === 'preview'">
           <van-button size="small" plain @click="show = false">{{ $t('common.cancel') }}</van-button>
           <van-button size="small" type="primary" :disabled="!canImport || busy" @click="onImport">
             {{ willImportText }}
           </van-button>
+        </template>
+        <template v-else>
+          <van-button size="small" plain @click="show = false">{{ $t('common.cancel') }}</van-button>
         </template>
       </van-row>
     </div>
@@ -145,13 +189,16 @@ import type {
   MockPackIssue, MockPackPreviewResult, MockPackConflictStrategy,
 } from '@shared/mock.pack'
 import { MOCK_PACK_CODES, MOCK_SHARE_CODES } from '@shared/mock.errors'
+import type { MainCallResult } from '@shared/ipc.api'
 import { showConfirmDialog, showNotify } from 'vant'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { pickPackFile } from '../../../common/pack-file'
+import { CommonStore } from '../../../store'
 import type { MockImportSource } from './import-source'
 import { fileImportSource } from './import-source'
 import { normalizeErrorText } from './save-error'
+import MockSharePanel from './MockSharePanel.vue'
 
 const show = defineModel<boolean>('show', { required: true })
 const props = withDefaults(defineProps<{
@@ -160,17 +207,24 @@ const props = withDefaults(defineProps<{
   ruleName?: string
   /** 「查看场景」要有宿主接得住（切到规则管理器并选中那条场景）；接不住的宿主把它关掉 */
   canGoto?: boolean
-  /**
-   * 给了这一项就等于「输入源已经在别处选好」：文件名那一行不再给「选择文件」的按钮，
-   * 剩下的两态、冲突三档、写库与取消全走同一条链。云共享的恢复就是这一格的第一个使用方。
-   */
-  remote?: MockImportSource | null
-}>(), { ruleId: null, ruleName: '', canGoto: true, remote: null })
+}>(), { ruleId: null, ruleName: '', canGoto: true })
 const emit = defineEmits<{
   (e: 'goto', ruleId: string): void
   (e: 'imported', ruleIds: string[]): void
 }>()
 const { t } = useI18n()
+const commonStore = CommonStore()
+const isWeb = window.isWeb
+
+type SourceKind = 'file' | 'url' | 'backup'
+
+// 两屏：选源与预览。选源那一屏只在没有外部指定来源时出现
+const step = ref<'pick' | 'preview'>('pick')
+const sourceKind = ref<SourceKind>('file')
+const urlDraft = ref('')
+const remoteInternal = ref<MockImportSource>(null)
+// 备份位置的配置视图开着时由弹窗把遮罩关闭关掉，避免丢掉未保存的位置草稿
+const remoteConfigOpen = ref(false)
 
 const mode = ref<MockPackImportMode>('new')
 const conflict = ref<MockPackConflictStrategy>('skip')
@@ -204,11 +258,18 @@ const willImportText = computed(() => preview.value == null
   : t('mock.import.confirm', { count: willImportCount.value }))
 
 /**
- * 输入源只这一个读法：给了远端就用远端，否则用刚选中的文件。
+ * 输入源只这一个读法：外部指定优先，其次按选源那一屏的三档取。
  * 后面的预览与写库都从这里取，不在两处各写一遍「是文件还是远端」的判断。
  */
-const activeSource = computed(() => props.remote ?? (file.value == null ? null : fileImportSource(file.value)))
+const activeSource = computed<MockImportSource | null>(() => {
+  if (sourceKind.value === 'file') return file.value == null ? null : fileImportSource(file.value)
+  return remoteInternal.value
+})
 const sourceLabel = computed(() => activeSource.value?.label ?? '')
+const urlInsecure = computed(() => /^http:\/\//i.test(urlDraft.value.trim()))
+// 文件那一档的失败讲「文件问题」，URL / 备份位置讲「来源问题」
+const sourceProblemTitle = computed(() => sourceKind.value === 'file'
+  ? t('mock.import.fileProblem') : t('mock.import.remoteProblem'))
 
 const canImport = computed(() => activeSource.value != null && preview.value != null && preview.value.quota?.reject !== true)
 
@@ -374,24 +435,79 @@ watch(show, (open) => {
   result.value = null
   packError.value = ''
   cancelSent.value = false
-  // 远端内容在别处已经勾好，没有「选文件」那一步来触发预览：弹窗一开就地算一次
-  if (props.remote != null) void runPreview()
+  enabledIds.value = new Set()
+  remoteInternal.value = null
+  urlDraft.value = commonStore.serverConfig.mockShare?.url ?? ''
+  step.value = 'pick'
+  sourceKind.value = 'file'
 })
 
 // 预览的口径跟着模式与目标场景变（quota、冲突数、建议名都是），换了就重算一次；
-// 冲突策略不改预览数字，所以它不在这里的依赖里
+// 冲突策略不改预览数字，所以它不在这组依赖里
 watch([mode, () => props.ruleId], () => {
-  if (show.value && activeSource.value != null) runPreview()
+  if (show.value && step.value === 'preview' && activeSource.value != null) runPreview()
 })
 
 async function onPickFile() {
-  const picked = await pickPackFile('pack')
-  // 取消与超限都在通道里给了交代，这里只当「什么都没发生」
+  const picked = await pickPackFile('pack')  // 取消与超限都在通道里给了交代，这里只当「什么都没发生」
   if (picked == null) return
   file.value = picked
+  remoteInternal.value = null
   result.value = null
   packError.value = ''
+  step.value = 'preview'
   await runPreview()
+}
+
+/** URL / 备份位置的读取走 MainCallResult：成功取 data，其余按码表转成异常交给同一套就地说明 */
+function unwrap<T>(run: Promise<MainCallResult<T> | undefined>): Promise<T> {
+  return run.then((res) => {
+    if (res == null) throw new Error(t('mock.import.failed'))
+    if (res.status === 'ok' && res.data != null) return res.data
+    const error: any = new Error(codeText(res.code, res.detail))
+    error.errorCode = res.code
+    error.detail = res.detail
+    throw error
+  })
+}
+
+/** URL 导入：只读整包，不写备份位置、也不要求开启备份；地址由主进程的 readShareUrlPack 取回 */
+async function onReadUrl() {
+  const url = urlDraft.value.trim()
+  if (url === '') return
+  remoteInternal.value = {
+    label: url,
+    preview: (options: MockPackImportOptions): Promise<MockPackPreviewResult> =>
+      unwrap(window.mainApi?.mockSharePreviewUrl(url, options)),
+    import: (options: MockPackImportOptions): Promise<MockPackImportResult> =>
+      unwrap(window.mainApi?.mockShareImportUrl(url, options)),
+  }
+  file.value = null
+  result.value = null
+  packError.value = ''
+  step.value = 'preview'
+  await runPreview()
+}
+
+/** 备份位置：面板交出「所选几个场景」的导入源，接着在同一弹窗里预览与写库 */
+function onShareSource(source: MockImportSource) {
+  remoteInternal.value = source
+  file.value = null
+  result.value = null
+  packError.value = ''
+  step.value = 'preview'
+  void runPreview()
+}
+
+/** 回到选源那一屏：清掉已选来源与预览，换一档重新来 */
+function onChangeSource() {
+  step.value = 'pick'
+  file.value = null
+  remoteInternal.value = null
+  preview.value = null
+  result.value = null
+  packError.value = ''
+  cancelSent.value = false
 }
 
 function options(): MockPackImportOptions {
@@ -499,12 +615,15 @@ async function onEnableRecords() {
   }
 }
 
+/** 继续导入：清掉上一次的两态与来源，回到选源那一屏 */
 function onRestart() {
   result.value = null
   preview.value = null
   file.value = null
+  remoteInternal.value = null
   packError.value = ''
   enabledIds.value = new Set()
+  step.value = 'pick'
 }
 </script>
 
@@ -516,7 +635,6 @@ function onRestart() {
   display: flex;
   flex-wrap: wrap;
   gap: var(--app-sp-sm);
-  justify-content: center;
 }
 
 .import-head-counts {
@@ -525,15 +643,14 @@ function onRestart() {
   font-size: var(--van-font-size-sm);
 }
 
-/* 自带内容的弹窗：沟道与按钮区都读全站那一份（见 global.css 的弹窗一节）。
-   横向内边距归零后 field 的标签正好落在标题那一条沟道上，分隔线两头也同步收进来——与 MockExportDialog 的
-   .export-form 同形。这两条同形的补丁暂时留在各自 scoped：上提要同时动导出弹窗，而它不属本批范围。 */
+/* 自带内容的弹窗：沟道、横向内边距归零与上下小内边距走全局 .dialog-body（见 global.css 的弹窗一节），
+   这里只留纵向排版——定高给明细区滚动，行高由 cell/field 自己撑。 */
 .import-body {
-  --van-cell-horizontal-padding: 0;
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
-  /* 高度在「按字号放得下明细」与「不把矮窗口顶出屏幕」之间取小：弹窗高度恒定，明细区自己滚动。
+  /* 高度在「按字号放得下明细」与「不把矮窗口顶出屏幕」之间取小：预览/结果屏高度恒定，明细区自己滚动
+     （选源屏没有明细区，由下面的 .is-pick 放开定高）。
      20/45 是 van-row 自写行那档（每行约 28px）；换成 field 之后行高由 cell 给（约 40px，按钮那行 48px），
      三行配置块实测 124.8px（字号 13、合并模式），比原先高出 33.2px，明细区会被压到 26.6px 而只剩滚动条。
      24/55 是补回这一档：同一场景实测明细区 78.6px，最坏那档（字号 14、窗口 640 以下顶到 vh 上限）也还有 58.9px。
@@ -545,7 +662,17 @@ function onRestart() {
      分段读数推的（见 global.css 那条），600 那版配置块仍单行的话明细区只会比 960 少 0（横向不占高度），
      真嫌挤再动这一档。 */
   height: min(calc(var(--van-font-size-md) * 24), 55vh);
-  padding: var(--van-padding-xs) var(--app-dialog-gutter) var(--van-padding-md);
+}
+
+/* 选源屏没有明细区，定高只服务预览/结果屏的滚动明细：选源那三档按内容收，不留半屏空白 */
+.import-body.is-pick {
+  height: auto;
+}
+
+/* 备份位置这一屏是「位置 + 场景表」：24 档在 960 宽的弹窗里只放得下一行场景，这一档单独放到 34 档，
+   一次能看见四五条；矮窗口仍由 vh 上限兜住，不把弹窗顶出屏幕。 */
+.import-body.is-backup {
+  height: min(calc(var(--van-font-size-md) * 34), 64vh);
 }
 
 /* field 已经自带行距，再叠一档会比全站表单松；只有成组的行、明细区与按钮行读这一档 */
@@ -553,9 +680,10 @@ function onRestart() {
   margin-top: var(--app-sp-md);
 }
 
-/* 固定高度 + flex:1 的明细区之间，行不能被压缩：Vant 给 cell 的 overflow: hidden 会把压扁后的控件裁掉 */
+/* 固定高度 + flex:1 的明细区之间，行不能被压缩：Vant 给 cell/field 的 overflow: hidden 会把压扁后的控件裁掉 */
 .import-block,
-.import-body>.van-cell {
+.import-body>.van-cell,
+.import-body>.van-field {
   flex: none;
 }
 
@@ -641,15 +769,11 @@ function onRestart() {
   flex: none;
 }
 
-/* Vant 的 radio 组是 flex-wrap: wrap：不收缩它就一直保持单行的固有宽，弹窗压到地板宽时整组顶穿
-   .van-dialog 的 overflow: hidden，最后一枚连圆点都点不着。放开收缩（min-width: 0）让折行只发生在
-   枚与枚之间；white-space: nowrap 管的是另一头——不许在「复制为新记录」这种词里断行。 */
-.import-radios {
-  min-width: 0;
-  white-space: nowrap;
+/* 「URL 地址」这一档的标签行盒与右侧按钮等高，两种状态都对齐输入框（同云共享面板那条） */
+.import-url-field :deep(.van-field__label) {
+  line-height: var(--van-button-small-height);
 }
 
-/* 目标场景名 / 建议名并入 radio 那一行（单起一行会被读成下一行「冲突处理」的说明）：
 /* 目标场景名 / 建议名都贴到行尾右沟道：hint 在 flex 容器里用 margin-left:auto 顶到最右，
    与同弹窗「选择文件」那枚按钮的右缘落在同一条竖线上。字号取次级一档，与它说明的对象区分开，
    也与弹窗里其余说明文字同档。flex 显式写成 0 1 auto——不放大（不抢 radio 组的固有宽）、可收缩
@@ -660,12 +784,6 @@ function onRestart() {
   font-size: var(--van-font-size-sm);
   margin-left: auto;
   min-width: 0;
-}
-
-/* 禁用态的标签：Vant 用 --van-text-color-3，暗色下覆成 #4d4d4d 压在弹窗底色上几乎读不出，
-   与导出弹窗、时间戳同一口径改走 text-color-2（淡一档但读得清） */
-.import-body :deep(.van-radio--disabled .van-radio__label) {
-  color: var(--van-text-color-2);
 }
 
 .import-help,
