@@ -1,8 +1,6 @@
 import { inject, injectable } from 'inversify'
 import 'reflect-metadata'
 import type { MockPackImportOptions, MockPackImportResult, MockPackPreviewOptions, MockPackPreviewResult } from '@shared/mock.pack'
-import { MockError } from '@shared/mock.errors'
-import { shareErrorDetailOf } from '@shared/mock.share'
 import type {
   MockShareBackupEstimate, MockShareBackupProgress, MockShareBackupResult, MockShareCheckResult,
   MockShareConfig, MockShareRemoteOverview,
@@ -71,23 +69,8 @@ export class MockShareService {
     })
   }
 
-  /**
-   * 备份链路的端点：只有这一段看总开关。
-   *
-   * `enabled` 只约束「往远端写」这一件事。测试连接、清单概览、恢复与 URL 导入都走上面那一句，
-   * 于是「为了恢复先打开备份」这件事不再存在；关掉备份时恢复仍按当前位置读清单、按勾选导入。
-   * 拦在这里而不是界面里，是因为界面禁用只是提示，真正让「关着就不写」成立的必须是主进程这一句。
-   */
-  private async backupEndpoint(): Promise<MockShareEndpoint> {
-    // 先按位置判：没选位置时说的仍是 `channel=off`，不拿「备份关着」替它解释
-    if (this.config().kind !== 'off' && !this.config().enabled) {
-      throw new MockError('remotePathMissing', shareErrorDetailOf('write', 'enabled=off'))
-    }
-    return this.endpoint()
-  }
-
   async check(): Promise<MockShareCheckResult> {
-    // 测试连接是只读动作，与恢复同一条：备份关着也能测——位置配对了才谈得上恢复。
+    // 测试连接是只读动作，与恢复同一条。
     const endpoint = await this.endpoint()
     // `unbackedAsEmpty` 对协议通道（WebDAV / S3）开：这两档的测试连接要探能力或空桶，
     // 而「这个位置还没备份过」恰恰是唯一会去点它的时刻——拦在那里就等于界面那句「点「测试连接」可探一次」兑现不了。
@@ -114,7 +97,7 @@ export class MockShareService {
   }
 
   async estimate(): Promise<MockShareBackupEstimate> {
-    const endpoint = await this.backupEndpoint()
+    const endpoint = await this.endpoint()
     // 通道与成本尺出自同一次装配、同一份能力缓存：各读一次的话，「预计几个请求」与真写出去的发数
     // 可能按两个档位报价，而这一格的用途正是让用户在点「开始备份」之前相信那个数
     const cost = await shareEndpointWriteCost(endpoint)
@@ -130,7 +113,7 @@ export class MockShareService {
    * 落进同一份缓存（同一次装配、同一个 `capabilityOf`），所以这一句读到的就是改过之后的值。
    */
   async backup(onProgress?: (progress: MockShareBackupProgress) => void): Promise<MockShareBackupResult> {
-    const endpoint = await this.backupEndpoint()
+    const endpoint = await this.endpoint()
     const result = await runShareBackup(this.mockRepo, shareEndpointDirectory(endpoint), onProgress)
     if (endpoint.channel === 'webdav') result.capability = await endpoint.capability.current()
     return result
@@ -170,7 +153,7 @@ export class MockShareService {
   }
 
   /**
-   * 从 URL 导入：只读地址，不读 `mockShare` 配置、不读凭据、不受备份总开关约束。
+   * 从 URL 导入：只读地址，不读 `mockShare` 配置、也不读凭据。
    *
    * 这两条与 `preview/import` 共用 `MockPackService` 的预览/导入锁与计数口径，区别只在于正文来自
    * `readShareUrlPack`。闸门（协议、32MB、形态、状态码、重试）全在那一层，这里不复制。

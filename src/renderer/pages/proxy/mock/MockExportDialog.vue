@@ -1,11 +1,12 @@
 <template>
   <van-dialog v-model:show="show"
     :title="target === 'backup' ? $t('mock.export.backupTitle') : $t('mock.export.dialogTitle')"
-    :width="target === 'backup' ? 'var(--app-popup-w-md)' : 'var(--app-popup-w-form)'"
-    :show-confirm-button="false" :close-on-click-overlay="!backupConfigOpen">
+    width="var(--app-popup-w-form)"
+    :show-confirm-button="false">
     <!-- 导出目标：本机文件走 M03 的打包保存，备份位置走 M04 的远端备份；两条链路的数据面各自不变。
          Web 只有文件一档，整行单选不出现（单项选择不是选择）。用 cell 与下面几行同形：
-         标题在左、控件在右，分隔线与标题色都读组件库那一份。 -->
+         标题在左、控件在右，分隔线与标题色都读组件库那一份。
+         两档共用表单宽度：切目标只换正文，弹窗不再跳宽。 -->
     <van-cell v-if="!isWeb" class="export-target" :title="$t('mock.export.targetLabel')">
       <template #right-icon>
         <van-radio-group v-model="target" direction="horizontal" class="form-radios"
@@ -58,7 +59,7 @@
         </van-button>
       </van-row>
     </div>
-    <MockSharePanel v-else v-model:running="backupRunning" v-model:config-open="backupConfigOpen"
+    <MockSharePanel v-else v-model:running="backupRunning"
       :show="show" mode="backup" @close="show = false" />
   </van-dialog>
 </template>
@@ -80,7 +81,6 @@ const running = defineModel<boolean>('running', { required: true })
 const target = defineModel<'file' | 'backup'>('target', { default: 'file' })
 // 备份任务与文件导出各有自己的在跑状态：场景页标题行两枚浮标分别读它们
 const backupRunning = defineModel<boolean>('backupRunning', { default: false })
-const backupConfigOpen = ref(false)
 const props = defineProps<{
   ruleId?: string | null
   ruleName?: string
@@ -232,8 +232,23 @@ onBeforeUnmount(() => {
 }
 
 /* cell/field 已经自带行距，再叠一档会比全站表单松 6.5px；只有非 cell 的行读本弹窗这一档 */
-.export-form>*+*:not(.van-cell):not(.van-field) {
+.export-form>*+*:not(.van-cell):not(.van-field):not(.export-actions) {
   margin-top: var(--app-sp-md);
+}
+
+/* 与备份位置档同高（MockSharePanel 的 .share-shell 那一档）：本机文件 ↔ 备份位置来回切，
+   弹窗不再跳高；行多了由这一屏内部滚动，按钮行钉底与备份档的底部动作同一位置 */
+.export-form {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  height: min(calc(var(--van-font-size-md) * 34), 64vh);
+  overflow-y: auto;
+}
+
+.export-form .export-actions {
+  margin-top: auto;
+  padding-top: var(--app-sp-md);
 }
 
 /* 行标签与全站表单行标签同一档置灰（--van-text-color-2）：cell 的标题默认是主文本色，
@@ -241,6 +256,15 @@ onBeforeUnmount(() => {
 .export-target :deep(.van-cell__title),
 .export-form :deep(.van-cell__title) {
   color: var(--van-text-color-2);
+}
+
+/* 备份位置档里「导出到」要与面板中「位置类型」「备份目录」落同一条标签竖线：
+   cell 标题默认与值列各 flex:1，这里照 field 标签的同一份 token 收列宽并右对齐。 */
+.export-target :deep(.van-cell__title) {
+  flex: none;
+  margin-right: var(--van-padding-sm);
+  text-align: right;
+  width: var(--van-field-label-width);
 }
 
 /* Web 分支的说明文字没有复用全局 .hint：那一档读 --van-text-color-3，Vant 暗色把它钉成字面量 #4d4d4d

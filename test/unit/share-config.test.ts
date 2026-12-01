@@ -431,14 +431,15 @@ describe('装配层：关闭时每个动作都停在闸门前面', () => {
     }
   })
 
-  it('关掉备份只拦写：测试连接、清单、预览、导入照常，估算与备份报 enabled=off', async () => {
-    // AC-M04-37：恢复不该先要求打开备份。位置还在（kind='dir'），只是 enabled=false
+  it('位置选定即生效：六个动作都走通，`enabled` 不再拦任何一件', async () => {
+    // 备份开关撤掉后 `enabled` 只剩回滚时的 `channel` 镜像一个身份（见 shared/mock.share 的字段注释）。
+    // 这一格钉的是它的反面：即便配置里留着关着的旧值（老版本或手工改的），主进程也不许再拿它拦写。
     const base = await sentinelDir()
     const source = fakeSource([{ id: 'r1', name: '场景一', bodies: [10] }])
     await backupMockScenesToShare(source as any, createDirectoryShareChannel(base), { now: 1_700_000_000_000 })
-    const disabled = normalizeMockShareConfig({ channel: 'off', enabled: false, kind: 'dir', dir: base })
+    const staleOff = normalizeMockShareConfig({ channel: 'off', enabled: false, kind: 'dir', dir: base })
     const pack = fakePackService()
-    const service = serviceFor(disabled, pack, credentials())
+    const service = serviceFor(staleOff, pack, credentials())
     assert.equal((await service.check()).channel, 'dir')
     const overview = await service.overview()
     assert.equal(overview.scenes.length, 1)
@@ -446,9 +447,8 @@ describe('装配层：关闭时每个动作都停在闸门前面', () => {
     await service.preview([key], { mode: 'new' })
     await service.import([key], { mode: 'merge', targetRuleId: 'r1' })
     assert.equal(pack.seen.length, 2)
-    for (const run of [() => service.estimate(), () => service.backup()]) {
-      assert.deepEqual(await rejectCode(run), { code: 'remotePathMissing', detail: 'stage=write enabled=off' })
-    }
+    assert.ok((await service.estimate()).scenes >= 1)
+    assert.ok((await service.backup()).scenes >= 1)
   })
 
   it('选了 WebDAV 而没配凭据：六个动作没有一个被说成「没开云共享」', async () => {

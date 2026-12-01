@@ -1,0 +1,720 @@
+{
+  "format": "appapi-mock-pack",
+  "version": 2,
+  "exportedAt": 1796000000000,
+  "appVersion": "dev-seed",
+  "rules": [
+    {
+      "id": "rule_seed0000-0000-4000-8000-000000000001",
+      "name": "全方法覆盖",
+      "desc": "ANY/GET/POST/PUT/PATCH/DELETE/HEAD/OPTIONS 八档方法，含禁用记录与手工优先级",
+      "createdAt": 1795990000000,
+      "updatedAt": 1795999000000,
+      "records": [
+        {
+          "id": "rec_seed0001-0000-4000-8000-000000000001",
+          "name": "通配-任意方法兜底",
+          "match": {
+            "version": 1, "level": "loose", "method": "ANY", "host": "",
+            "pathType": "prefix", "path": "/seed/any", "pathIgnoreCase": false, "ignoreTrailingSlash": true,
+            "query": { "mode": "ignore", "conditions": [], "allowExtra": true, "multiValue": "any" },
+            "headers": { "conditions": [] },
+            "body": { "mode": "ignore" },
+            "priority": 100, "enabled": true,
+            "derivation": { "source": "manual", "autoIgnoredKeys": [], "suggestions": [], "pathParameterized": false, "analyzedAt": 0 },
+            "parameterizedSegmentIndex": null
+          },
+          "response": { "statusCode": 200, "headers": { "content-type": "application/json;charset=UTF-8" }, "body": "{\"code\":0,\"data\":{\"method\":\"ANY\"}}", "bodyType": "json", "delayMs": 0 },
+          "createdAt": 1795990010000,
+          "updatedAt": 1795990010000
+        },
+        {
+          "id": "rec_seed0001-0000-4000-8000-000000000002",
+          "name": "GET-标准匹配",
+          "match": {
+            "version": 1, "level": "standard", "method": "GET", "host": "",
+            "pathType": "exact", "path": "/seed/methods/get", "pathIgnoreCase": false, "ignoreTrailingSlash": true,
+            "query": { "mode": "ignore", "conditions": [], "allowExtra": true, "multiValue": "any" },
+            "headers": { "conditions": [] },
+            "body": { "mode": "ignore" },
+            "priority": null, "enabled": true,
+            "derivation": { "source": "manual", "autoIgnoredKeys": [], "suggestions": [], "pathParameterized": false, "analyzedAt": 0 },
+            "parameterizedSegmentIndex": null
+          },
+          "response": { "statusCode": 200, "headers": { "content-type": "application/json;charset=UTF-8" }, "body": "{\"code\":0,\"data\":{\"method\":\"GET\"}}", "bodyType": "json", "delayMs": 0 },
+          "createdAt": 1795990020000,
+          "updatedAt": 1795990020000
+        },
+        {
+          "id": "rec_seed0001-0000-4000-8000-000000000003",
+          "name": "POST-严格匹配",
+          "match": {
+            "version": 1, "level": "strict", "method": "POST", "host": "",
+            "pathType": "exact", "path": "/seed/methods/post", "pathIgnoreCase": false, "ignoreTrailingSlash": true,
+            "query": { "mode": "ignore", "conditions": [], "allowExtra": true, "multiValue": "any" },
+            "headers": { "conditions": [] },
+            "body": { "mode": "ignore" },
+            "priority": null, "enabled": true,
+            "derivation": { "source": "manual", "autoIgnoredKeys": [], "suggestions": [], "pathParameterized": false, "analyzedAt": 0 },
+            "parameterizedSegmentIndex": null
+          },
+          "response": { "statusCode": 200, "headers": { "content-type": "application/json;charset=UTF-8" }, "body": "{\"code\":0,\"data\":{\"method\":\"POST\"}}", "bodyType": "json", "delayMs": 0 },
+          "createdAt": 1795990030000,
+          "updatedAt": 1795990030000
+        },
+        {
+          "id": "rec_seed0001-0000-4000-8000-000000000004",
+          "name": "PUT-自定义档位",
+          "match": {
+            "version": 1, "level": "custom", "method": "PUT", "host": "",
+            "pathType": "exact", "path": "/seed/methods/put", "pathIgnoreCase": false, "ignoreTrailingSlash": true,
+            "query": { "mode": "ignore", "conditions": [], "allowExtra": true, "multiValue": "any" },
+            "headers": { "conditions": [] },
+            "body": { "mode": "ignore" },
+            "priority": null, "enabled": true,
+            "derivation": { "source": "manual", "autoIgnoredKeys": [], "suggestions": [], "pathParameterized": false, "analyzedAt": 0 },
+            "parameterizedSegmentIndex": null
+          },
+          "response": { "statusCode": 200, "headers": { "content-type": "application/json;charset=UTF-8" }, "body": "{\"code\":0,\"data\":{\"method\":\"PUT\"}}", "bodyType": "json", "delayMs": 0 },
+          "createdAt": 1795990040000,
+          "updatedAt": 1795990040000
+        },
+        {
+          "id": "rec_seed0001-0000-4000-8000-000000000005",
+          "name": "PATCH-精确路径",
+          "match": {
+            "version": 1, "level": "loose", "method": "PATCH", "host": "",
+            "pathType": "exact", "path": "/seed/methods/patch", "pathIgnoreCase": false, "ignoreTrailingSlash": true,
+            "query": { "mode": "ignore", "conditions": [], "allowExtra": true, "multiValue": "any" },
+            "headers": { "conditions": [] },
+            "body": { "mode": "ignore" },
+            "priority": null, "enabled": true,
+            "derivation": { "source": "manual", "autoIgnoredKeys": [], "suggestions": [], "pathParameterized": false, "analyzedAt": 0 },
+            "parameterizedSegmentIndex": null
+          },
+          "response": { "statusCode": 200, "headers": { "content-type": "application/json;charset=UTF-8" }, "body": "{\"code\":0,\"data\":{\"method\":\"PATCH\"}}", "bodyType": "json", "delayMs": 0 },
+          "createdAt": 1795990050000,
+          "updatedAt": 1795990050000
+        },
+        {
+          "id": "rec_seed0001-0000-4000-8000-000000000006",
+          "name": "DELETE-停用记录",
+          "match": {
+            "version": 1, "level": "loose", "method": "DELETE", "host": "",
+            "pathType": "exact", "path": "/seed/methods/delete", "pathIgnoreCase": false, "ignoreTrailingSlash": true,
+            "query": { "mode": "ignore", "conditions": [], "allowExtra": true, "multiValue": "any" },
+            "headers": { "conditions": [] },
+            "body": { "mode": "ignore" },
+            "priority": null, "enabled": false,
+            "derivation": { "source": "manual", "autoIgnoredKeys": [], "suggestions": [], "pathParameterized": false, "analyzedAt": 0 },
+            "parameterizedSegmentIndex": null
+          },
+          "response": { "statusCode": 200, "headers": { "content-type": "application/json;charset=UTF-8" }, "body": "{\"code\":0,\"data\":{\"method\":\"DELETE\"}}", "bodyType": "json", "delayMs": 0 },
+          "createdAt": 1795990060000,
+          "updatedAt": 1795990060000
+        },
+        {
+          "id": "rec_seed0001-0000-4000-8000-000000000007",
+          "name": "HEAD-仅响应头",
+          "match": {
+            "version": 1, "level": "loose", "method": "HEAD", "host": "",
+            "pathType": "exact", "path": "/seed/methods/head", "pathIgnoreCase": false, "ignoreTrailingSlash": true,
+            "query": { "mode": "ignore", "conditions": [], "allowExtra": true, "multiValue": "any" },
+            "headers": { "conditions": [] },
+            "body": { "mode": "ignore" },
+            "priority": null, "enabled": true,
+            "derivation": { "source": "manual", "autoIgnoredKeys": [], "suggestions": [], "pathParameterized": false, "analyzedAt": 0 },
+            "parameterizedSegmentIndex": null
+          },
+          "response": { "statusCode": 200, "headers": { "content-type": "application/json;charset=UTF-8", "x-seed": "head-check" }, "body": "", "bodyType": "json", "delayMs": 0 },
+          "createdAt": 1795990070000,
+          "updatedAt": 1795990070000
+        },
+        {
+          "id": "rec_seed0001-0000-4000-8000-000000000008",
+          "name": "OPTIONS-预检",
+          "match": {
+            "version": 1, "level": "loose", "method": "OPTIONS", "host": "",
+            "pathType": "exact", "path": "/seed/methods/options", "pathIgnoreCase": false, "ignoreTrailingSlash": true,
+            "query": { "mode": "ignore", "conditions": [], "allowExtra": true, "multiValue": "any" },
+            "headers": { "conditions": [] },
+            "body": { "mode": "ignore" },
+            "priority": null, "enabled": true,
+            "derivation": { "source": "manual", "autoIgnoredKeys": [], "suggestions": [], "pathParameterized": false, "analyzedAt": 0 },
+            "parameterizedSegmentIndex": null
+          },
+          "response": {
+            "statusCode": 204,
+            "headers": {
+              "access-control-allow-origin": "*",
+              "access-control-allow-methods": "GET,POST,PUT,PATCH,DELETE,OPTIONS",
+              "access-control-allow-headers": "content-type,authorization"
+            },
+            "body": "", "bodyType": "text", "delayMs": 0
+          },
+          "createdAt": 1795990080000,
+          "updatedAt": 1795990080000
+        }
+      ]
+    },
+    {
+      "id": "rule_seed0000-0000-4000-8000-000000000002",
+      "name": "Query 运算符全档",
+      "desc": "equals/regex/exists/notExists/ignore 五种运算符与 any/all 多值模式",
+      "createdAt": 1795990100000,
+      "updatedAt": 1795990900000,
+      "records": [
+        {
+          "id": "rec_seed0002-0000-4000-8000-000000000001",
+          "name": "equals 等值匹配",
+          "match": {
+            "version": 1, "level": "standard", "method": "GET", "host": "",
+            "pathType": "exact", "path": "/seed/query/equals", "pathIgnoreCase": false, "ignoreTrailingSlash": true,
+            "query": {
+              "mode": "match",
+              "conditions": [
+                { "key": "city", "op": "equals", "value": "hangzhou", "ignoreCase": true, "source": "manual" }
+              ],
+              "allowExtra": true, "multiValue": "any"
+            },
+            "headers": { "conditions": [] },
+            "body": { "mode": "ignore" },
+            "priority": null, "enabled": true,
+            "derivation": { "source": "manual", "autoIgnoredKeys": [], "suggestions": [], "pathParameterized": false, "analyzedAt": 0 },
+            "parameterizedSegmentIndex": null
+          },
+          "response": { "statusCode": 200, "headers": { "content-type": "application/json;charset=UTF-8" }, "body": "{\"code\":0,\"data\":{\"city\":\"hangzhou\"}}", "bodyType": "json", "delayMs": 0 },
+          "createdAt": 1795990110000,
+          "updatedAt": 1795990110000
+        },
+        {
+          "id": "rec_seed0002-0000-4000-8000-000000000002",
+          "name": "regex 正则取值",
+          "match": {
+            "version": 1, "level": "standard", "method": "GET", "host": "",
+            "pathType": "exact", "path": "/seed/query/regex", "pathIgnoreCase": false, "ignoreTrailingSlash": true,
+            "query": {
+              "mode": "match",
+              "conditions": [
+                { "key": "version", "op": "regex", "value": "^v[0-9]+$", "ignoreCase": false, "source": "recording" }
+              ],
+              "allowExtra": true, "multiValue": "any"
+            },
+            "headers": { "conditions": [] },
+            "body": { "mode": "ignore" },
+            "priority": null, "enabled": true,
+            "derivation": {
+              "source": "recording", "autoIgnoredKeys": [],
+              "suggestions": [
+                { "key": "version", "evidence": "E5", "reason": "业务语义键，永不自动忽略" }
+              ],
+              "pathParameterized": false, "analyzedAt": 1795990120000
+            },
+            "parameterizedSegmentIndex": null
+          },
+          "response": { "statusCode": 200, "headers": { "content-type": "application/json;charset=UTF-8" }, "body": "{\"code\":0,\"data\":{\"api\":\"v2\"}}", "bodyType": "json", "delayMs": 0 },
+          "createdAt": 1795990120000,
+          "updatedAt": 1795990120000
+        },
+        {
+          "id": "rec_seed0002-0000-4000-8000-000000000003",
+          "name": "exists 存在性",
+          "match": {
+            "version": 1, "level": "standard", "method": "GET", "host": "",
+            "pathType": "exact", "path": "/seed/query/exists", "pathIgnoreCase": false, "ignoreTrailingSlash": true,
+            "query": {
+              "mode": "match",
+              "conditions": [
+                { "key": "token", "op": "exists", "value": "", "ignoreCase": false, "source": "manual" }
+              ],
+              "allowExtra": true, "multiValue": "any"
+            },
+            "headers": { "conditions": [] },
+            "body": { "mode": "ignore" },
+            "priority": null, "enabled": true,
+            "derivation": { "source": "manual", "autoIgnoredKeys": [], "suggestions": [], "pathParameterized": false, "analyzedAt": 0 },
+            "parameterizedSegmentIndex": null
+          },
+          "response": { "statusCode": 200, "headers": { "content-type": "application/json;charset=UTF-8" }, "body": "{\"code\":0,\"data\":{\"hasToken\":true}}", "bodyType": "json", "delayMs": 0 },
+          "createdAt": 1795990130000,
+          "updatedAt": 1795990130000
+        },
+        {
+          "id": "rec_seed0002-0000-4000-8000-000000000004",
+          "name": "notExists 缺席才算",
+          "match": {
+            "version": 1, "level": "standard", "method": "GET", "host": "",
+            "pathType": "exact", "path": "/seed/query/notexists", "pathIgnoreCase": false, "ignoreTrailingSlash": true,
+            "query": {
+              "mode": "match",
+              "conditions": [
+                { "key": "debug", "op": "notExists", "value": "", "ignoreCase": false, "source": "manual" }
+              ],
+              "allowExtra": true, "multiValue": "any"
+            },
+            "headers": { "conditions": [] },
+            "body": { "mode": "ignore" },
+            "priority": null, "enabled": true,
+            "derivation": { "source": "manual", "autoIgnoredKeys": [], "suggestions": [], "pathParameterized": false, "analyzedAt": 0 },
+            "parameterizedSegmentIndex": null
+          },
+          "response": { "statusCode": 200, "headers": { "content-type": "application/json;charset=UTF-8" }, "body": "{\"code\":0,\"data\":{\"stable\":true}}", "bodyType": "json", "delayMs": 0 },
+          "createdAt": 1795990140000,
+          "updatedAt": 1795990140000
+        },
+        {
+          "id": "rec_seed0002-0000-4000-8000-000000000005",
+          "name": "ignore 行与取值行同键并存",
+          "match": {
+            "version": 1, "level": "custom", "method": "GET", "host": "",
+            "pathType": "exact", "path": "/seed/query/ignore", "pathIgnoreCase": false, "ignoreTrailingSlash": true,
+            "query": {
+              "mode": "match",
+              "conditions": [
+                { "key": "ts", "op": "equals", "value": "1795990150000", "ignoreCase": false, "source": "recording" },
+                { "key": "ts", "op": "ignore", "value": "", "ignoreCase": false, "source": "manual" }
+              ],
+              "allowExtra": false, "multiValue": "any"
+            },
+            "headers": { "conditions": [] },
+            "body": { "mode": "ignore" },
+            "priority": null, "enabled": true,
+            "derivation": {
+              "source": "recording", "autoIgnoredKeys": ["ts"],
+              "suggestions": [
+                { "key": "ts", "evidence": "E2", "reason": "请求级噪声，自动忽略" }
+              ],
+              "pathParameterized": false, "analyzedAt": 1795990150000
+            },
+            "parameterizedSegmentIndex": null
+          },
+          "response": { "statusCode": 200, "headers": { "content-type": "application/json;charset=UTF-8" }, "body": "{\"code\":0,\"data\":{\"ignoreWins\":true}}", "bodyType": "json", "delayMs": 0 },
+          "createdAt": 1795990150000,
+          "updatedAt": 1795990150000
+        },
+        {
+          "id": "rec_seed0002-0000-4000-8000-000000000006",
+          "name": "多值 all 模式",
+          "match": {
+            "version": 1, "level": "custom", "method": "GET", "host": "",
+            "pathType": "exact", "path": "/seed/query/multivalue", "pathIgnoreCase": false, "ignoreTrailingSlash": true,
+            "query": {
+              "mode": "match",
+              "conditions": [
+                { "key": "tag", "op": "equals", "value": "vip", "ignoreCase": false, "source": "manual" },
+                { "key": "tag", "op": "equals", "value": "new", "ignoreCase": false, "source": "manual" }
+              ],
+              "allowExtra": false, "multiValue": "all"
+            },
+            "headers": { "conditions": [] },
+            "body": { "mode": "ignore" },
+            "priority": null, "enabled": true,
+            "derivation": { "source": "manual", "autoIgnoredKeys": [], "suggestions": [], "pathParameterized": false, "analyzedAt": 0 },
+            "parameterizedSegmentIndex": null
+          },
+          "response": { "statusCode": 200, "headers": { "content-type": "application/json;charset=UTF-8" }, "body": "{\"code\":0,\"data\":{\"tags\":[\"vip\",\"new\"]}}", "bodyType": "json", "delayMs": 0 },
+          "createdAt": 1795990160000,
+          "updatedAt": 1795990160000
+        }
+      ]
+    },
+    {
+      "id": "rule_seed0000-0000-4000-8000-000000000003",
+      "name": "Header 条件全档",
+      "desc": "Header 条件五种运算符各一条，另含 host 参与匹配的固定域名记录",
+      "createdAt": 1795990200000,
+      "updatedAt": 1795990200000,
+      "records": [
+        {
+          "id": "rec_seed0003-0000-4000-8000-000000000001",
+          "name": "Header equals",
+          "match": {
+            "version": 1, "level": "custom", "method": "GET", "host": "",
+            "pathType": "exact", "path": "/seed/header/equals", "pathIgnoreCase": false, "ignoreTrailingSlash": true,
+            "query": { "mode": "ignore", "conditions": [], "allowExtra": true, "multiValue": "any" },
+            "headers": { "conditions": [ { "name": "x-client", "op": "equals", "value": "ios-app", "ignoreCase": true, "source": "manual" } ] },
+            "body": { "mode": "ignore" },
+            "priority": null, "enabled": true,
+            "derivation": { "source": "manual", "autoIgnoredKeys": [], "suggestions": [], "pathParameterized": false, "analyzedAt": 0 },
+            "parameterizedSegmentIndex": null
+          },
+          "response": { "statusCode": 200, "headers": { "content-type": "application/json;charset=UTF-8" }, "body": "{\"code\":0,\"data\":{\"client\":\"ios\"}}", "bodyType": "json", "delayMs": 0 },
+          "createdAt": 1795990210000,
+          "updatedAt": 1795990210000
+        },
+        {
+          "id": "rec_seed0003-0000-4000-8000-000000000002",
+          "name": "Header regex",
+          "match": {
+            "version": 1, "level": "custom", "method": "GET", "host": "",
+            "pathType": "exact", "path": "/seed/header/regex", "pathIgnoreCase": false, "ignoreTrailingSlash": true,
+            "query": { "mode": "ignore", "conditions": [], "allowExtra": true, "multiValue": "any" },
+            "headers": { "conditions": [ { "name": "user-agent", "op": "regex", "value": "Chrome/[0-9]+", "ignoreCase": false, "source": "recording" } ] },
+            "body": { "mode": "ignore" },
+            "priority": null, "enabled": true,
+            "derivation": { "source": "recording", "autoIgnoredKeys": [], "suggestions": [], "pathParameterized": false, "analyzedAt": 1795990220000 },
+            "parameterizedSegmentIndex": null
+          },
+          "response": { "statusCode": 200, "headers": { "content-type": "application/json;charset=UTF-8" }, "body": "{\"code\":0,\"data\":{\"browser\":\"chrome\"}}", "bodyType": "json", "delayMs": 0 },
+          "createdAt": 1795990220000,
+          "updatedAt": 1795990220000
+        },
+        {
+          "id": "rec_seed0003-0000-4000-8000-000000000003",
+          "name": "Header exists",
+          "match": {
+            "version": 1, "level": "custom", "method": "GET", "host": "",
+            "pathType": "exact", "path": "/seed/header/exists", "pathIgnoreCase": false, "ignoreTrailingSlash": true,
+            "query": { "mode": "ignore", "conditions": [], "allowExtra": true, "multiValue": "any" },
+            "headers": { "conditions": [ { "name": "authorization", "op": "exists", "value": "", "ignoreCase": false, "source": "manual" } ] },
+            "body": { "mode": "ignore" },
+            "priority": null, "enabled": true,
+            "derivation": { "source": "manual", "autoIgnoredKeys": [], "suggestions": [], "pathParameterized": false, "analyzedAt": 0 },
+            "parameterizedSegmentIndex": null
+          },
+          "response": { "statusCode": 200, "headers": { "content-type": "application/json;charset=UTF-8" }, "body": "{\"code\":0,\"data\":{\"authed\":true}}", "bodyType": "json", "delayMs": 0 },
+          "createdAt": 1795990230000,
+          "updatedAt": 1795990230000
+        },
+        {
+          "id": "rec_seed0003-0000-4000-8000-000000000004",
+          "name": "Header notExists",
+          "match": {
+            "version": 1, "level": "custom", "method": "GET", "host": "",
+            "pathType": "exact", "path": "/seed/header/notexists", "pathIgnoreCase": false, "ignoreTrailingSlash": true,
+            "query": { "mode": "ignore", "conditions": [], "allowExtra": true, "multiValue": "any" },
+            "headers": { "conditions": [ { "name": "x-gray", "op": "notExists", "value": "", "ignoreCase": false, "source": "manual" } ] },
+            "body": { "mode": "ignore" },
+            "priority": null, "enabled": true,
+            "derivation": { "source": "manual", "autoIgnoredKeys": [], "suggestions": [], "pathParameterized": false, "analyzedAt": 0 },
+            "parameterizedSegmentIndex": null
+          },
+          "response": { "statusCode": 200, "headers": { "content-type": "application/json;charset=UTF-8" }, "body": "{\"code\":0,\"data\":{\"gray\":false}}", "bodyType": "json", "delayMs": 0 },
+          "createdAt": 1795990240000,
+          "updatedAt": 1795990240000
+        },
+        {
+          "id": "rec_seed0003-0000-4000-8000-000000000005",
+          "name": "Header ignore 行",
+          "match": {
+            "version": 1, "level": "custom", "method": "GET", "host": "",
+            "pathType": "exact", "path": "/seed/header/ignore", "pathIgnoreCase": false, "ignoreTrailingSlash": true,
+            "query": { "mode": "ignore", "conditions": [], "allowExtra": true, "multiValue": "any" },
+            "headers": { "conditions": [ { "name": "x-request-id", "op": "ignore", "value": "", "ignoreCase": false, "source": "migration" } ] },
+            "body": { "mode": "ignore" },
+            "priority": null, "enabled": true,
+            "derivation": { "source": "migration", "autoIgnoredKeys": ["x-request-id"], "suggestions": [], "pathParameterized": false, "analyzedAt": 1795990250000 },
+            "parameterizedSegmentIndex": null
+          },
+          "response": { "statusCode": 200, "headers": { "content-type": "application/json;charset=UTF-8" }, "body": "{\"code\":0,\"data\":{\"ignoreHeader\":true}}", "bodyType": "json", "delayMs": 0 },
+          "createdAt": 1795990250000,
+          "updatedAt": 1795990250000
+        },
+        {
+          "id": "rec_seed0003-0000-4000-8000-000000000006",
+          "name": "固定 host 参与匹配",
+          "match": {
+            "version": 1, "level": "strict", "method": "GET", "host": "api.shop.example.com",
+            "pathType": "exact", "path": "/seed/header/host", "pathIgnoreCase": false, "ignoreTrailingSlash": true,
+            "query": { "mode": "ignore", "conditions": [], "allowExtra": true, "multiValue": "any" },
+            "headers": { "conditions": [] },
+            "body": { "mode": "ignore" },
+            "priority": null, "enabled": true,
+            "derivation": { "source": "manual", "autoIgnoredKeys": [], "suggestions": [], "pathParameterized": false, "analyzedAt": 0 },
+            "parameterizedSegmentIndex": null
+          },
+          "response": { "statusCode": 200, "headers": { "content-type": "application/json;charset=UTF-8" }, "body": "{\"code\":0,\"data\":{\"host\":\"api.shop.example.com\"}}", "bodyType": "json", "delayMs": 0 },
+          "createdAt": 1795990260000,
+          "updatedAt": 1795990260000
+        }
+      ]
+    },
+    {
+      "id": "rule_seed0000-0000-4000-8000-000000000004",
+      "name": "路径类型与参数化",
+      "desc": "exact/prefix/glob/regex 四档路径、大小写与尾斜杠开关、Path 参数化还原现场",
+      "createdAt": 1795990300000,
+      "updatedAt": 1795990300000,
+      "records": [
+        {
+          "id": "rec_seed0004-0000-4000-8000-000000000001",
+          "name": "glob 路径",
+          "match": {
+            "version": 1, "level": "loose", "method": "GET", "host": "",
+            "pathType": "glob", "path": "/seed/path/files/*.pdf", "pathIgnoreCase": false, "ignoreTrailingSlash": true,
+            "query": { "mode": "ignore", "conditions": [], "allowExtra": true, "multiValue": "any" },
+            "headers": { "conditions": [] },
+            "body": { "mode": "ignore" },
+            "priority": null, "enabled": true,
+            "derivation": { "source": "manual", "autoIgnoredKeys": [], "suggestions": [], "pathParameterized": false, "analyzedAt": 0 },
+            "parameterizedSegmentIndex": null
+          },
+          "response": { "statusCode": 200, "headers": { "content-type": "application/pdf" }, "body": "JVBERi0xLjQKJcOkw7zDtsOfCg==", "bodyType": "binary", "bodyEncoding": "base64", "delayMs": 0 },
+          "createdAt": 1795990310000,
+          "updatedAt": 1795990310000
+        },
+        {
+          "id": "rec_seed0004-0000-4000-8000-000000000002",
+          "name": "regex 路径且忽略大小写不忽略尾斜杠",
+          "match": {
+            "version": 1, "level": "custom", "method": "GET", "host": "",
+            "pathType": "regex", "path": "^/seed/path/items/[0-9]+$", "pathIgnoreCase": true, "ignoreTrailingSlash": false,
+            "query": { "mode": "ignore", "conditions": [], "allowExtra": true, "multiValue": "any" },
+            "headers": { "conditions": [] },
+            "body": { "mode": "ignore" },
+            "priority": null, "enabled": true,
+            "derivation": { "source": "manual", "autoIgnoredKeys": [], "suggestions": [], "pathParameterized": false, "analyzedAt": 0 },
+            "parameterizedSegmentIndex": null
+          },
+          "response": { "statusCode": 200, "headers": { "content-type": "application/json;charset=UTF-8" }, "body": "{\"code\":0,\"data\":{\"id\":\"42\"}}", "bodyType": "json", "delayMs": 0 },
+          "createdAt": 1795990320000,
+          "updatedAt": 1795990320000
+        },
+        {
+          "id": "rec_seed0004-0000-4000-8000-000000000003",
+          "name": "参数化路径-可还原",
+          "match": {
+            "version": 1, "level": "loose", "method": "GET", "host": "",
+            "pathType": "glob", "path": "/seed/path/users/*", "pathIgnoreCase": false, "ignoreTrailingSlash": true,
+            "query": { "mode": "ignore", "conditions": [], "allowExtra": true, "multiValue": "any" },
+            "headers": { "conditions": [] },
+            "body": { "mode": "ignore" },
+            "priority": null, "enabled": true,
+            "derivation": {
+              "source": "import", "autoIgnoredKeys": [],
+              "suggestions": [
+                { "key": "users", "evidence": "E3", "reason": "同前缀下多条记录仅一段不同" }
+              ],
+              "pathParameterized": true, "analyzedAt": 1795990330000
+            },
+            "pathOriginal": "/seed/path/users/10086",
+            "parameterizedSegmentIndex": 3
+          },
+          "response": { "statusCode": 200, "headers": { "content-type": "application/json;charset=UTF-8" }, "body": "{\"code\":0,\"data\":{\"userId\":\"10086\"}}", "bodyType": "json", "delayMs": 0 },
+          "createdAt": 1795990330000,
+          "updatedAt": 1795990330000
+        }
+      ]
+    },
+    {
+      "id": "rule_seed0000-0000-4000-8000-000000000005",
+      "name": "响应形态全集",
+      "desc": "各状态码、四种 bodyType、base64、多值响应头、慢响应与派生证据建议",
+      "createdAt": 1795990400000,
+      "updatedAt": 1795990400000,
+      "records": [
+        {
+          "id": "rec_seed0005-0000-4000-8000-000000000001",
+          "name": "302 重定向",
+          "match": {
+            "version": 1, "level": "loose", "method": "GET", "host": "",
+            "pathType": "exact", "path": "/seed/resp/redirect", "pathIgnoreCase": false, "ignoreTrailingSlash": true,
+            "query": { "mode": "ignore", "conditions": [], "allowExtra": true, "multiValue": "any" },
+            "headers": { "conditions": [] },
+            "body": { "mode": "ignore" },
+            "priority": null, "enabled": true,
+            "derivation": { "source": "manual", "autoIgnoredKeys": [], "suggestions": [], "pathParameterized": false, "analyzedAt": 0 },
+            "parameterizedSegmentIndex": null
+          },
+          "response": { "statusCode": 302, "headers": { "location": "https://example.com/landed", "content-type": "text/plain" }, "body": "Redirecting...", "bodyType": "text", "delayMs": 0 },
+          "createdAt": 1795990410000,
+          "updatedAt": 1795990410000
+        },
+        {
+          "id": "rec_seed0005-0000-4000-8000-000000000002",
+          "name": "400 参数错误",
+          "match": {
+            "version": 1, "level": "loose", "method": "POST", "host": "",
+            "pathType": "exact", "path": "/seed/resp/badrequest", "pathIgnoreCase": false, "ignoreTrailingSlash": true,
+            "query": { "mode": "ignore", "conditions": [], "allowExtra": true, "multiValue": "any" },
+            "headers": { "conditions": [] },
+            "body": { "mode": "ignore" },
+            "priority": null, "enabled": true,
+            "derivation": { "source": "manual", "autoIgnoredKeys": [], "suggestions": [], "pathParameterized": false, "analyzedAt": 0 },
+            "parameterizedSegmentIndex": null
+          },
+          "response": { "statusCode": 400, "headers": { "content-type": "application/json;charset=UTF-8" }, "body": "{\"code\":40001,\"msg\":\"param invalid: amount\"}", "bodyType": "json", "delayMs": 0 },
+          "createdAt": 1795990420000,
+          "updatedAt": 1795990420000
+        },
+        {
+          "id": "rec_seed0005-0000-4000-8000-000000000003",
+          "name": "429 限流带慢响应",
+          "match": {
+            "version": 1, "level": "loose", "method": "GET", "host": "",
+            "pathType": "exact", "path": "/seed/resp/ratelimit", "pathIgnoreCase": false, "ignoreTrailingSlash": true,
+            "query": { "mode": "ignore", "conditions": [], "allowExtra": true, "multiValue": "any" },
+            "headers": { "conditions": [] },
+            "body": { "mode": "ignore" },
+            "priority": null, "enabled": true,
+            "derivation": { "source": "manual", "autoIgnoredKeys": [], "suggestions": [], "pathParameterized": false, "analyzedAt": 0 },
+            "parameterizedSegmentIndex": null
+          },
+          "response": { "statusCode": 429, "headers": { "content-type": "application/json", "retry-after": "30" }, "body": "{\"code\":42900,\"msg\":\"too many requests\"}", "bodyType": "json", "delayMs": 3000 },
+          "createdAt": 1795990430000,
+          "updatedAt": 1795990430000
+        },
+        {
+          "id": "rec_seed0005-0000-4000-8000-000000000004",
+          "name": "500 服务端错误",
+          "match": {
+            "version": 1, "level": "loose", "method": "GET", "host": "",
+            "pathType": "exact", "path": "/seed/resp/servererror", "pathIgnoreCase": false, "ignoreTrailingSlash": true,
+            "query": { "mode": "ignore", "conditions": [], "allowExtra": true, "multiValue": "any" },
+            "headers": { "conditions": [] },
+            "body": { "mode": "ignore" },
+            "priority": null, "enabled": true,
+            "derivation": { "source": "manual", "autoIgnoredKeys": [], "suggestions": [], "pathParameterized": false, "analyzedAt": 0 },
+            "parameterizedSegmentIndex": null
+          },
+          "response": { "statusCode": 500, "headers": { "content-type": "application/json;charset=UTF-8" }, "body": "{\"code\":50000,\"msg\":\"internal error\"}", "bodyType": "json", "delayMs": 0 },
+          "createdAt": 1795990440000,
+          "updatedAt": 1795990440000
+        },
+        {
+          "id": "rec_seed0005-0000-4000-8000-000000000005",
+          "name": "多值 Set-Cookie 响应头",
+          "match": {
+            "version": 1, "level": "loose", "method": "POST", "host": "",
+            "pathType": "exact", "path": "/seed/resp/cookies", "pathIgnoreCase": false, "ignoreTrailingSlash": true,
+            "query": { "mode": "ignore", "conditions": [], "allowExtra": true, "multiValue": "any" },
+            "headers": { "conditions": [] },
+            "body": { "mode": "ignore" },
+            "priority": null, "enabled": true,
+            "derivation": { "source": "manual", "autoIgnoredKeys": [], "suggestions": [], "pathParameterized": false, "analyzedAt": 0 },
+            "parameterizedSegmentIndex": null
+          },
+          "response": {
+            "statusCode": 200,
+            "headers": {
+              "content-type": "application/json;charset=UTF-8",
+              "set-cookie": ["sid=mock-0001; Path=/; HttpOnly", "theme=dark; Path=/; Max-Age=86400"]
+            },
+            "body": "{\"code\":0,\"data\":{\"session\":\"mock-0001\"}}", "bodyType": "json", "delayMs": 0
+          },
+          "createdAt": 1795990450000,
+          "updatedAt": 1795990450000
+        },
+        {
+          "id": "rec_seed0005-0000-4000-8000-000000000006",
+          "name": "派生建议全证据样本",
+          "match": {
+            "version": 1, "level": "loose", "method": "GET", "host": "",
+            "pathType": "exact", "path": "/seed/resp/suggestions", "pathIgnoreCase": false, "ignoreTrailingSlash": true,
+            "query": {
+              "mode": "ignore",
+              "conditions": [
+                { "key": "sign", "op": "ignore", "value": "", "ignoreCase": false, "source": "recording" },
+                { "key": "lang", "op": "equals", "value": "zh-CN", "ignoreCase": false, "source": "recording" }
+              ],
+              "allowExtra": true, "multiValue": "any"
+            },
+            "headers": { "conditions": [] },
+            "body": { "mode": "ignore" },
+            "priority": null, "enabled": true,
+            "derivation": {
+              "source": "recording", "autoIgnoredKeys": ["sign"],
+              "suggestions": [
+                { "key": "nonce", "evidence": "E2", "reason": "请求级噪声，自动忽略" },
+                { "key": "token", "evidence": "E2", "reason": "凭证类噪声键" },
+                { "key": "trace", "evidence": "E4", "reason": "同接口多次录制仅此一值不同" },
+                { "key": "lang", "evidence": "E5", "reason": "业务语义键，保留为取值条件" }
+              ],
+              "pathParameterized": false, "analyzedAt": 1795990460000
+            },
+            "parameterizedSegmentIndex": null
+          },
+          "response": { "statusCode": 200, "headers": { "content-type": "application/json;charset=UTF-8" }, "body": "{\"code\":0,\"data\":{\"lang\":\"zh-CN\"}}", "bodyType": "json", "delayMs": 0 },
+          "source": {
+            "method": "GET",
+            "url": "https://api.example.com/seed/resp/suggestions?lang=zh-CN&nonce=rnd-77&sign=abc",
+            "statusCode": 200,
+            "capturedAt": 1795990460000,
+            "headers": { "cookie": "***", "authorization": "***", "accept-language": "zh-CN" }
+          },
+          "createdAt": 1795990460000,
+          "updatedAt": 1795990460000
+        }
+      ]
+    },
+    {
+      "id": "rule_seed0000-0000-4000-8000-000000000006",
+      "name": "变体与空响应",
+      "desc": "多变体切换、未选变体与激活变体指向缺失变体的边界",
+      "createdAt": 1795990500000,
+      "updatedAt": 1795990500000,
+      "records": [
+        {
+          "id": "rec_seed0006-0000-4000-8000-000000000001",
+          "name": "商品详情-三变体",
+          "match": {
+            "version": 1, "level": "standard", "method": "GET", "host": "",
+            "pathType": "exact", "path": "/seed/variants/detail", "pathIgnoreCase": false, "ignoreTrailingSlash": true,
+            "query": {
+              "mode": "match",
+              "conditions": [
+                { "key": "spu", "op": "equals", "value": "SKU-8801", "ignoreCase": false, "source": "manual" }
+              ],
+              "allowExtra": true, "multiValue": "any"
+            },
+            "headers": { "conditions": [] },
+            "body": { "mode": "ignore" },
+            "priority": 10, "enabled": true,
+            "derivation": { "source": "manual", "autoIgnoredKeys": [], "suggestions": [], "pathParameterized": false, "analyzedAt": 0 },
+            "parameterizedSegmentIndex": null
+          },
+          "response": { "statusCode": 200, "headers": { "content-type": "application/json;charset=UTF-8" }, "body": "{\"code\":0,\"data\":{\"spu\":\"SKU-8801\",\"stock\":128}}", "bodyType": "json", "delayMs": 0 },
+          "variants": [
+            { "id": "var_seed_v1", "name": "有货", "statusCode": 200, "headers": { "content-type": "application/json" }, "body": "{\"code\":0,\"data\":{\"spu\":\"SKU-8801\",\"stock\":128}}", "bodyType": "json", "delayMs": 0, "updatedAt": 1795990510000 },
+            { "id": "var_seed_v2", "name": "缺货", "statusCode": 200, "headers": { "content-type": "application/json" }, "body": "{\"code\":0,\"data\":{\"spu\":\"SKU-8801\",\"stock\":0}}", "bodyType": "json", "delayMs": 0, "updatedAt": 1795990511000 },
+            { "id": "var_seed_v3", "name": "下架 410", "statusCode": 410, "headers": { "content-type": "application/json" }, "body": "{\"code\":41000,\"msg\":\"spu offline\"}", "bodyType": "json", "delayMs": 0, "updatedAt": 1795990512000 }
+          ],
+          "activeVariantId": "var_seed_v1",
+          "createdAt": 1795990510000,
+          "updatedAt": 1795990510000
+        },
+        {
+          "id": "rec_seed0006-0000-4000-8000-000000000002",
+          "name": "无变体列表",
+          "match": {
+            "version": 1, "level": "loose", "method": "GET", "host": "",
+            "pathType": "exact", "path": "/seed/variants/none", "pathIgnoreCase": false, "ignoreTrailingSlash": true,
+            "query": { "mode": "ignore", "conditions": [], "allowExtra": true, "multiValue": "any" },
+            "headers": { "conditions": [] },
+            "body": { "mode": "ignore" },
+            "priority": null, "enabled": true,
+            "derivation": { "source": "manual", "autoIgnoredKeys": [], "suggestions": [], "pathParameterized": false, "analyzedAt": 0 },
+            "parameterizedSegmentIndex": null
+          },
+          "response": { "statusCode": 200, "headers": { "content-type": "text/plain;charset=UTF-8" }, "body": "plain ok", "bodyType": "text", "delayMs": 0 },
+          "variants": [],
+          "activeVariantId": null,
+          "createdAt": 1795990520000,
+          "updatedAt": 1795990520000
+        },
+        {
+          "id": "rec_seed0006-0000-4000-8000-000000000003",
+          "name": "XML 与 UTF-8 编码正文",
+          "match": {
+            "version": 1, "level": "loose", "method": "GET", "host": "",
+            "pathType": "exact", "path": "/seed/variants/payment.xml", "pathIgnoreCase": false, "ignoreTrailingSlash": true,
+            "query": { "mode": "ignore", "conditions": [], "allowExtra": true, "multiValue": "any" },
+            "headers": { "conditions": [] },
+            "body": { "mode": "ignore" },
+            "priority": null, "enabled": true,
+            "derivation": { "source": "manual", "autoIgnoredKeys": [], "suggestions": [], "pathParameterized": false, "analyzedAt": 0 },
+            "parameterizedSegmentIndex": null
+          },
+          "response": {
+            "statusCode": 200,
+            "headers": { "content-type": "application/xml;charset=UTF-8" },
+            "body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><pay><orderId>SO20261201001</orderId><state>SUCCESS</state></pay>",
+            "bodyType": "xml", "bodyEncoding": "utf8", "delayMs": 0
+          },
+          "createdAt": 1795990530000,
+          "updatedAt": 1795990530000
+        }
+      ]
+    }
+  ]
+}

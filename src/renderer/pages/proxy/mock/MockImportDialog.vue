@@ -2,8 +2,8 @@
   <!-- 写库进行中遮罩不给关：那一段时间里唯一的有效动作是「取消导入」，而结果页（部分写入、场景名撞过号）
        只在弹窗里说明，关掉就等于把这些交代丢在后台 -->
   <van-dialog v-model:show="show"
-    :width="step === 'pick' && sourceKind === 'backup' ? 'var(--app-popup-w-md)' : 'var(--app-popup-w-form)'"
-    :show-confirm-button="false" :close-on-click-overlay="!writing && !remoteConfigOpen">
+    width="var(--app-popup-w-form)"
+    :show-confirm-button="false" :close-on-click-overlay="!writing">
     <!-- 统计长在标题行：这一页要放的行本来就多，五个数各占一行会把明细区挤到看不全。
        常规计数排成一句弱色文本，只有需要用户处理的异常计数（非 0）才单独出一枚 tag——五枚 tag 里三枚恒亮等于没表达 -->
     <template #title>
@@ -14,9 +14,8 @@
       </div>
     </template>
 
-    <!-- 选源屏没有明细区，按内容收高 -->
-    <div class="import-body dialog-body"
-      :class="{ 'is-pick': step === 'pick' && sourceKind !== 'backup', 'is-backup': step === 'pick' && sourceKind === 'backup' }">
+    <!-- 选源屏没有明细区，本机文件 / URL 按内容收高；备份位置档的高度由面板自己那档恒定壳给 -->
+    <div class="import-body dialog-body" :class="{ 'is-pick': step === 'pick' }">
       <!-- 选源步骤：本机文件 / URL / 备份位置，各自只出自己那一行输入 -->
       <template v-if="step === 'pick'">
         <!-- Web 只有本机文件一档，单项选择不成选择，整行不出现 -->
@@ -55,7 +54,7 @@
 
         <!-- 备份位置：选择远端场景后由面板交出导入源，本弹窗接着走下面的预览与写库 -->
         <MockSharePanel v-else :show="show" :fill="true" mode="restore"
-          v-model:config-open="remoteConfigOpen" @source="onShareSource" @close="show = false" />
+          @source="onShareSource" @close="show = false" />
       </template>
 
       <!-- 预览/写库：来源已定，先给一行来源名（可更换），下面是写入选项 -->
@@ -223,8 +222,6 @@ const step = ref<'pick' | 'preview'>('pick')
 const sourceKind = ref<SourceKind>('file')
 const urlDraft = ref('')
 const remoteInternal = ref<MockImportSource>(null)
-// 备份位置的配置视图开着时由弹窗把遮罩关闭关掉，避免丢掉未保存的位置草稿
-const remoteConfigOpen = ref(false)
 
 const mode = ref<MockPackImportMode>('new')
 const conflict = ref<MockPackConflictStrategy>('skip')
@@ -664,15 +661,10 @@ function onRestart() {
   height: min(calc(var(--van-font-size-md) * 24), 55vh);
 }
 
-/* 选源屏没有明细区，定高只服务预览/结果屏的滚动明细：选源那三档按内容收，不留半屏空白 */
+/* 选源屏没有明细区，定高只服务预览/结果屏的滚动明细：本机文件/URL 两档按内容收，不留半屏空白；
+   备份位置档的高度由面板的恒定壳（MockSharePanel .share-shell）自己出 */
 .import-body.is-pick {
   height: auto;
-}
-
-/* 备份位置这一屏是「位置 + 场景表」：24 档在 960 宽的弹窗里只放得下一行场景，这一档单独放到 34 档，
-   一次能看见四五条；矮窗口仍由 vh 上限兜住，不把弹窗顶出屏幕。 */
-.import-body.is-backup {
-  height: min(calc(var(--van-font-size-md) * 34), 64vh);
 }
 
 /* field 已经自带行距，再叠一档会比全站表单松；只有成组的行、明细区与按钮行读这一档 */

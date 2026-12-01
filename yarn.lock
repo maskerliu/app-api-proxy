@@ -1849,6 +1849,7 @@ __metadata:
     "@types/source-map-support": "npm:^0.5.10"
     "@types/spinnies": "npm:^0.5.3"
     "@types/tcp-port-used": "npm:^1.0.4"
+    "@types/ws": "npm:^8.5.10"
     "@vant/touch-emulator": "npm:^1.5.0"
     "@vue/compiler-sfc": "npm:^3.5.12"
     ace-builds: "npm:^1.43.6"
@@ -1899,6 +1900,7 @@ __metadata:
     vue-router: "npm:^5.0.3"
     webpack: "npm:^5.105.4"
     webpack-dev-server: "npm:^5.2.3"
+    ws: "npm:^8.18.0"
     yaml: "npm:^2.8.2"
   languageName: unknown
   linkType: soft

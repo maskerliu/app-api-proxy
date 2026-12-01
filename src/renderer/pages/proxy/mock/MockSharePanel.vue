@@ -1,42 +1,80 @@
 <template>
   <div class="share-panel" :class="[`share-panel--${mode}`, { 'is-fill': fill }]">
-    <div v-if="!configOpen" class="share-shell">
+    <div class="share-shell">
       <div class="share-head">
         <span class="hint share-scope truncate" v-tip="$t('settings.share.scopeNote')">{{ $t('settings.share.scopeNote') }}</span>
-        <van-switch v-if="mode === 'backup'" :model-value="enabled" :disabled="busy" size="var(--app-switch-size)"
-          @update:model-value="onEnabledChange" />
       </div>
 
       <div class="share-scroll">
         <section class="share-location">
-          <div class="share-location-head">
-            <span class="share-location-name">{{ locationTitle }}</span>
-            <span class="share-status truncate" :class="{ 'is-problem': status.problem }" v-tip="statusText">{{ statusText }}</span>
-          </div>
-          <div class="share-location-summary">
-            <span v-if="locationSummary !== ''" class="share-value truncate" v-tip="locationSummary">{{ locationSummary }}</span>
-            <span v-else class="hint share-missing">{{ locationMissingText }}</span>
-          </div>
-          <div class="share-location-actions">
-            <van-button size="small" plain :disabled="busy" @click="onOpenConfig">
-              {{ channelKind != null ? $t('settings.share.changeLocation') : $t('settings.share.chooseLocation') }}
-            </van-button>
-            <van-button v-if="channelKind != null" size="small" plain :disabled="busy || !canUseRemote || !locationReady" @click="onCheck">
-              {{ $t('settings.share.testAction') }}
-            </van-button>
-            <van-button v-if="detailsAvailable" size="small" plain @click="showDetails = !showDetails">
-              {{ showDetails ? $t('settings.share.hideDetails') : $t('settings.share.showDetails') }}
-            </van-button>
-          </div>
-          <div v-if="showDetails && detailsAvailable" class="share-details">
-            <template v-if="share.kind === 'webdav'">
-              <div class="share-detail-row">
-                <span class="hint">{{ $t('settings.share.capabilityLabel') }}</span>
-                <span class="share-detail-value truncate" v-tip="capabilityText">{{ capabilityText }}</span>
+          <!-- 位置不再收在「选择位置」的展开入口后面：三通道单选与当前档的配置常驻铺开，
+               改动经「保存并测试」落配置 -->
+          <div class="share-location-config">
+            <van-cell class="share-config-kind" :border="false" :title="$t('settings.share.channelLabel')">
+              <template #right-icon>
+                <van-radio-group v-model="configKind" direction="horizontal" class="form-radios" @change="onConfigKindChange">
+                  <van-radio name="dir">{{ $t('settings.share.channelDir') }}</van-radio>
+                  <van-radio name="webdav">{{ $t('settings.share.channelWebdav') }}</van-radio>
+                  <van-radio name="s3">{{ $t('settings.share.channelS3') }}</van-radio>
+                </van-radio-group>
+              </template>
+            </van-cell>
+            <div v-if="configKind === 'dir'" class="share-config">
+              <van-field class="share-dir-field" :model-value="dirDraft" :border="false" readonly label-align="right" :label="$t('settings.share.dirLabel')" :placeholder="$t('settings.share.noDir')">
+                <template #button>
+                  <div class="share-dir-actions">
+                    <van-button size="small" plain @click="onPickDir">{{ $t('settings.share.pickDir') }}</van-button>
+                    <van-button v-if="dirDraft !== ''" size="small" plain @click="onClearDir">{{ $t('settings.share.clearDir') }}</van-button>
+                  </div>
+                </template>
+              </van-field>
+              <div class="hint share-config-note">{{ $t('settings.share.dirNote') }}</div>
+            </div>
+
+            <div v-else-if="configKind === 'webdav'" class="share-config">
+              <van-field v-model="baseDraft" label-align="right" :label="$t('settings.share.webdavUrlLabel')" :placeholder="$t('settings.share.webdavUrlPlaceholder')" />
+              <van-field v-model="userDraft" label-align="right" :label="$t('settings.share.webdavUserLabel')" :placeholder="userPlaceholder" />
+              <van-field v-model="secretDraft" type="password" :border="false" label-align="right" :label="$t('settings.share.webdavSecretLabel')" :placeholder="$t('settings.share.webdavSecretSaved')" />
+              <div class="share-cred">
+                <span class="hint share-cred-note truncate" :title="credNote">{{ credNote }}</span>
+                <van-button v-if="webdavStored" size="small" plain @click="onClearCredential">{{ $t('settings.share.webdavClear') }}</van-button>
               </div>
-              <div class="hint share-detail-note">{{ capabilityNote }}</div>
-            </template>
-            <div v-if="budgetText !== ''" class="hint share-detail-note">{{ budgetText }}</div>
+              <div class="hint share-config-note">{{ $t('settings.share.webdavAppPassword') }}</div>
+            </div>
+
+            <div v-else class="share-config">
+              <van-field label-align="right" :label="$t('settings.share.s3PresetLabel')">
+                <template #input>
+                  <van-radio-group v-model="s3Preset" direction="horizontal" class="share-preset" @change="onS3PresetChange">
+                    <van-radio name="r2">R2</van-radio>
+                    <van-radio name="aws">AWS</van-radio>
+                    <van-radio name="minio">MinIO</van-radio>
+                    <van-radio name="custom" disabled>{{ $t('settings.share.s3PresetCustom') }}</van-radio>
+                  </van-radio-group>
+                </template>
+              </van-field>
+              <van-field v-model="s3EndpointDraft" label-align="right" :label="$t('settings.share.s3EndpointLabel')" :placeholder="$t('settings.share.s3EndpointPlaceholder')" />
+              <van-field v-model="s3RegionDraft" label-align="right" :label="$t('settings.share.s3RegionLabel')" :placeholder="$t('settings.share.s3RegionPlaceholder')" />
+              <van-field v-model="s3BucketDraft" label-align="right" :label="$t('settings.share.s3BucketLabel')" :placeholder="$t('settings.share.s3BucketPlaceholder')" />
+              <van-field v-model="s3PrefixDraft" label-align="right" :label="$t('settings.share.s3PrefixLabel')" :placeholder="$t('settings.share.s3PrefixPlaceholder')" />
+              <van-field label-align="right" :label="$t('settings.share.s3PathStyleLabel')">
+                <template #input>
+                  <van-switch v-model="s3PathStyleDraft" size="20" />
+                </template>
+              </van-field>
+              <van-field v-model="accessKeyDraft" label-align="right" :label="$t('settings.share.s3AccessKeyLabel')" :placeholder="accessKeyPlaceholder" />
+              <van-field v-model="s3SecretDraft" type="password" :border="false" label-align="right" :label="$t('settings.share.s3SecretLabel')" :placeholder="$t('settings.share.s3SecretPlaceholder')" />
+              <div class="share-cred">
+                <span class="hint share-cred-note truncate" :title="$t('settings.share.s3CredNote')">{{ $t('settings.share.s3CredNote') }}</span>
+                <van-button v-if="s3Stored" size="small" plain @click="onClearS3Credential">{{ $t('settings.share.s3Clear') }}</van-button>
+              </div>
+            </div>
+
+            <div class="share-config-actions">
+              <van-button size="small" plain type="primary" :disabled="busy || !configReady" @click="onSaveConfig">
+                {{ $t('settings.share.saveAndTest') }}
+              </van-button>
+            </div>
           </div>
         </section>
 
@@ -92,7 +130,7 @@
             <van-button v-if="running" size="small" plain type="warning" @click="onCancel">
               {{ $t('settings.share.cancelAction') }}
             </van-button>
-            <van-button v-else size="small" plain type="primary" :disabled="busy || !enabled || !canUseRemote || !locationReady" @click="onStartBackup">
+            <van-button v-else size="small" plain type="primary" :disabled="busy || !canUseRemote || !locationReady" @click="onStartBackup">
               {{ $t('settings.share.backupAction') }}
             </van-button>
           </template>
@@ -105,77 +143,6 @@
           <van-button size="small" plain @click="emit('close')">{{ $t('settings.share.closeAction') }}</van-button>
         </van-row>
       </van-row>
-    </div>
-
-    <div v-else class="share-config-shell">
-      <van-tabs v-model:active="configKind" class="share-tabs" :ellipsis="false" @change="onConfigKindChange">
-        <van-tab name="dir" :title="$t('settings.share.channelDir')" />
-        <van-tab name="webdav" :title="$t('settings.share.channelWebdav')" />
-        <van-tab name="s3" :title="$t('settings.share.channelS3')" />
-      </van-tabs>
-
-      <div class="share-config-scroll">
-        <div v-if="configKind === 'dir'" class="share-config">
-          <van-field class="share-dir-field" :model-value="dirDraft" :border="false" readonly label-align="right" :label="$t('settings.share.dirLabel')" :placeholder="$t('settings.share.noDir')">
-            <template #button>
-              <div class="share-dir-actions">
-                <van-button size="small" plain @click="onPickDir">{{ $t('settings.share.pickDir') }}</van-button>
-                <van-button v-if="dirDraft !== ''" size="small" plain @click="onClearDir">{{ $t('settings.share.clearDir') }}</van-button>
-              </div>
-            </template>
-          </van-field>
-          <div class="hint share-config-note">{{ $t('settings.share.dirNote') }}</div>
-        </div>
-
-        <div v-else-if="configKind === 'webdav'" class="share-config">
-          <van-field v-model="baseDraft" label-align="right" :label="$t('settings.share.webdavUrlLabel')" :placeholder="$t('settings.share.webdavUrlPlaceholder')" />
-          <van-field v-model="userDraft" label-align="right" :label="$t('settings.share.webdavUserLabel')" :placeholder="userPlaceholder" />
-          <van-field v-model="secretDraft" type="password" :border="false" label-align="right" :label="$t('settings.share.webdavSecretLabel')" :placeholder="$t('settings.share.webdavSecretSaved')" />
-          <div class="share-cred">
-            <span class="hint share-cred-note truncate" :title="credNote">{{ credNote }}</span>
-            <van-button v-if="webdavStored" size="small" plain @click="onClearCredential">{{ $t('settings.share.webdavClear') }}</van-button>
-          </div>
-          <div class="hint share-config-note">{{ $t('settings.share.webdavAppPassword') }}</div>
-        </div>
-
-        <div v-else class="share-config">
-          <van-field label-align="right" :label="$t('settings.share.s3PresetLabel')">
-            <template #input>
-              <van-radio-group v-model="s3Preset" direction="horizontal" class="share-preset" @change="onS3PresetChange">
-                <van-radio name="r2">R2</van-radio>
-                <van-radio name="aws">AWS</van-radio>
-                <van-radio name="minio">MinIO</van-radio>
-                <van-radio name="custom" disabled>{{ $t('settings.share.s3PresetCustom') }}</van-radio>
-              </van-radio-group>
-            </template>
-          </van-field>
-          <van-field v-model="s3EndpointDraft" label-align="right" :label="$t('settings.share.s3EndpointLabel')" :placeholder="$t('settings.share.s3EndpointPlaceholder')" />
-          <van-field v-model="s3RegionDraft" label-align="right" :label="$t('settings.share.s3RegionLabel')" :placeholder="$t('settings.share.s3RegionPlaceholder')" />
-          <van-field v-model="s3BucketDraft" label-align="right" :label="$t('settings.share.s3BucketLabel')" :placeholder="$t('settings.share.s3BucketPlaceholder')" />
-          <van-field v-model="s3PrefixDraft" label-align="right" :label="$t('settings.share.s3PrefixLabel')" :placeholder="$t('settings.share.s3PrefixPlaceholder')" />
-          <van-field label-align="right" :label="$t('settings.share.s3PathStyleLabel')">
-            <template #input>
-              <van-switch v-model="s3PathStyleDraft" size="20" />
-            </template>
-          </van-field>
-          <van-field v-model="accessKeyDraft" label-align="right" :label="$t('settings.share.s3AccessKeyLabel')" :placeholder="accessKeyPlaceholder" />
-          <van-field v-model="s3SecretDraft" type="password" :border="false" label-align="right" :label="$t('settings.share.s3SecretLabel')" :placeholder="$t('settings.share.s3SecretPlaceholder')" />
-          <div class="share-cred">
-            <span class="hint share-cred-note truncate" :title="$t('settings.share.s3CredNote')">{{ $t('settings.share.s3CredNote') }}</span>
-            <van-button v-if="s3Stored" size="small" plain @click="onClearS3Credential">{{ $t('settings.share.s3Clear') }}</van-button>
-          </div>
-          <div class="hint share-config-note">{{ $t('settings.share.s3ConfigNote') }}</div>
-        </div>
-      </div>
-
-      <div class="share-config-actions">
-        <van-button size="small" plain @click="configOpen = false">
-          {{ $t('settings.share.backAction') }}
-        </van-button>
-        <van-button size="small" plain type="primary" :disabled="busy || !configReady" @click="onSaveConfig">
-          {{ $t('settings.share.saveAndTest') }}
-        </van-button>
-      </div>
     </div>
   </div>
 
@@ -210,9 +177,8 @@ import { MOCK_SHARE_CODES } from '@shared/mock.errors'
 import type { MainCallResult } from '@shared/ipc.api'
 import type { MockPackImportOptions, MockPackImportResult, MockPackPreviewResult } from '@shared/mock.pack'
 import type {
-  MockShareBackupEstimate, MockShareBackupProgress, MockShareBackupResult, MockShareCapabilityReading,
+  MockShareBackupEstimate, MockShareBackupProgress, MockShareBackupResult,
   MockShareConfig, MockShareRemoteOverview, MockShareSceneSummary,
-  MockShareWebDavLevel,
 } from '@shared/mock.share'
 import type { MockShareCredentialState } from '@shared/mock.share.credential'
 import { showNotify } from 'vant'
@@ -227,11 +193,11 @@ type ShareKind = 'dir' | 'webdav' | 's3'
 type S3Preset = 'r2' | 'aws' | 'minio' | 'custom'
 
 const props = withDefaults(defineProps<{
-  /** 所在弹窗是否打开且停在这一档：关掉要把状态收回，下次打开停在主视图 */
+  /** 所在弹窗是否打开：关掉要收回读数与草稿，下次打开从最新配置重新铺 */
   show?: boolean
-  /** 备份面板还是恢复面板；备份与恢复共用位置卡片与配置视图 */
+  /** 备份面板还是恢复面板；备份与恢复共用位置配置与场景表 */
   mode?: ShareMode
-  /** 嵌在固定高度弹窗里时把它撑满，而不是自带 55vh */
+  /** 嵌在宿主里时收回自己那条沟道（由宿主 .dialog-body 给），高度仍由外壳自己那档恒定 */
   fill?: boolean
 }>(), { show: true, mode: 'backup', fill: false })
 
@@ -239,20 +205,16 @@ const emit = defineEmits<{ close: []; source: [MockImportSource] }>()
 
 // 备份任务住在这一份组件里，`running` 向外镜像：场景页标题行那枚浮标读它，关掉弹窗也还能找回进度
 const running = defineModel<boolean>('running', { default: false })
-// 配置视图开着时由宿主把遮罩关闭关掉，避免丢掉未保存的位置草稿
-const configOpen = defineModel<boolean>('configOpen', { default: false })
 
 const { t, te } = useI18n()
 const commonStore = CommonStore()
 
 const configKind = ref<ShareKind>('dir')
 const confirming = ref(false)
-const showDetails = ref(false)
 const sceneQuery = ref('')
 
 const busy = ref(false)
 const progress = ref<MockShareBackupProgress>(null)
-const status = ref({ text: '', problem: false })
 const estimate = ref<MockShareBackupEstimate>(null)
 const backup = ref<MockShareBackupResult>(null)
 const lastBackup = ref<MockShareRemoteOverview>(null)
@@ -278,14 +240,9 @@ const accessKeyDraft = ref('')
 const s3SecretDraft = ref('')
 const s3Preset = ref<S3Preset>('custom')
 const credential = ref<MockShareCredentialState>(null)
-const capability = ref<MockShareCapabilityReading>(null)
-const probing = ref(false)
 
 const share = computed<MockShareConfig>(() => commonStore.serverConfig.mockShare
   ?? { channel: 'off', enabled: false, kind: 'off' })
-
-/** 开关只拦备份：关掉以后测试连接、清单概览、恢复照常 */
-const enabled = computed(() => share.value.enabled === true)
 
 /** 当前备份位置；`off` 返回 null，位置卡片只说「未选择」 */
 const channelKind = computed<ShareKind | null>(() => {
@@ -310,7 +267,7 @@ const s3Stored = computed(() => credential.value?.channel === 's3' && credential
 const hasCredential = computed(() => credential.value != null
   && credential.value.channel === share.value.kind && credential.value.hasCredential)
 
-/** 位置素材是否齐备：目录要路径，WebDAV 要已保存凭据，S3 要坐标 + 凭据。与开关无关 */
+/** 位置素材是否齐备：目录要路径，WebDAV 要已保存凭据，S3 要坐标 + 凭据 */
 const locationReady = computed(() => {
   const value = share.value
   if (value.kind === 'dir') return (value.dir ?? '') !== ''
@@ -367,64 +324,15 @@ const locationSummary = computed(() => {
 const locationMissingText = computed(() => {
   const kind = share.value.kind
   if (kind === 'dir') return t('settings.share.noDir')
-  if (kind === 's3') return s3Stored.value ? t('settings.share.statusUnconfigured') : t('settings.share.statusNoCredentialS3')
-  if (kind === 'webdav') return webdavStored.value ? t('settings.share.statusUnconfigured') : t('settings.share.statusNoCredential')
-  return t('settings.share.statusUnconfigured')
+  if (kind === 's3') return s3Stored.value ? t('settings.share.locationEmpty') : t('settings.share.statusNoCredentialS3')
+  if (kind === 'webdav') return webdavStored.value ? t('settings.share.locationEmpty') : t('settings.share.statusNoCredential')
+  return t('settings.share.locationEmpty')
 })
 
 const configReady = computed(() => {
   if (configKind.value === 'dir') return dirDraft.value.trim() !== ''
   if (configKind.value === 'webdav') return credReady.value
   return s3Ready.value
-})
-
-const detailsAvailable = computed(() => share.value.kind === 'webdav' || budgetText.value !== '')
-
-const budget = computed(() => estimate.value?.budget ?? null)
-
-const capabilityReading = computed<MockShareCapabilityReading>(() => {
-  const value = capability.value
-  if (value != null) return value
-  const cost = budget.value
-  return cost == null || cost.channel !== 'webdav' || cost.probedAt == null ? null
-    : { level: cost.level, source: 'cache', methods: [], probedAt: cost.probedAt }
-})
-
-const capabilityText = computed(() => {
-  if (probing.value) return t('settings.share.capabilityProbing')
-  const value = capabilityReading.value
-  if (value == null || value.source === 'default') return t('settings.share.capabilityUnknown')
-  const labels: Record<MockShareWebDavLevel, string> = {
-    L1: t('settings.share.levelAtomic'),
-    L2: t('settings.share.levelSemiAtomic'),
-    L3: t('settings.share.levelNonAtomic'),
-  }
-  if (value.source === 'probe') return `${labels[value.level]} · ${t('settings.share.capabilityJustProbed')}`
-  const at = value.probedAt == null ? '' : t('settings.share.capabilityCached', { time: timeText(value.probedAt) })
-  return at === '' ? labels[value.level] : `${labels[value.level]} · ${at}`
-})
-
-const capabilityNote = computed(() => {
-  const value = capabilityReading.value
-  if (value == null || value.source === 'default') return t('settings.share.levelNoteUnknown')
-  const notes: Record<MockShareWebDavLevel, string> = {
-    L1: t('settings.share.levelNoteAtomic'),
-    L2: t('settings.share.levelNoteSemi'),
-    L3: t('settings.share.levelNoteNonAtomic'),
-  }
-  return notes[value.level]
-})
-
-const statusText = computed(() => {
-  if (status.value.text !== '') return status.value.text
-  const kind = share.value.kind
-  if (kind === 'off') return t('settings.share.statusOff')
-  if ((kind === 'webdav' || kind === 's3') && credential.value == null) {
-    return t('settings.share.statusCredentialPending')
-  }
-  if (!locationReady.value) return locationMissingText.value
-  // 关掉备份不影响恢复，状态行只说「备份没开」，不把位置说成不可用
-  return enabled.value ? t('settings.share.statusIdle') : t('settings.share.statusBackupOff')
 })
 
 const estimateText = computed(() => {
@@ -515,10 +423,9 @@ const overviewEmptyText = computed(() => {
 
 const restoreEmptyText = computed(() => locationMissingText.value)
 
-const footNote = computed(() => {
-  if (props.mode === 'restore') return t('settings.share.restoreNote')
-  return enabled.value ? t('settings.share.backupFootNote') : t('settings.share.backupOffNote')
-})
+const footNote = computed(() => props.mode === 'restore'
+  ? t('settings.share.restoreNote')
+  : t('settings.share.backupFootNote'))
 
 const selectedKeys = computed(() =>
   (overview.value?.scenes ?? []).filter(scene => checkedKeys.value.includes(scene.key)).map(scene => scene.key))
@@ -541,7 +448,7 @@ const lastBackupSource = computed(() => {
   return ''
 })
 
-// 位置换了一档就把凭据读数换成那一档的。看 `kind` 不看 `enabled`：关掉备份没有换位置。
+// 位置换了一档就把凭据读数换成那一档的。
 watch(() => share.value.kind, (kind) => {
   if (kind === 'webdav' || kind === 's3') {
     if (credential.value?.channel !== kind) void loadCredential(kind)
@@ -551,8 +458,6 @@ watch(() => share.value.kind, (kind) => {
 // 打开恢复态、或位置变化时自动读一次清单；备份态只更新「上次备份」读数。
 let lastBackupRequest = 0
 watch([() => props.show, lastBackupSource, () => props.mode], ([visible, source, currentMode]) => {
-  // 整窗关掉要把「位置设置」那一屏也收回来，下次打开停在主视图
-  if (!visible) configOpen.value = false
   if (!visible || source === '') {
     lastBackupRequest += 1
     lastBackup.value = null
@@ -566,12 +471,10 @@ watch([() => props.show, lastBackupSource, () => props.mode], ([visible, source,
   void loadLastBackup(currentMode === 'restore')
 }, { immediate: true })
 
-// 返回主视图时把凭据读数换回当前位置，主卡片不能停在别的档的答案上。
-watch(configOpen, (visible) => {
-  if (visible) return
-  const kind = channelKind.value
-  if (kind === 'webdav' || kind === 's3') void loadCredential(kind)
-})
+// 配置常驻铺开：弹窗一打开就把已保存的位置填进草稿
+watch(() => props.show, (visible) => {
+  if (visible) syncDrafts()
+}, { immediate: true })
 
 // 改动后的自定义预设：区域或寻址方式不再等于所选预设，就落回「自定义」。
 watch([s3RegionDraft, s3PathStyleDraft], () => {
@@ -586,8 +489,6 @@ watch([s3RegionDraft, s3PathStyleDraft], () => {
 })
 
 onMounted(() => {
-  fillS3Drafts()
-  if (share.value.kind === 'webdav' || share.value.kind === 's3') void loadCredential(share.value.kind)
   window.mainApi?.onMockShareProgress((value) => {
     if (value == null) return
     running.value = true
@@ -613,7 +514,6 @@ function sceneMetaText(scene: MockShareSceneSummary): string {
 }
 
 function reset() {
-  status.value = { text: '', problem: false }
   estimate.value = null
   backup.value = null
   overview.value = null
@@ -621,7 +521,6 @@ function reset() {
   sceneQuery.value = ''
   progress.value = null
   running.value = false
-  capability.value = null
   confirming.value = false
 }
 
@@ -636,7 +535,10 @@ function fillS3Drafts() {
 
 async function save(next: MockShareConfig): Promise<boolean> {
   try {
-    const config = await window.mainApi?.updateBizConfig(JSON.stringify({ ...commonStore.serverConfig, mockShare: next }))
+    // 备份开关撤掉后位置即生效，但 `enabled` 仍是旧版本认的镜像字段，落盘时按开着写
+    const config = await window.mainApi?.updateBizConfig(JSON.stringify({
+      ...commonStore.serverConfig, mockShare: { ...next, enabled: next.kind !== 'off' },
+    }))
     if (config) commonStore.updateServerConfig(config)
     return true
   } catch (err: any) {
@@ -645,14 +547,7 @@ async function save(next: MockShareConfig): Promise<boolean> {
   }
 }
 
-async function onEnabledChange(next: boolean) {
-  if (next === enabled.value) return
-  reset()
-  // 只动开关：位置留在 `kind` 上，关掉备份后恢复照旧能读清单、按勾选导入
-  await save({ ...share.value, enabled: next })
-}
-
-function onOpenConfig() {
+function syncDrafts() {
   const kind = channelKind.value ?? 'dir'
   configKind.value = kind
   dirDraft.value = share.value.dir ?? ''
@@ -663,7 +558,6 @@ function onOpenConfig() {
   s3SecretDraft.value = ''
   fillS3Drafts()
   if (kind === 'webdav' || kind === 's3') void loadCredential(kind)
-  configOpen.value = true
 }
 
 function onConfigKindChange(name: string | number) {
@@ -713,7 +607,6 @@ async function onSaveConfig() {
     if (dir === '') return
     const saved = await save({ ...share.value, kind: 'dir', dir })
     if (!saved) return
-    configOpen.value = false
     reset()
     await onCheck()
     return
@@ -735,7 +628,6 @@ async function onSaveConfig() {
     secretDraft.value = ''
     const saved = await save({ ...share.value, kind: 'webdav' })
     if (!saved) return
-    configOpen.value = false
     reset()
     setStatus(t('settings.share.credentialSaved'), false)
     await onCheck()
@@ -765,7 +657,6 @@ async function onSaveConfig() {
   if (value == null) return
   credential.value = value
   s3SecretDraft.value = ''
-  configOpen.value = false
   reset()
   setStatus(t('settings.share.credentialSaved'), false)
   await onCheck()
@@ -798,8 +689,9 @@ async function onClearS3Credential() {
   setStatus(t('settings.share.credentialCleared'), false)
 }
 
+// 状态行撤掉后，操作反馈改走即时 notify：成功/失败都在原地弹一条
 function setStatus(text: string, problem: boolean) {
-  status.value = { text, problem }
+  showNotify({ type: problem ? 'warning' : 'success', message: text, duration: 2000 })
 }
 
 async function call<T>(run: () => Promise<MainCallResult<T>>): Promise<T | null> {
@@ -828,12 +720,8 @@ function problemText(result: MainCallResult<unknown>): string {
 }
 
 async function onCheck() {
-  const willProbe = share.value.kind === 'webdav'
-  if (willProbe) probing.value = true
   const value = await call(() => window.mainApi.mockShareCheck())
-  if (willProbe) probing.value = false
   if (value == null) return
-  capability.value = value.capability ?? null
   setStatus(t('settings.share.checkOk'), false)
 }
 
@@ -859,7 +747,6 @@ async function runBackup() {
   progress.value = null
   if (value == null) return
   backup.value = value
-  capability.value = value.capability ?? null
   overview.value = null
   checkedKeys.value = []
   estimate.value = null
@@ -956,7 +843,7 @@ function onRestore() {
 </script>
 
 <style scoped>
-/* 开关钉在标题行右缘。标题行的横向沟道由宿主弹窗给（标题与正文同列），这一行不再补第二次。 */
+/* 标题行的横向沟道由宿主弹窗给（标题与正文同列），这一行不再补第二次。 */
 .share-head {
   align-items: center;
   display: flex;
@@ -964,25 +851,16 @@ function onRestore() {
   justify-content: space-between;
 }
 
-.share-head :deep(.van-switch) {
-  flex: none;
-}
-
-/* 固定高度 + 单一滚动区，与 MockImportDialog 的 `.import-body` 同一档（24 × md 与 55vh 取小）。
-   嵌在宿主里且宿主已定高时（fill）改为撑满宿主，不再自带一份高度。 */
+/* 恒定高度：通道三档（本机/WebDAV/S3）切换与场景表长短都不再跳弹窗高度，超出由 .share-scroll
+   内部滚动（Vant 弹窗自己内容区不滚，不设上限会把弹窗顶出屏幕）。
+   导出弹窗的本机文件表单读同一档（见 MockExportDialog），切目标同样不跳。 */
 .share-shell {
   --van-cell-horizontal-padding: 0;
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  height: min(calc(var(--van-font-size-md) * 24), 55vh);
+  height: min(calc(var(--van-font-size-md) * 34), 64vh);
   padding: var(--van-padding-xs) var(--app-dialog-gutter) var(--van-padding-md);
-}
-
-/* 备份档没有需要定高滚动的列表：外壳按内容收高，宿主弹窗才不会在位置区块之后空出一整块。
-   恢复档的场景表仍按 24/55 定高、内部滚动；fill 那档由宿主定高，不受这条影响。 */
-.share-panel--backup:not(.is-fill) .share-shell {
-  height: auto;
 }
 
 .share-panel.is-fill {
@@ -992,13 +870,9 @@ function onRestore() {
   min-height: 0;
 }
 
-.share-panel.is-fill .share-shell,
-.share-panel.is-fill .share-config-shell {
-  flex: 1;
-  height: auto;
-  min-height: 0;
-  /* 宿主（.dialog-body）已经给过同一条 --app-dialog-gutter，这里再留一份就是 48px 双沟道；
-     fill 的语义就是「外壳由宿主出」，高度与沟道都跟着宿主走 */
+/* 宿主（.dialog-body）已经给过同一条 --app-dialog-gutter，这里再留一份就是 48px 双沟道；
+   高度不跟着宿主收——恒定高度的口径住在 .share-shell 自己身上 */
+.share-panel.is-fill .share-shell {
   padding: 0;
 }
 
@@ -1010,7 +884,6 @@ function onRestore() {
 }
 
 .share-scope,
-.share-missing,
 .share-head-label,
 .share-scene-meta,
 .share-cred-note,
@@ -1027,12 +900,14 @@ function onRestore() {
   overflow-y: auto;
 }
 
-.share-tabs {
+/* 「位置类型」与下面的「备份目录」等 field 标签落同一条竖线：cell 标题默认与值列各 flex:1，
+   照 field 的同一份 token 收列宽并右对齐，标签列与下面几行的输入起头正好咬合。 */
+.share-config-kind :deep(.van-cell__title) {
+  color: var(--van-text-color-2);
   flex: none;
-}
-
-.share-tabs :deep(.van-tabs__content) {
-  display: none;
+  margin-right: var(--van-padding-sm);
+  text-align: right;
+  width: var(--van-field-label-width);
 }
 
 .share-config {
@@ -1064,12 +939,6 @@ function onRestore() {
   min-width: 0;
 }
 
-.share-value {
-  flex: 1;
-  min-width: 0;
-  color: var(--van-text-color);
-}
-
 .share-readout {
   --van-cell-text-color: var(--van-text-color-2);
   --van-cell-value-color: var(--van-text-color);
@@ -1080,10 +949,6 @@ function onRestore() {
   width: var(--van-field-label-width);
   margin-right: var(--van-padding-sm);
   text-align: right;
-}
-
-.share-status {
-  display: block;
 }
 
 .share-readout :deep(.van-cell__value) {
@@ -1117,10 +982,6 @@ function onRestore() {
 .share-config>.share-config-note:last-child,
 .share-config>.share-cred:last-child {
   padding-bottom: var(--van-cell-vertical-padding);
-}
-
-.is-problem {
-  color: var(--van-warning-color);
 }
 
 .share-scenes {
@@ -1219,69 +1080,16 @@ function onRestore() {
   border-bottom: 1px solid var(--van-cell-border-color);
 }
 
-.share-location-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--app-sp-sm);
-}
-
-.share-location-name {
-  flex: none;
-  font-size: var(--van-font-size-md);
-}
-
-.share-location-summary {
-  min-height: var(--van-cell-line-height);
-  padding-top: var(--app-sp-tight);
-}
-
-.share-location-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--app-sp-sm);
-  padding-top: var(--app-sp-sm);
-}
-
-.share-details {
-  display: grid;
-  gap: var(--app-sp-tight);
-  padding-top: var(--app-sp-sm);
-}
-
-.share-detail-row {
-  display: flex;
-  align-items: center;
-  gap: var(--app-sp-sm);
-}
-
-.share-detail-value {
-  flex: 1;
-  min-width: 0;
-  text-align: right;
-}
-
-.share-detail-note {
-  line-height: var(--van-cell-label-line-height);
-}
-
 .share-confirm-head {
   text-align: center;
 }
 
-.share-config-shell {
-  --van-cell-horizontal-padding: 0;
-  box-sizing: border-box;
+/* 配置区就地展开在位置卡片下方：不再是整屏外壳，也不自带定高滚动。
+   备份档随内容收高，恢复档（fill）与场景表共用 .share-scroll 那一档滚动。 */
+.share-location-config {
   display: flex;
   flex-direction: column;
-  height: min(calc(var(--van-font-size-md) * 24), 55vh);
-  padding: var(--van-padding-xs) var(--app-dialog-gutter) var(--van-padding-md);
-}
-
-.share-config-scroll {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
+  padding-top: var(--app-sp-sm);
 }
 
 .share-config-actions {

@@ -125,11 +125,11 @@ export interface MockShareConfig {
    */
   channel: MockShareChannel
   /**
-   * 备份开关。只拦备份（估算与写入）；测试连接、清单概览、恢复与 URL 导入都不看它——
-   * 换一台机器恢复数据，不该先为了恢复去打开「备份」。
+   * 备份开关，界面已撤掉这一档：界面上位置一选定就按开着落盘，主进程也不再读它。
+   * 留着只为回滚——旧版本拿它算 `channel`，缺了会被读成「没开云共享」。
    */
   enabled: boolean
-  /** 当前位置类型。与 `enabled` 分开，关掉备份不影响恢复用哪个位置 */
+  /** 当前位置类型 */
   kind: MockShareKind
   /** `kind='dir'` 时的远端目录；不自动创建（C1-2） */
   dir?: string

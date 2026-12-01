@@ -105,11 +105,8 @@ describe('v1.3 云共享弹窗 WebDAV 文案', () => {
     'channelWebdav', 'webdavUrlLabel', 'webdavUrlPlaceholder', 'webdavUserLabel', 'webdavUserPlaceholder',
     'webdavSecretLabel', 'webdavSecretSaved', 'webdavSave', 'webdavClear',
     'webdavCredKeptNote', 'webdavCredAskNote', 'webdavAppPassword',
-    'capabilityLabel', 'capabilityProbing', 'capabilityUnknown', 'capabilityJustProbed', 'capabilityCached',
-    'levelAtomic', 'levelSemiAtomic', 'levelNonAtomic',
-    'levelNoteAtomic', 'levelNoteSemi', 'levelNoteNonAtomic', 'levelNoteUnknown',
     'budgetValue', 'budgetByDefaultLevel', 'budgetNote',
-    'statusNoCredential', 'statusCredentialPending', 'credentialSaved', 'credentialCleared',
+    'statusNoCredential', 'credentialSaved', 'credentialCleared',
   ]
 
   it('WebDAV 新增键在中英两侧齐全且非空', () => {
@@ -174,17 +171,6 @@ describe('v1.3 云共享弹窗 WebDAV 文案', () => {
     assert.match(String((en as any).settings.share.webdavSecretSaved), /Saved/i)
     // 「保持原值」这条语义只在留空时成立，界面上得有第二句话说清，否则人会以为留空 = 清空口令
     assert.match(String((zhCN as any).settings.share.webdavCredKeptNote), /留空/)
-  })
-
-  it('非原子那句带「重做备份」，半原子那句带「不保证互斥」（§5.3 界面措辞真源）', () => {
-    assert.match(String((zhCN as any).settings.share.levelNoteNonAtomic), /非原子/)
-    assert.match(String((zhCN as any).settings.share.levelNoteNonAtomic), /重做/)
-    assert.match(String((zhCN as any).settings.share.levelNoteSemi), /互斥/)
-    assert.match(String((en as any).settings.share.levelNoteNonAtomic), /non-atomic/i)
-    assert.match(String((en as any).settings.share.levelNoteSemi), /exclusive/i)
-    // 「未探测」三个字是 §9 点名的读数，且不许在它句子里冒充一个探测时间
-    assert.equal(String((zhCN as any).settings.share.capabilityUnknown), '未探测')
-    assert.doesNotMatch(String((zhCN as any).settings.share.levelNoteUnknown), /探测于/)
   })
 
   it('凭据未保存说成引导而不是远端故障，请求预算不说成月配额', () => {
