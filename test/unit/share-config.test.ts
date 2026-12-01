@@ -53,28 +53,35 @@ function credentialMissing(): never {
 }
 
 const WEBDAV_CREDENTIAL: MockShareCredential = {
+  channel: 'webdav',
   baseUrl: 'https://dav.example.com/dav/AppApiProxy', username: 'liu@example.com', secret: '不该出现在任何读数里',
 }
 
+const S3_CREDENTIAL = { channel: 's3', accessKeyId: 'AKIAEXAMPLE0001', secretAccessKey: 's3-secret' } as const
+
 /**
  * 凭据来源的替身，同时是计数器。
- * 「非 `webdav` 档不碰凭据」这句话没有别的观测点：读的是密钥链加一份 `.enc`，
- * 既不产生网络也不写盘，只能数 provider 被叫了几次。
+ * 「非协议档不碰凭据」这句话没有别的观测点：读的是密钥链加一份 `.enc`，
+ * 既不产生网络也不写盘，只能数 provider 被叫了几次。两档各一个入口，共用同一个计数。
  */
-function credentials(credential?: MockShareCredential) {
-  const calls: number[] = []
+function credentials(credential?: MockShareCredential, s3?: typeof S3_CREDENTIAL) {
+  const calls: string[] = []
   return {
     calls,
     provider: () => {
-      calls.push(1)
+      calls.push('webdav')
       return credential == null ? credentialMissing() : Promise.resolve(credential)
+    },
+    s3Provider: () => {
+      calls.push('s3')
+      return s3 == null ? credentialMissing() : Promise.resolve(s3)
     },
   }
 }
 
 /** 工厂的运行时：每次调用给一份自己的缓存，免得用例之间串了档位读数 */
 function runtimeFor(creds: ReturnType<typeof credentials>) {
-  return { credential: creds.provider, capabilityOf: createShareCapabilityCache() }
+  return { credential: creds.provider, s3Credential: creds.s3Provider, capabilityOf: createShareCapabilityCache() }
 }
 
 const bases: string[] = []
@@ -169,7 +176,9 @@ function serviceFor(config: MockShareConfig | undefined, pack = fakePackService(
     mockRepo: fakeSource([{ id: 'r1', name: '场景一', bodies: [10, 10] }]),
     commonService: { serverConfig: { mockShare: config } },
     mockPackService: pack.service,
-    credentialStore: { require: creds.provider },
+    credentialStore: {
+      require: (channel: string) => (channel === 's3' ? creds.s3Provider() : creds.provider()),
+    },
   })
   return service
 }
@@ -211,6 +220,27 @@ describe('归一化：配置文件里那一格不信任读到的值', () => {
     const once = normalizeMockShareConfig({ channel: 'url', url: 'https://a/b.json' })
     assert.deepEqual(normalizeMockShareConfig(once), once)
   })
+
+  it('S3 的端点坐标留在配置面：去空白、前缀去掉首尾斜杠、path-style 原样保留', () => {
+    assert.deepEqual(normalizeMockShareConfig({
+      channel: 's3',
+      endpoint: '  https://acc.r2.cloudflarestorage.com  ',
+      region: ' auto ',
+      bucket: ' mock-bucket ',
+      prefix: '/backups/mock/',
+      forcePathStyle: false,
+    }), {
+      channel: 's3',
+      endpoint: 'https://acc.r2.cloudflarestorage.com',
+      region: 'auto',
+      bucket: 'mock-bucket',
+      prefix: 'backups/mock',
+      forcePathStyle: false,
+    })
+    // 密钥不在配置面：手工塞进来也不留（与 WebDAV 的 `baseUrl`/`username` 同一条）
+    assert.deepEqual(normalizeMockShareConfig({ channel: 's3', accessKeyId: 'AKIA', secretAccessKey: 's' }),
+      { channel: 's3' })
+  })
 })
 
 describe('工厂：四档的缺参各说一句，没有一档借别人的说法（AC-C-23）', () => {
@@ -237,7 +267,7 @@ describe('工厂：四档的缺参各说一句，没有一档借别人的说法�
     const creds = credentials()
     assert.deepEqual(await rejectCode(() => resolveShareChannel(configOf('webdav'), runtimeFor(creds))),
       { code: 'remoteForbidden', detail: 'stage=read credential=missing' })
-    assert.deepEqual(creds.calls, [1], '只有 webdav 这一档问凭据，且只问一次')
+    assert.deepEqual(creds.calls, ['webdav'], '只有 webdav 这一档问凭据，且只问一次')
   })
 
   it('选了 WebDAV 且凭据齐：这一档有自己的名字，四方法齐、一个请求都没发', async () => {
@@ -250,6 +280,40 @@ describe('工厂：四档的缺参各说一句，没有一档借别人的说法�
     for (const method of ['exists', 'read', 'assertWritable', 'write']) {
       assert.equal(typeof directory[method], 'function')
     }
+  })
+
+  it('选了 S3 缺端点坐标：逐格报自己的缺参，凭据一次都不问', async () => {
+    const cases = [
+      [{}, 'stage=list channel=s3 no-endpoint'],
+      [{ endpoint: 'https://a' }, 'stage=list channel=s3 no-region'],
+      [{ endpoint: 'https://a', region: 'auto' }, 'stage=list channel=s3 no-bucket'],
+    ] as const
+    for (const [extra, detail] of cases) {
+      const creds = credentials()
+      assert.deepEqual(await rejectCode(() => resolveShareChannel(configOf('s3', extra), runtimeFor(creds))),
+        { code: 'remotePathMissing', detail })
+      assert.deepEqual(creds.calls, [], '缺坐标时不该去碰密钥链')
+    }
+  })
+
+  it('选了 S3 而凭据缺失：报没配凭据，且只问 S3 那一格', async () => {
+    const creds = credentials(WEBDAV_CREDENTIAL)
+    assert.deepEqual(await rejectCode(() => resolveShareChannel(
+      configOf('s3', { endpoint: 'https://a', region: 'auto', bucket: 'b' }), runtimeFor(creds))),
+      { code: 'remoteForbidden', detail: 'stage=read credential=missing' })
+    assert.deepEqual(creds.calls, ['s3'], 'WebDAV 那一格不该被顺手读一次')
+  })
+
+  it('S3 通道四方法齐，但不带能力缓存：PUT 原子，没有档位这回事', async () => {
+    const endpoint = await resolveShareChannel(
+      configOf('s3', { endpoint: 'https://a', region: 'auto', bucket: 'b' }),
+      runtimeFor(credentials(WEBDAV_CREDENTIAL, S3_CREDENTIAL)))
+    assert.equal(endpoint.channel, 's3')
+    const directory = shareEndpointDirectory(endpoint) as any
+    for (const method of ['exists', 'read', 'assertWritable', 'write']) {
+      assert.equal(typeof directory[method], 'function')
+    }
+    assert.equal('capability' in endpoint, false)
   })
 
   it('订阅档做不了写侧那三件：报「那一档只读」而不是「你没开」（C4-1）', async () => {
@@ -271,7 +335,7 @@ describe('工厂：四档的缺参各说一句，没有一档借别人的说法�
     assert.deepEqual(await readdir(base), [])
   })
 
-  it('非 WebDAV 那三档一次都不问凭据：密钥链与 `credential.enc` 都没被碰', async () => {
+  it('非协议那三档一次都不问凭据：密钥链与 `credential*.enc` 都没被碰', async () => {
     const creds = credentials(WEBDAV_CREDENTIAL)
     const base = await sentinelDir()
     const seen: string[] = []
@@ -383,7 +447,11 @@ describe('装配层给出的成本尺：只有 WebDAV 那一档有请求墙（S-
   }
 
   function runtimeWith(capability: unknown) {
-    return { credential: () => Promise.resolve(WEBDAV_CREDENTIAL), capabilityOf: () => capability }
+    return {
+      credential: () => Promise.resolve(WEBDAV_CREDENTIAL),
+      s3Credential: () => Promise.resolve(S3_CREDENTIAL),
+      capabilityOf: () => capability,
+    }
   }
 
   it('目录档与订阅档给 null，而不是 1：请求配额这把尺只属于协议层', async () => {
@@ -400,7 +468,7 @@ describe('装配层给出的成本尺：只有 WebDAV 那一档有请求墙（S-
     const stub = capabilityStub({ level: 'L3', probedAt: null })
     const endpoint = await resolveShareChannel(configOf('webdav'), runtimeWith(stub.capability))
     assert.deepEqual(await shareEndpointWriteCost(endpoint),
-      { perFile: 1, probe: 2, collection: 1, level: 'L3', probedAt: null })
+      { channel: 'webdav', perFile: 1, probe: 2, collection: 1, level: 'L3', probedAt: null })
     assert.deepEqual(stub.calls, [])
   })
 
@@ -408,8 +476,16 @@ describe('装配层给出的成本尺：只有 WebDAV 那一档有请求墙（S-
     const stub = capabilityStub({ level: 'L1', probedAt: 1_700_000_000_000 })
     const endpoint = await resolveShareChannel(configOf('webdav'), runtimeWith(stub.capability))
     assert.deepEqual(await shareEndpointWriteCost(endpoint),
-      { perFile: 2, probe: 2, collection: 1, level: 'L1', probedAt: 1_700_000_000_000 })
+      { channel: 'webdav', perFile: 2, probe: 2, collection: 1, level: 'L1', probedAt: 1_700_000_000_000 })
     assert.deepEqual(stub.calls, [])
+  })
+
+  it('S3 的请求单价恒为 1、探针 2、集合 0：没有档位可探，读数一次都不问缓存', async () => {
+    const endpoint = await resolveShareChannel(
+      configOf('s3', { endpoint: 'https://a', region: 'auto', bucket: 'b' }),
+      runtimeFor(credentials(WEBDAV_CREDENTIAL, S3_CREDENTIAL)))
+    assert.deepEqual(await shareEndpointWriteCost(endpoint),
+      { channel: 's3', perFile: 1, probe: 2, collection: 0 })
   })
 
   it('成本尺与通道共用同一份缓存实例：两份实例会各按各的档位说话', async () => {

@@ -22,6 +22,7 @@ export interface MockAttemptRequest {
   method?: string
   url: string
   headers?: Record<string, string | string[] | undefined>
+  body?: Buffer | string
 }
 
 /** 代理链路结果：matched=false 表示继续转发，miss 供 REQUEST_END 展示 */
@@ -99,6 +100,7 @@ export class MockService {
       statusCode: statusCode,
       responseHeaders: responseHeaders,
       responseData: this.toDisplayBody(response),
+      responseBodySize: this.bodyBytes(data),
       isMock: true,
       mock: meta,
     })
@@ -142,6 +144,13 @@ export class MockService {
       }
     }
     return response.body
+  }
+
+  /** 响应体的实际字节数：与 Express send 的序列化口径一致 */
+  private bodyBytes(data: any): number {
+    if (data == null) return 0
+    if (Buffer.isBuffer(data)) return data.length
+    return Buffer.byteLength(typeof data === 'string' ? data : JSON.stringify(data))
   }
 
   /** 推送给 UI 的响应体：JSON 还原为对象，二进制输出 base64 文本 */
@@ -293,6 +302,7 @@ export class MockService {
       method: request.method,
       url: request.url,
       headers: request.headers,
+      body: request.body,
     }, { explain: true })
 
     if (!result.matched) return { matched: false, meta: { hit: false, miss: result.miss } }

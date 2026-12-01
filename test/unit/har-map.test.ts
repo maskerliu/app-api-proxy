@@ -285,8 +285,9 @@ describe('mapHarEntries：B.3 的字段映射', () => {
     const record = recordOf(uploaded)
     assert.ok(!JSON.stringify(record).includes('password=secret'), 'B.3 写的 source.requestBody 在模型里不存在，映射层不许自己造一个')
     assert.ok(!JSON.stringify(record).includes('a.png'))
-    // 也不生成 match.body 条件——请求体匹配本版本不做
-    assert.equal(record.match.body.mode, 'ignore')
+    // 也不生成 match.body 条件——HAR 映射不派生请求体匹配
+    assert.equal(record.match.body.enabled, false)
+    assert.equal(record.match.body.conditions.length, 0)
   })
 
   it('重复 query 键取首值、multiValue 留 any，与匹配引擎同一个读法', () => {

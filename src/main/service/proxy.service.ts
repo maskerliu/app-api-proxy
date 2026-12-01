@@ -3,6 +3,7 @@ import { Request, Response } from 'express'
 import http from 'http'
 import https from 'https'
 import { inject, injectable } from 'inversify'
+import type { Socket } from 'net'
 import JSONBig from 'json-bigint'
 import zlib from 'zlib'
 import type { MockHitMeta, MockMissDiagnostic } from '@shared/mock.models'
@@ -21,12 +22,26 @@ import { requestEnd, requestStart, statRecord } from './proxy.record'
 
 let MockKey = null
 
+// 阶段耗时统一用单调时钟，避免系统时间调整导致负值；记录里的时间戳仍用 Date.now()
+function nowMono(): number {
+  return performance.now()
+}
+
+interface TimingState {
+  reused: boolean
+  tUp: number // 调用 transport.request 的时刻
+  lookup: number | null
+  connect: number | null
+  secure: number | null
+  finish: number | null
+  response: number | null
+}
+
 
 @injectable()
 export class ProxyService {
   private static PROXY_DEF_TIMEOUT: number = 1000 * 15 // 15s
   private static MAX_REQUEST_BODY: number = 50 * 1024 * 1024
-  private static MAX_RECORD_BODY: number = 1024 * 1024
   private _sessionId: number
   private proxyConfigs: Map<string, ProxyMock.ProxyConfig>
 
@@ -103,6 +118,7 @@ export class ProxyService {
     if (!this.pushService.hasClient(uid)) this.proxyConfigs.delete(uid)
 
     const startTime = new Date().getTime()
+    const startMono = nowMono()
     const sessionId = ++this._sessionId
     const delay = this.proxyConfigs.get(uid)?.delay ?? 0
     const host = pickHeader(req.headers, MOCK_HOST_HEADER) ?? ''
@@ -140,6 +156,7 @@ export class ProxyService {
       method: req.method,
       headers: req.headers,
       requestData: requestData,
+      requestBodySize: rawBody?.length ?? 0,
       data: this.parseBody(req, rawBody),
     })
 
@@ -148,7 +165,7 @@ export class ProxyService {
     let miss: MockMissDiagnostic = null
     try {
       const attempt = await this.mockService.mock(sessionId, uid,
-        { method: req.method, url: req.url, headers: req.headers }, startTime, delay)
+        { method: req.method, url: req.url, headers: req.headers, body: rawBody }, startTime, delay)
       if (attempt.matched) {
         this.sendMockResponse(resp, attempt.response, delay)
         return
@@ -159,7 +176,7 @@ export class ProxyService {
       // 匹配引擎异常不能让请求失败，继续转发
       console.warn('mock failed, fallback to proxy:', err?.message ?? err)
     }
-    await this.proxy(sessionId, req, resp, startTime, delay, rawBody, miss)
+    await this.proxy(sessionId, req, resp, startTime, startMono, delay, rawBody, miss)
   }
 
   private sendMockResponse(resp: Response, mockResp: ProxyMock.MockResponse, delay: number) {
@@ -185,10 +202,14 @@ export class ProxyService {
     }, effectiveDelay)
   }
 
-  private proxy(sessionId: number, req: Request, resp: Response, startTime: number, delay: number,
-    rawBody?: Buffer, miss?: MockMissDiagnostic) {
+  private proxy(sessionId: number, req: Request, resp: Response, startTime: number, startMono: number,
+    delay: number, rawBody?: Buffer, miss?: MockMissDiagnostic) {
     const uid = pickHeader(req.headers, MOCK_UID_HEADER)
     const state = { responded: false, finished: false, clientGone: false }
+    const timing: TimingState = {
+      reused: false, tUp: 0, lookup: null, connect: null, secure: null, finish: null, response: null,
+    }
+    let secure = false
 
     return new Promise<void>((resolve) => {
       const complete = () => {
@@ -209,15 +230,19 @@ export class ProxyService {
           host: pickHeader(req.headers, MOCK_HOST_HEADER) ?? '',
           error: err.message,
         })
+        const responseData = JSON.stringify({ error: err.message })
         const record = requestEnd({
           sessionId,
           url: req.url,
           elapsed: new Date().getTime() - startTime,
           statusCode: -100,
           responseHeaders: null,
-          responseData: JSON.stringify({ error: err.message }),
+          responseData,
+          responseBodySize: Buffer.byteLength(responseData),
           isMock: false,
           mock: this.missMeta(miss),
+          // 目标解析失败时还没开始转发，不挂耗时分解，避免详情里出现一整块缺失阶段
+          timings: timing.tUp > 0 ? this.buildTimings(timing, startMono, nowMono(), false) : undefined,
         })
         setTimeout(() => {
           this.pushService.sendProxyMessage(uid, record)
@@ -233,6 +258,8 @@ export class ProxyService {
         const target = this.resolveTarget(req, uid)
         const headers = this.buildUpstreamHeaders(req, rawBody, target.host)
         const transport = target.protocol === 'https:' ? https : http
+        secure = target.protocol === 'https:'
+        timing.tUp = nowMono()
         upstreamReq = transport.request({
           protocol: target.protocol,
           hostname: target.hostname,
@@ -243,13 +270,24 @@ export class ProxyService {
           timeout: ProxyService.PROXY_DEF_TIMEOUT,
         }, (upstreamResp) => {
           state.responded = true
-          this.relayResponse(uid, sessionId, req, resp, startTime, delay, upstreamResp, state, complete, miss)
+          timing.response = nowMono()
+          this.relayResponse(uid, sessionId, req, resp, startTime, startMono, delay, upstreamResp,
+            timing, state, complete, miss)
         })
       } catch (err: any) {
         fail(err)
         return
       }
 
+      // socket.connecting 为假说明拿的是连接池里的旧连接，此时不会有 lookup/connect/secureConnect
+      upstreamReq.on('socket', (socket: Socket) => {
+        timing.reused = !socket.connecting
+        if (timing.reused) return
+        socket.once('lookup', () => { timing.lookup = nowMono() })
+        socket.once('connect', () => { timing.connect = nowMono() })
+        if (secure) socket.once('secureConnect', () => { timing.secure = nowMono() })
+      })
+      upstreamReq.on('finish', () => { timing.finish = nowMono() })
       upstreamReq.on('timeout', () => upstreamReq.destroy(new Error('proxy timeout')))
       upstreamReq.on('error', (err) => fail(err))
 
@@ -270,8 +308,10 @@ export class ProxyService {
     req: Request,
     resp: Response,
     startTime: number,
+    startMono: number,
     delay: number,
     upstreamResp: http.IncomingMessage,
+    timing: TimingState,
     state: { responded: boolean, finished: boolean, clientGone: boolean },
     complete: () => void,
     miss?: MockMissDiagnostic,
@@ -288,7 +328,7 @@ export class ProxyService {
     upstreamResp.pause()
     upstreamResp.on('data', (chunk: Buffer) => {
       received += chunk.length
-      const keep = ProxyService.MAX_RECORD_BODY - collected
+      const keep = ProxyMock.RECORD_BODY_LIMIT - collected
       if (keep <= 0) {
         truncated = true
         return
@@ -304,15 +344,19 @@ export class ProxyService {
     })
 
     upstreamResp.on('end', () => {
+      // 总耗时改用与阶段相同的单调时钟，各段之和加代理开销才能和 time 对齐
+      const endMono = nowMono()
       const record = requestEnd({
         sessionId,
         url: req.url,
-        elapsed: new Date().getTime() - startTime,
+        elapsed: Math.round(endMono - startMono),
         statusCode: status,
         responseHeaders: headers ?? null,
         responseData: this.formatRecordData(Buffer.concat(chunks as unknown as Uint8Array[]), headers, truncated, received),
+        responseBodySize: received,
         isMock: false,
         mock: this.missMeta(miss),
+        timings: this.buildTimings(timing, startMono, endMono, true),
       })
       this.pushService.sendProxyMessage(uid, record)
       complete()
@@ -326,15 +370,19 @@ export class ProxyService {
         host: pickHeader(req.headers, MOCK_HOST_HEADER) ?? '',
         error: state.clientGone ? 'client closed' : err.message,
       })
+      const responseData = JSON.stringify({ error: state.clientGone ? 'client closed' : err.message })
       const record = requestEnd({
         sessionId,
         url: req.url,
         elapsed: new Date().getTime() - startTime,
         statusCode: -100,
         responseHeaders: headers ?? null,
-        responseData: JSON.stringify({ error: state.clientGone ? 'client closed' : err.message }),
+        responseData,
+        responseBodySize: Buffer.byteLength(responseData),
         isMock: false,
         mock: this.missMeta(miss),
+        // 下载阶段没有走完，只保留已完成的阶段，缺失字段不补 0
+        timings: this.buildTimings(timing, startMono, nowMono(), false),
       })
       this.pushService.sendProxyMessage(uid, record)
       if (state.clientGone) {
@@ -362,6 +410,59 @@ export class ProxyService {
       upstreamResp.pipe(resp)
       upstreamResp.resume()
     }, delay)
+  }
+
+  /**
+   * 把采集到的事件时点换算成毫秒阶段。首尾相接：DNS → TCP → TLS → 请求发送 → 上游等待 → 响应下载，
+   * 完整响应时用总耗时扣掉这些阶段得到「代理自身开销」；失败请求只保留已发生的阶段，不补 0。
+   */
+  private buildTimings(timing: TimingState, startMono: number, endMono: number,
+    complete: boolean): ProxyMock.RequestTiming {
+    const timings: ProxyMock.RequestTiming = { reused: timing.reused }
+    const span = (from: number | null, to: number | null) => from != null && to != null
+      ? Math.max(0, Math.round(to - from)) : undefined
+
+    if (timing.reused) {
+      // 复用连接本来就没有这三段，记 0 而不是缺失，归因时再整体跳过连接
+      timings.dnsMs = 0
+      timings.tcpMs = 0
+      timings.tlsMs = 0
+    } else {
+      const tcpStart = timing.lookup ?? timing.tUp
+      // 完整响应下没有 lookup 说明目标是 IP 字面量，DNS 记 0；失败请求没有 lookup 则视为未完成，不编造
+      if (complete || timing.lookup != null) timings.dnsMs = Math.max(0, Math.round(tcpStart - timing.tUp))
+      timings.tcpMs = span(tcpStart, timing.connect)
+      timings.tlsMs = span(timing.connect, timing.secure)
+    }
+
+    // 新建连接从握手结束时起算发送；复用连接没有握手，从调用 transport.request 时起算
+    const sendStart = timing.reused
+      ? timing.tUp
+      : (timing.secure ?? timing.connect ?? timing.lookup ?? timing.tUp)
+    timings.sendMs = span(sendStart, timing.finish)
+    timings.waitMs = span(timing.finish, timing.response)
+    if (complete) {
+      timings.downloadMs = span(timing.response, endMono)
+      const total = Math.round(endMono - startMono)
+      const phases = (timings.dnsMs ?? 0) + (timings.tcpMs ?? 0) + (timings.tlsMs ?? 0)
+        + (timings.sendMs ?? 0) + (timings.waitMs ?? 0) + (timings.downloadMs ?? 0)
+      let overhead = total - phases
+      if (overhead < 0) {
+        // 逐段四舍五入可能比总耗时多出 1–2ms，从长段里扣回来，保证明细之和与 time 一致
+        let deficit = -overhead
+        for (const key of ['downloadMs', 'waitMs', 'sendMs', 'tlsMs', 'tcpMs', 'dnsMs'] as const) {
+          if (deficit <= 0) break
+          const value = timings[key] ?? 0
+          const cut = Math.min(value, deficit)
+          if (cut <= 0) continue
+          timings[key] = value - cut
+          deficit -= cut
+        }
+        overhead = 0
+      }
+      timings.overheadMs = overhead
+    }
+    return timings
   }
 
   private resolveTarget(req: Request, uid: string) {
@@ -462,7 +563,7 @@ export class ProxyService {
 
   private decodeContent(body: Buffer, encoding: string): Buffer {
     const z = zlib as any
-    const options = { maxOutputLength: ProxyService.MAX_RECORD_BODY * 4 }
+    const options = { maxOutputLength: ProxyMock.RECORD_BODY_LIMIT * 4 }
     return encoding.split(',').map(it => it.trim()).filter(Boolean).reverse()
       .reduce((payload, it) => {
         switch (it) {

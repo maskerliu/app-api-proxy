@@ -67,11 +67,11 @@ const mainApi: IMainAPI = {
   async mockShareSetCredential(input: MockShareCredentialInput): Promise<MainCallResult<MockShareCredentialState>> {
     return ipcRenderer.invoke(MAIN_API_CMD.MockShareSetCredential, input)
   },
-  async mockShareClearCredential(): Promise<MainCallResult<MockShareCredentialState>> {
-    return ipcRenderer.invoke(MAIN_API_CMD.MockShareClearCredential)
+  async mockShareClearCredential(channel: 'webdav' | 's3'): Promise<MainCallResult<MockShareCredentialState>> {
+    return ipcRenderer.invoke(MAIN_API_CMD.MockShareClearCredential, channel)
   },
-  async mockShareCredentialState(): Promise<MainCallResult<MockShareCredentialState>> {
-    return ipcRenderer.invoke(MAIN_API_CMD.MockShareCredentialState)
+  async mockShareCredentialState(channel: 'webdav' | 's3'): Promise<MainCallResult<MockShareCredentialState>> {
+    return ipcRenderer.invoke(MAIN_API_CMD.MockShareCredentialState, channel)
   },
   openDevTools(...args: any) {
     ipcRenderer.invoke(MAIN_API_CMD.OpenDevTools, args)

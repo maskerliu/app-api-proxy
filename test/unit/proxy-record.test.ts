@@ -10,7 +10,7 @@ describe('proxy.record 请求开始记录', () => {
   it('id 取会话号、timestamp 取请求发起毫秒', () => {
     const record = requestStart({
       sessionId: 7, at: AT, url: 'http://a/b', method: 'POST',
-      headers: { host: 'a' }, requestData: { k: 1 }, data: '{"a":1}',
+      headers: { host: 'a' }, requestData: { k: 1 }, requestBodySize: 12, data: '{"a":1}',
     })
 
     assert.equal(record.id, 7)
@@ -20,6 +20,7 @@ describe('proxy.record 请求开始记录', () => {
     assert.equal(record.method, 'POST')
     assert.deepEqual(record.headers, { host: 'a' })
     assert.deepEqual(record.requestData, { k: 1 })
+    assert.equal(record.requestBodySize, 12)
     assert.equal(record.data, '{"a":1}')
   })
 
@@ -27,6 +28,8 @@ describe('proxy.record 请求开始记录', () => {
     const record = requestStart({ sessionId: 1, at: AT, url: '/x', method: 'GET', headers: {}, requestData: null, data: null })
     assert.equal(record.statusCode, undefined)
     assert.equal(record.responseData, undefined)
+    assert.equal(record.responseBodySize, undefined)
+    assert.equal(record.requestBodySize, 0)
     assert.equal(record.time, undefined)
   })
 })
@@ -37,13 +40,14 @@ describe('proxy.record 请求结束记录', () => {
     const record = requestEnd({
       sessionId: 7, url: 'http://a/b', elapsed: 1234, statusCode: 200,
       responseHeaders: { 'content-type': 'application/json' }, responseData: '{"a":1}',
-      isMock: false, mock,
+      responseBodySize: 7, isMock: false, mock,
     })
 
     assert.equal(record.id, 7)
     assert.equal(record.type, ProxyMock.ProxyType.REQUEST_END)
     assert.equal(record.time, 1234)
     assert.equal(record.statusCode, 200)
+    assert.equal(record.responseBodySize, 7)
     assert.equal(record.isMock, false)
     assert.deepEqual(record.mock, mock)
   })

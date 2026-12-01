@@ -3,6 +3,11 @@ import type { MockValidationCode } from './mock.errors'
 import { HOP_BY_HOP_HEADERS, isHeaderName } from './http-header'
 import { stripTrailingSlash } from './url'
 import type {
+  MockBodyCondition,
+  MockBodyFieldOperator,
+  MockBodyMatch,
+  MockBodyMode,
+  MockBodyValueOperator,
   MockHeaderCondition,
   MockMatchDerivation,
   MockMatchRule,
@@ -10,8 +15,11 @@ import type {
   MockQueryOperator,
 } from './mock.models'
 import {
-  MOCK_MATCH_LEVELS, MOCK_MAX_PATTERN_LENGTH, MOCK_METHODS, MOCK_PATH_TYPES,
-  MOCK_QUERY_OPERATORS, isValuelessOperator, normalizeHost, normalizeMethod, uniqueStrings,
+  MOCK_BODY_FIELD_OPERATORS, MOCK_BODY_JSON_PATH_REG, MOCK_BODY_MODES, MOCK_BODY_TEXT_OPERATORS,
+  MOCK_MATCH_LEVELS, MOCK_MAX_BODY_PATH_DEPTH, MOCK_MAX_BODY_PATH_LENGTH, MOCK_MAX_BODY_TEXT_LENGTH,
+  MOCK_MAX_PATTERN_LENGTH, MOCK_METHODS, MOCK_PATH_TYPES, MOCK_QUERY_OPERATORS,
+  createDefaultBodyMatch, hasBodyConditions, isBodyConditionComplete, isBodyFieldOperator,
+  isValuelessOperator, normalizeHost, normalizeMethod, uniqueStrings,
 } from './mock.models'
 import { liftIgnoreKeysToRows } from './mock.match-upgrade'
 
@@ -201,6 +209,108 @@ function validatePattern(pattern: string, field: string): MockValidationIssue[] 
   return issues
 }
 
+function isBodyFieldValueless(op: string): boolean {
+  return op === 'exists' || op === 'notExists'
+}
+
+/** Body 正则：搜索式编译（不加锚点），长度与回溯风险单独一套码 */
+function validateBodyRegex(pattern: string, field: string): MockValidationIssue[] {
+  if (pattern.length > MOCK_MAX_PATTERN_LENGTH) {
+    return [{ code: 'bodyRegexTooLong', field }]
+  }
+  if (UNSAFE_REGEX_RES.some(reg => reg.test(pattern))) {
+    return [{ code: 'bodyRegexUnsafe', field }]
+  }
+  try {
+    new RegExp(pattern)
+  } catch (err) {
+    return [{ code: 'bodyRegexInvalid', field }]
+  }
+  return []
+}
+
+/** 段数按 `.` 与 `[` 切分计；只在长度检查之后用于深度上限 */
+function bodyPathSegmentCount(path: string): number {
+  return path.split(/[.[]/).filter(it => it !== '').length
+}
+
+function validateBodyCondition(condition: MockBodyCondition, mode: MockBodyMode,
+  field: string): MockValidationIssue[] {
+  if (mode === 'text') {
+    const item = condition as Partial<{ op: string; value: string }>
+    if (!(MOCK_BODY_TEXT_OPERATORS as readonly string[]).includes(String(item?.op))) {
+      return [{ code: 'queryOperatorInvalid', field: `${field}.op` }]
+    }
+    const value = item?.value == null ? '' : String(item.value)
+    if (item.op === 'equals') {
+      // equals 允许空串；长度上限只约束文本方式
+      return value.length > MOCK_MAX_BODY_TEXT_LENGTH
+        ? [{ code: 'queryValueMissing', field: `${field}.value`, detail: 'tooLong' }]
+        : []
+    }
+    if (value === '') return [{ code: 'queryValueMissing', field: `${field}.value` }]
+    if (item.op === 'regex') return validateBodyRegex(value, `${field}.value`)
+    return value.length > MOCK_MAX_BODY_TEXT_LENGTH
+      ? [{ code: 'queryValueMissing', field: `${field}.value`, detail: 'tooLong' }]
+      : []
+  }
+
+  const item = condition as Partial<{ path: string; key: string; op: string; value: string }>
+  if (mode === 'json') {
+    const path = typeof item?.path === 'string' ? item.path : ''
+    if (path.trim() === '') return [{ code: 'queryValueMissing', field: `${field}.path` }]
+    if (path.length > MOCK_MAX_BODY_PATH_LENGTH || bodyPathSegmentCount(path) > MOCK_MAX_BODY_PATH_DEPTH) {
+      return [{ code: 'bodyPathTooLong', field: `${field}.path` }]
+    }
+    if (!MOCK_BODY_JSON_PATH_REG.test(path)) {
+      return [{ code: 'bodyPathInvalid', field: `${field}.path` }]
+    }
+  } else {
+    const key = typeof item?.key === 'string' ? item.key : ''
+    if (key.trim() === '') return [{ code: 'queryValueMissing', field: `${field}.key` }]
+  }
+
+  if (!isBodyFieldOperator(String(item?.op))) {
+    return [{ code: 'queryOperatorInvalid', field: `${field}.op` }]
+  }
+  if (isBodyFieldValueless(String(item.op))) return []
+
+  const value = item?.value == null ? '' : String(item.value)
+  if (item.op === 'regex') {
+    if (value === '') return [{ code: 'queryValueMissing', field: `${field}.value` }]
+    return validateBodyRegex(value, `${field}.value`)
+  }
+  // equals 允许空串：区分表单 `key=` 与缺键，JSON 用于匹配 ""
+  return []
+}
+
+/**
+ * Body 校验：旧 `{mode:'ignore'}` 直接放行（读库容错），
+ * 关闭状态仍校验条件行——重新打开时不至于把坏行带进判定。
+ */
+function validateBodyMatch(body: MockBodyMatch, fieldPrefix: string): MockValidationIssue[] {
+  if (body == null) return []
+  const mode = String(body.mode ?? '')
+  if (mode === 'ignore') return []
+  if (!(MOCK_BODY_MODES as readonly string[]).includes(mode)) {
+    return [{ code: 'bodyModeInvalid', field: `${fieldPrefix}.mode` }]
+  }
+
+  const issues: MockValidationIssue[] = []
+  if (body.multiValue !== 'any' && body.multiValue !== 'all') {
+    issues.push({ code: 'queryOperatorInvalid', field: `${fieldPrefix}.multiValue` })
+  }
+  if (body.conditions != null && !Array.isArray(body.conditions)) {
+    issues.push({ code: 'queryOperatorInvalid', field: `${fieldPrefix}.conditions` })
+    return issues
+  }
+  const conditions = Array.isArray(body.conditions) ? body.conditions : []
+  for (let i = 0; i < conditions.length; i++) {
+    issues.push(...validateBodyCondition(conditions[i], mode as MockBodyMode, `${fieldPrefix}.conditions[${i}]`))
+  }
+  return issues
+}
+
 /**
  * `ignoreAllowed` 为 false 时显式拒绝忽略档：Header 侧本期没有忽略语义，
  * 报既有 `queryOperatorInvalid` 而不是新增一码——Header 与 Query 共用这颗码。
@@ -293,9 +403,7 @@ export function validateMatchRule(match: MockMatchRule, fieldPrefix: string = 'm
     }
   }
 
-  if (match.body != null && match.body.mode !== 'ignore') {
-    issues.push({ code: 'bodyModeUnsupported', field: `${fieldPrefix}.body.mode` })
-  }
+  issues.push(...validateBodyMatch(match.body, `${fieldPrefix}.body`))
 
   if (match.priority != null && (!Number.isInteger(Number(match.priority)) || !Number.isFinite(Number(match.priority)))) {
     issues.push({ code: 'priorityInvalid', field: `${fieldPrefix}.priority` })
@@ -311,6 +419,33 @@ function pathForFingerprint(match: MockMatchRule): string {
 
 function tupleKey(tuple: Array<string | number>): string {
   return JSON.stringify(tuple)
+}
+
+function bodyTupleOf(condition: MockBodyCondition, mode: MockBodyMode): Array<string | number> {
+  const ignoreCase = condition.ignoreCase ? 1 : 0
+  if (mode === 'text') {
+    const item = condition as { op: string; value: string }
+    return ['text', item.op, item.value, ignoreCase]
+  }
+  if (mode === 'json') {
+    const item = condition as { path: string; op: string; value: string }
+    return ['json', item.path, item.op, isBodyFieldValueless(item.op) ? '' : item.value, ignoreCase]
+  }
+  const item = condition as { key: string; op: string; value: string }
+  return ['form', item.key, item.op, isBodyFieldValueless(item.op) ? '' : item.value, ignoreCase]
+}
+
+/**
+ * 指纹的 Body 槽位：关闭或无有效条件写 `"ignore"`，与旧版逐字节一致。
+ * 取值必须由 `hasBodyConditions` 决定，不能直接写 `body.mode`。
+ */
+function bodySlotOf(normalized: MockMatchRule): string | Array<unknown> {
+  if (!hasBodyConditions(normalized)) return 'ignore'
+  const tuples = normalized.body.conditions
+    .filter(it => isBodyConditionComplete(it, normalized.body.mode))
+    .map(it => bodyTupleOf(it, normalized.body.mode))
+    .sort((a, b) => tupleKey(a) < tupleKey(b) ? -1 : tupleKey(a) > tupleKey(b) ? 1 : 0)
+  return ['match', normalized.body.mode, normalized.body.multiValue, tuples]
 }
 
 /**
@@ -349,7 +484,7 @@ export function canonicalMatch(match: MockMatchRule): string {
     normalized.query.multiValue,
     queryConditions,
     headerConditions,
-    normalized.body.mode,
+    bodySlotOf(normalized),
   ])
 }
 
@@ -374,6 +509,62 @@ function normalizeHeaderCondition(condition: Partial<MockHeaderCondition>): Mock
     value: condition?.value == null ? '' : String(condition.value),
     ignoreCase: !!condition?.ignoreCase,
     source: condition?.source,
+  }
+}
+
+function normalizeBodyCondition(condition: Partial<MockBodyCondition> | null | undefined,
+  mode: MockBodyMode): MockBodyCondition {
+  const item = condition as Partial<{ path: string; key: string; op: string; value: string; ignoreCase: boolean }>
+  const ignoreCase = !!item?.ignoreCase
+  if (mode === 'json') {
+    const op = (MOCK_BODY_FIELD_OPERATORS as readonly string[]).includes(item?.op)
+      ? item.op as MockBodyFieldOperator
+      : 'equals'
+    return {
+      path: String(item?.path ?? ''),
+      op,
+      value: isBodyFieldValueless(op) ? '' : item?.value == null ? '' : String(item.value),
+      ignoreCase,
+    }
+  }
+  if (mode === 'form') {
+    const op = (MOCK_BODY_FIELD_OPERATORS as readonly string[]).includes(item?.op)
+      ? item.op as MockBodyFieldOperator
+      : 'equals'
+    return {
+      key: String(item?.key ?? ''),
+      op,
+      value: isBodyFieldValueless(op) ? '' : item?.value == null ? '' : String(item.value),
+      ignoreCase,
+    }
+  }
+  return {
+    op: (MOCK_BODY_TEXT_OPERATORS as readonly string[]).includes(item?.op)
+      ? item.op as MockBodyValueOperator
+      : 'equals',
+    value: item?.value == null ? '' : String(item.value),
+    ignoreCase,
+  }
+}
+
+/**
+ * 补齐 Body 默认值：旧 `{mode:'ignore'}` 与缺失归为关闭。
+ * 关闭时保留条件行，只有旧形态才整段丢弃。
+ */
+export function normalizeBodyMatch(body?: Partial<MockBodyMatch> | null): MockBodyMatch {
+  if (body == null || String((body as { mode?: string }).mode ?? '') === 'ignore') {
+    return createDefaultBodyMatch()
+  }
+  const mode = (MOCK_BODY_MODES as readonly string[]).includes(String(body.mode))
+    ? body.mode as MockBodyMode
+    : 'text'
+  return {
+    enabled: body.enabled === true,
+    mode,
+    conditions: Array.isArray(body.conditions)
+      ? body.conditions.map(it => normalizeBodyCondition(it, mode))
+      : [],
+    multiValue: body.multiValue === 'all' ? 'all' : 'any',
   }
 }
 
@@ -427,7 +618,7 @@ export function normalizeMatchRule(match: Partial<MockMatchRule>): MockMatchRule
         ? headers.conditions.map(it => normalizeHeaderCondition(it))
         : [],
     },
-    body: { mode: 'ignore' },
+    body: normalizeBodyMatch(match?.body),
     priority: match?.priority == null || !Number.isFinite(Number(match.priority)) ? null : Number(match.priority),
     enabled: match?.enabled !== false,
     derivation: normalizeDerivation(match?.derivation),

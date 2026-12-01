@@ -1,14 +1,15 @@
 import { ProxyMock } from '@shared/proxy.models'
 import type {
-  MockHeaderCondition, MockMatchLevel, MockMatchOrdering, MockMatchRule, MockMatchSuggestion, MockQueryCondition,
-  MockQueryMatch, MockQueryOperator,
+  MockBodyCondition, MockBodyMatch, MockBodyMode, MockHeaderCondition, MockMatchLevel, MockMatchOrdering,
+  MockMatchRule, MockMatchSuggestion, MockQueryCondition, MockQueryMatch, MockQueryOperator,
 } from '@shared/mock.models'
 import {
-  MOCK_ANY_METHOD, MOCK_HIGH_RISK_KEYS, MOCK_METHODS, MOCK_MATCH_LEVELS, MOCK_PATH_TYPES,
-  MOCK_QUERY_OPERATORS, MOCK_SEMANTIC_KEYS, createDefaultMatch, ignoredKeysOf, isValuelessOperator,
+  MOCK_ANY_METHOD, MOCK_BODY_FIELD_OPERATORS, MOCK_BODY_MODES, MOCK_BODY_TEXT_OPERATORS, MOCK_HIGH_RISK_KEYS,
+  MOCK_METHODS, MOCK_MATCH_LEVELS, MOCK_PATH_TYPES, MOCK_QUERY_OPERATORS, MOCK_SEMANTIC_KEYS, createDefaultBodyMatch,
+  createDefaultMatch, ignoredKeysOf, isValuelessOperator,
   levelOf, normalizeHost, ignoreRowsOf,
 } from '@shared/mock.models'
-import { normalizeMatchRule } from '@shared/mock.validation'
+import { normalizeBodyMatch, normalizeMatchRule } from '@shared/mock.validation'
 import { parseLooseUrl, PLACEHOLDER_HOSTNAME } from '@shared/url'
 
 // 匹配 Tab 的纯展示工具：档位切换、摘要与差异预览都在渲染层完成，
@@ -18,6 +19,9 @@ export const MATCH_LEVELS = MOCK_MATCH_LEVELS
 export const MATCH_METHODS = MOCK_METHODS
 export const PATH_TYPES = MOCK_PATH_TYPES
 export const QUERY_OPERATORS = MOCK_QUERY_OPERATORS
+export const BODY_MODES = MOCK_BODY_MODES
+export const BODY_TEXT_OPERATORS = MOCK_BODY_TEXT_OPERATORS
+export const BODY_FIELD_OPERATORS = MOCK_BODY_FIELD_OPERATORS
 export const RISK_KEYS = new Set<string>(MOCK_HIGH_RISK_KEYS)
 export const SEMANTIC_KEYS = new Set<string>(MOCK_SEMANTIC_KEYS)
 
@@ -92,6 +96,13 @@ export function ensureRecordMatch(record: ProxyMock.MockRecord): MockMatchRule |
     source: 'manual',
   })
   return record.match
+}
+
+/** 老记录可能只有 `{mode:'ignore'}` 或没有 body：进匹配 Tab 前补齐目标结构，关闭状态也保留条件行 */
+export function ensureBodyMatch(match: MockMatchRule | null | undefined): MockBodyMatch | null {
+  if (match == null) return null
+  match.body = normalizeBodyMatch(match.body)
+  return match.body
 }
 
 export function summaryOf(record: ProxyMock.MockRecord): MatchSummary | null {
@@ -418,6 +429,52 @@ export function addHeaderCondition(match: MockMatchRule, name: string = ''): Moc
   // 与 addQueryCondition 同款：合表后两类新行都落在列表开头，切换位置也才有同一归宿
   match.headers.conditions.unshift(condition)
   return condition
+}
+
+/** 新增行默认运算符：文本 `contains`、JSON/表单 `equals`（与查询条件表同一套控件与间距） */
+export function addBodyCondition(match: MockMatchRule): MockBodyCondition {
+  const body = match.body ?? (match.body = createDefaultBodyMatch())
+  const condition: MockBodyCondition = body.mode === 'json'
+    ? { path: '', op: 'equals', value: '' }
+    : body.mode === 'form'
+      ? { key: '', op: 'equals', value: '' }
+      : { op: 'contains', value: '' }
+  body.conditions.unshift(condition)
+  return condition
+}
+
+export function removeBodyCondition(match: MockMatchRule, condition: MockBodyCondition): void {
+  const conditions = match.body?.conditions
+  if (conditions == null) return
+  const index = conditions.indexOf(condition)
+  if (index >= 0) conditions.splice(index, 1)
+}
+
+/** 切换方式即清空旧行：三种方式的行结构不同，留着只会让判定读到上一个方式的字段 */
+export function switchBodyMode(match: MockMatchRule, mode: MockBodyMode): void {
+  const body = match.body ?? (match.body = createDefaultBodyMatch())
+  if (body.mode === mode) return
+  body.mode = mode
+  body.conditions = []
+}
+
+export function bodyOperatorKeys(mode: MockBodyMode): readonly string[] {
+  return mode === 'text' ? BODY_TEXT_OPERATORS : BODY_FIELD_OPERATORS
+}
+
+export function bodyOperatorNeedsValue(op: string): boolean {
+  return op !== 'exists' && op !== 'notExists'
+}
+
+export function bodyKeyOf(condition: MockBodyCondition, mode: MockBodyMode): string {
+  if (mode === 'json') return (condition as { path?: string }).path ?? ''
+  if (mode === 'form') return (condition as { key?: string }).key ?? ''
+  return ''
+}
+
+export function setBodyKey(condition: MockBodyCondition, mode: MockBodyMode, value: string): void {
+  if (mode === 'json') (condition as { path: string }).path = value
+  else if (mode === 'form') (condition as { key: string }).key = value
 }
 
 /**

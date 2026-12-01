@@ -6,7 +6,7 @@ import { MockError } from '@shared/mock.errors'
 import { MOCK_SHARE_MANIFEST_FILE, MOCK_SHARE_WEBDAV_LEVELS, shareErrorDetailOf } from '@shared/mock.share'
 import type { MockShareCapabilityReading, MockShareWebDavLevel } from '@shared/mock.share'
 import { MOCK_SHARE_CREDENTIAL_DIR } from '@shared/mock.share.credential'
-import type { MockShareCredential } from '@shared/mock.share.credential'
+import type { MockShareWebDavCredential } from '@shared/mock.share.credential'
 import { USER_DATA_DIR } from '../constants'
 import type { MockShareWebDavClient, MockShareWebDavMethod } from './mock.share.webdav'
 import { normalizeShareWebDavBase } from './mock.share.webdav'
@@ -182,7 +182,7 @@ export function shareCapabilityPathOf(runtime: MockShareCapabilityRuntime = {}):
  * 一组候选地址与账号，可以算出键来核对；它防的是「从文件出发反推这是谁」，不是「对着名单验票」。
  * 所以 §5.2 那句「没有能被反推到具体人的账号身份」只能读作「不含明文」，界面与使用说明不许写成「不可逆」。
  */
-export function shareCapabilityKeyOf(credential: Pick<MockShareCredential, 'baseUrl' | 'username'>,
+export function shareCapabilityKeyOf(credential: Pick<MockShareWebDavCredential, 'baseUrl' | 'username'>,
   base?: string): string {
   const normalized = new URL(normalizeShareWebDavBase(base ?? credential.baseUrl))
   const source = [MOCK_SHARE_CAPABILITY_TAG, `${normalized.origin}${normalized.pathname}${normalized.search}`,
@@ -376,7 +376,7 @@ function freshWithin(record: MockShareCapabilityRecord, now: number): boolean {
   return now - record.probedAt <= MOCK_SHARE_CAPABILITY_TTL_MS
 }
 
-export function createShareWebDavCapability(credential: MockShareCredential, client: MockShareWebDavClient,
+export function createShareWebDavCapability(credential: MockShareWebDavCredential, client: MockShareWebDavClient,
   runtime: MockShareCapabilityRuntime = {}): MockShareWebDavCapability {
   const dir = runtime.dir ?? path.dirname(shareCapabilityPathOf())
   const now = runtime.now ?? Date.now

@@ -201,6 +201,62 @@ function checkGuardrails() {
   return '护栏 6 项通过'
 }
 
+// Body 判定护栏（PRD §4.1 延迟目标）：1,000 条记录、100KB 正文、10 条进入 Body 判定。
+// 同一请求对象复用，验证的正是 `bodyViewOf` 的 WeakMap 去重与搜索式正则的常数开销。
+function checkBodyCost() {
+  const candidates: CompiledMatchRecord[] = []
+  for (let index = 0; index < 10; index++) {
+    const match = makeMatch({ method: 'POST', path: '/v1/body-bench', pathType: 'exact' })
+    match.body = {
+      enabled: true, mode: 'text', multiValue: 'any',
+      conditions: [{ op: 'regex', value: '"orderNo":"SO\\d+"', ignoreCase: false }],
+    }
+    const compiled = compileRecord(makeRecord({ name: `body-${index}`, match }))
+    assert.ok(compiled != null, 'Body 规则应能编译')
+    candidates.push(compiled)
+  }
+
+  const payload = Buffer.from(`{"orderNo":"SO20261115001","note":"${'x'.repeat(100 * 1024)}"}`)
+  const request = normalizeRequest({
+    method: 'POST', url: '/v1/body-bench',
+    headers: { 'content-type': 'application/json' }, body: payload,
+  })
+
+  const timings: number[] = []
+  for (let index = 0; index < WARMUP + 2000; index++) {
+    const started = performance.now()
+    const hit = findBestMatch(candidates, request)
+    const elapsed = performance.now() - started
+    if (index < WARMUP) continue
+    assert.ok(hit != null, 'Body 条件应命中')
+    timings.push(elapsed)
+  }
+
+  const body = stats(timings)
+  console.log(`\n[Body 文本 regex · 100KB 正文 · 10 条判定 · 2,000 次] p50=${format(body.p50)} p95=${format(body.p95)} p99=${format(body.p99)} max=${format(body.max)} ms`)
+  assert.ok(body.p95 <= 5, `Body 判定 p95 ${format(body.p95)}ms > 5ms`)
+
+  // 未命中：同路径 10 条都进 Body 判定但正则不中，PRD 的未命中预算是不超过 8ms
+  const missRequest = normalizeRequest({
+    method: 'POST', url: '/v1/body-bench',
+    headers: { 'content-type': 'application/json' }, body: Buffer.from('x'.repeat(100 * 1024)),
+  })
+  const missTimings: number[] = []
+  for (let index = 0; index < WARMUP + 2000; index++) {
+    const started = performance.now()
+    const hit = findBestMatch(candidates, missRequest)
+    const elapsed = performance.now() - started
+    if (index < WARMUP) continue
+    assert.equal(hit, null, '正文不满足条件时不得命中')
+    missTimings.push(elapsed)
+  }
+
+  const miss = stats(missTimings)
+  console.log(`[Body 文本 regex 未命中 · 100KB 正文 · 10 条判定 · 2,000 次] p50=${format(miss.p50)} p95=${format(miss.p95)} p99=${format(miss.p99)} max=${format(miss.max)} ms`)
+  assert.ok(miss.p95 <= 8, `Body 未命中 p95 ${format(miss.p95)}ms > 8ms`)
+  return 'Body 判定 2 项通过'
+}
+
 function checkEngineeringGuards() {
   const cacheSource = readFileSync(path.join(ROOT, 'src/main/service/mock.cache.ts'), 'utf8')
   const matchBody = cacheSource.slice(
@@ -258,6 +314,7 @@ function main() {
   }
 
   console.log(`\n${checkGuardrails()}`)
+  console.log(`${checkBodyCost()}`)
   console.log(`${checkEngineeringGuards()}`)
   console.log(`\n阈值：1k 命中 p95 ≤ 1ms / miss p95 ≤ 3ms / 整体 p95 ≤ 5ms；5k 命中 ≤ 3ms / miss ≤ 8ms`)
 

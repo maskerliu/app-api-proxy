@@ -4,7 +4,7 @@ import { registerHooks } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
 import { describe, it } from 'node:test'
-import { MOCK_PACK_FORMAT, MOCK_PACK_VERSION } from '@shared/mock.pack'
+import { MOCK_PACK_FORMAT, MOCK_PACK_VERSION, MOCK_PACK_VERSION_BODY } from '@shared/mock.pack'
 import { makeMatch } from '../unit/fixtures'
 
 // R4C-31 的往返那半边：PRD 4.4.8 的 AC-R4-01 写的是「导出再导入到新机器，记录/变体/匹配规则/当前变体完全一致」，
@@ -300,6 +300,45 @@ describe('往返·合并覆盖模式：内容换掉，时间戳与位置保持�
       { mode: 'merge', targetRuleId: targetId, conflict: 'overwrite' } as any)
     assert.deepEqual([again.updated.length, (await readAll(targetId))[0].match.enabled], [1, false],
       '库里那条本来就停用 → 覆盖之后仍停用')
+  })
+})
+
+describe('往返·Body 条件：含有效条件时包版本升 3，导入原样保留（AC-M02-26）', () => {
+  function bodySeeds() {
+    const match: any = makeMatch({
+      method: 'POST', host: 'api.demo.com', path: '/v1/body-order', enabled: true,
+    })
+    match.body = {
+      enabled: true, mode: 'json', multiValue: 'all',
+      conditions: [
+        { path: 'data.amount', op: 'equals', value: '199', ignoreCase: false },
+        { path: 'data.orderNo', op: 'exists', value: '', ignoreCase: false },
+      ],
+    }
+    return [seed('rec_body', '下单-带 Body 条件', match,
+      { statusCode: 201, headers: {}, body: '{"ok":true}', bodyType: 'json', delayMs: 0 })]
+  }
+
+  it('导出版本为 3，条件往返一致，再导出仍是 3', async () => {
+    const ruleId = await newScene('Body 往返场景', bodySeeds())
+    const first = await assembleMockPack(repo, { scope: 'rule', ruleId } as any)
+    assert.equal(JSON.parse(first.content).version, MOCK_PACK_VERSION_BODY,
+      '含有效 Body 条件必须升到 v3，否则旧客户端会静默丢条件')
+
+    await repo.delete(ruleId)
+    const result = await importMockPack(repo, first.content, { mode: 'new' } as any)
+    assert.deepEqual([result.created.length, result.failed.length], [1, 0])
+
+    const second = await assembleMockPack(repo, { scope: 'rule', ruleId: result.ruleIds[0] } as any)
+    const pack = JSON.parse(second.content)
+    assert.equal(pack.version, MOCK_PACK_VERSION_BODY, '导入后再导出仍要标 v3')
+    assert.deepEqual(pack.rules[0].records[0].match.body, {
+      enabled: true, mode: 'json', multiValue: 'all',
+      conditions: [
+        { path: 'data.amount', op: 'equals', value: '199', ignoreCase: false },
+        { path: 'data.orderNo', op: 'exists', value: '', ignoreCase: false },
+      ],
+    }, 'Body 条件逐字段往返，不降级为忽略')
   })
 })
 

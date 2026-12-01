@@ -6,7 +6,7 @@ import {
   MOCK_SHARE_MAX_REDIRECTS, MOCK_SHARE_READ_TIMEOUT, shareErrorDetailOf,
 } from '@shared/mock.share'
 import type { MockShareStage } from '@shared/mock.share'
-import type { MockShareCredential } from '@shared/mock.share.credential'
+import type { MockShareWebDavCredential } from '@shared/mock.share.credential'
 import { abortIfRequested, shareAbortError, toShareError } from './mock.share'
 
 /**
@@ -280,7 +280,7 @@ export interface MockShareWebDavClient {
     Promise<MockShareWebDavResponse>
 }
 
-export function createShareWebDavClient(credential: MockShareCredential, runtime: MockShareWebDavRuntime = {}): MockShareWebDavClient {
+export function createShareWebDavClient(credential: MockShareWebDavCredential, runtime: MockShareWebDavRuntime = {}): MockShareWebDavClient {
   const base = normalizeShareWebDavBase(credential.baseUrl)
   // Basic 是预防式带的（不需要先吃一次 401 再重发）：`curl -u` 就是这个行为，坚果云的 challenge 也是 Basic。
   // 代价是端点若要 Digest，我们会多发一次注定失败的请求；收益是正常路径每个请求少一个来回，
@@ -379,7 +379,7 @@ export function toShareWebDavError(err: unknown, signal?: AbortSignal): MockErro
  *    `net` 自己在 `write()` 收尾时补长度（实测 196,608 字节分三次写，服务端收到的长度与 `transfer-encoding` 都对）；
  * ④ 超 `maxBytes` 在链路上断流，正文不必整个进内存。
  */
-const defaultShareWebDavTransport: MockShareWebDavTransport = (request, { signal, maxBytes }) =>
+export const defaultShareWebDavTransport: MockShareWebDavTransport = (request, { signal, maxBytes }) =>
   new Promise<MockShareWebDavResponse>((resolve, reject) => {
     // `Buffer[]` 与收尾那处 `as unknown as Uint8Array[]` 沿用 `proxy.service.ts` 记同一笔账的写法：
     // 这版 @types/node 里 `Buffer` 与 `Uint8Array` 在 `ArrayBufferLike` 那一层互不兼容，

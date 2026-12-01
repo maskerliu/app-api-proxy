@@ -31,6 +31,29 @@ export default {
     requestBody: '请求体',
     responseHeader: '响应头',
     responseBody: '响应数据',
+    bodySizeTip: '请求体 / 响应体字节数',
+    timing: {
+      title: '耗时分解',
+      reused: '连接复用',
+      incomplete: '请求未完整结束，仅展示已采集的阶段',
+      connection: '连接建立',
+      send: '请求发送',
+      wait: '上游等待',
+      download: '响应下载',
+      overhead: '代理开销',
+      dns: 'DNS',
+      tcp: 'TCP',
+      tls: 'TLS',
+      total: '总耗时',
+      reason: {
+        connection: '主因在连接建立（{ms}ms，占 {percent}%），网络或 DNS 可能较慢',
+        wait: '主因在上游等待（{ms}ms，占 {percent}%），上游处理或网络往返较慢',
+        transfer: '主因在传输（{ms}ms，占 {percent}%），请求发送或响应下载较慢',
+        overhead: '主因在代理开销（{ms}ms，占 {percent}%），读请求体、规则匹配或记录推送占用了时间',
+        none: '各段较接近，无单一主因'
+      },
+      note: '启发式判断，不能替代服务端指标或链路诊断'
+    },
     delay: '延迟',
     delayHint: '设备级延迟；Mock 响应里单独设置的延迟会覆盖它',
     delayPlaceholder: '0–60000',
@@ -250,6 +273,12 @@ export default {
         bodyType: '响应体类型不合法',
         bodyEncoding: '响应体编码不合法',
         bodyModeUnsupported: '当前版本只支持忽略Body匹配',
+        bodyModeInvalid: 'Body匹配方式不合法',
+        bodyPathInvalid: 'Body字段路径不合法，只支持标识符与数组下标',
+        bodyPathTooLong: 'Body字段路径过长或层级过深',
+        bodyRegexInvalid: 'Body正则表达式不合法',
+        bodyRegexTooLong: 'Body正则超过长度限制',
+        bodyRegexUnsafe: 'Body正则包含高风险写法',
         headerNameInvalid: 'Header名称不合法',
         headerValueInvalid: 'Header值不能包含换行',
         hostInvalid: 'Host格式不合法',
@@ -465,8 +494,8 @@ export default {
         ignore: '忽略'
       },
       pathParameterized: '已参数化：{original} → {path}',
-      restorePath: '还原 Path',
-      queryMode: 'Query 参数参与匹配',
+      restorePath: '还原Path',
+      queryMode: 'Query匹配',
       queryModeOn: '开启后按下面的条件逐个校验，运算符选「忽略」的键不比存在也不比取值',
       queryModeOff: '关闭后，Query 参数一律不参与匹配，条件表里的 Query 行（含忽略行）都不生效',
       ignoreSource: {
@@ -489,15 +518,40 @@ export default {
       querySuggest: '录制请求里的Query：',
       queryAllowExtra: '允许额外Query参数',
       queryAllowExtraHint: '关闭后，额外参数视为未命中',
-      queryMultiValue: '多值语义',
+      multiValue: '多值语义',
       multiAny: '任一匹配',
       multiAll: '全部匹配',
       headerName: 'Header名称',
       priority: '优先级',
       priorityHint: '数字越大越优先',
-      priorityAuto: '关闭后，按 Path 具体度 → 条件数 → 最近更新排序',
+      priorityAuto: '关闭后，按Path具体度 → 条件数 → 最近更新排序',
       bodyLabel: 'Body',
       bodyHint: '当前版本不参与匹配',
+      bodyParticipate: 'Body匹配',
+      bodyModes: {
+        text: '文本',
+        json: 'JSON 字段',
+        form: '表单字段'
+      },
+      bodyModeHint: {
+        text: '按整段正文匹配，支持等于、包含、正则',
+        json: '按 JSON 路径读取字段值',
+        form: '按 application/x-www-form-urlencoded 解析字段'
+      },
+      bodyModeSwitchConfirm: '切换匹配方式会清空现有 Body 条件，确定吗？',
+      bodyConditionEmpty: '暂无 Body 条件，添加后才会参与匹配',
+      bodyOp: {
+        equals: '等于',
+        contains: '包含',
+        regex: '正则',
+        exists: '存在',
+        notExists: '不存在'
+      },
+      bodyJsonPath: '字段路径',
+      bodyFormKey: '字段名',
+      bodyDisabledHint: '不参与匹配，条件保留',
+      testBody: '请求体',
+      testBodyTooLarge: '请求体超过1MB，无法用于测试',
       test: '用当前请求测试匹配',
       testUrlPlaceholder: '完整请求URL',
       testRun: '测试',
@@ -505,7 +559,8 @@ export default {
       testUrlRequired: '请输入请求URL',
       testFailed: '匹配测试失败',
       testNotEnabled: '未获得匹配结果，请确认规则已保存',
-      testHit: '命中「{record}」· {level}',
+      testHitUrl: '命中「{record}',
+      testHitLevel: '」· {level}',
       testIgnored: '已忽略参数：{keys}',
       testOrdering: '排序依据：{value}',
       ignored: '已忽略',
@@ -562,11 +617,15 @@ export default {
         host: 'Host',
         path: 'Path',
         query: 'Query',
-        header: 'Header'
+        header: 'Header',
+        body: 'Body'
       },
       detail: {
         conditionMismatch: '条件值不匹配',
-        extraKeys: '存在额外参数'
+        extraKeys: '存在额外参数',
+        bodyOversize: '请求体超过1MB',
+        bodyUnreadable: '请求体无法解码为文本',
+        bodyParseFailed: '请求体不是合法 JSON'
       }
     },
     global: {
@@ -623,7 +682,6 @@ export default {
     },
     share: {
       title: '备份与共享',
-      // 只说「去掉凭证头」，不说「已脱敏可放心分享」：正文里的业务数据这一期一概不清洗
       scopeNote: '把全部场景备份到一个目录，或从订阅地址同步；备份只去掉请求头里的凭证，不清洗正文',
       // 关窗按钮与「取消备份」是两个动作，共用「取消」那个字面会在同一行里读出两枚同名按钮；
       // 那枚浮标则是备份进行中把弹窗找回来入口（关掉弹窗不等于取消任务，与导出同款）
@@ -634,36 +692,45 @@ export default {
       dirLabel: '备份目录',
       noDir: '尚未选择目录',
       pickDir: '选择目录',
-      // 这一句是本档唯一交代「这个目录跟本程序的存储是什么关系」的地方：档位名与格名同字面之后，
-      // 剩下的歧义不是「叫什么」而是「规则搬不搬走」——只读读数与按钮都不回答它，所以常驻而不是失败时才出现。
+      clearDir: '清除',
       dirNote: '这个目录只放备份出来的文件，你正在用的规则不存在这里；恢复是把文件读回来写进库，不是把这里当数据目录用',
       urlLabel: '订阅地址',
       urlPlaceholder: 'https://…/rules.json',
       urlInsecure: '明文 http 只宜用于局域网，地址里不要带口令',
       applyUrl: '应用',
-      // WebDAV 那三格与能力等级（技术设计 §7、§5.3、§9）。地址、账号、口令三件全在 credential.enc，
-      // 配置文件里只有通道名一个字段，所以这几句是唯一对用户交代「存哪儿」的地方。
-      // 档名从「网盘」换成「云备份」：与「备份目录」「订阅地址」排成一列时说的是同一件事——备份写到哪儿。
-      // 协议名仍留在字面里：这一档只认 WebDAV，而错误文案是按状态码归因的（401 与 403 各有各的说法，
-      // AC-C-21 钉的就是它们不许共用一句），说不出「这台端点根本不是 WebDAV」，界面上只有这个字面交代得出前提。
       channelWebdav: '云备份(WebDAV)',
       webdavUrlLabel: '服务地址',
       webdavUrlPlaceholder: 'https://…/dav/AppApiProxy',
       webdavUserLabel: '账号',
       webdavUserPlaceholder: '网盘账号，多为邮箱',
       webdavSecretLabel: '口令',
-      // 「已保存 · 更换」是 §9 定死的字面：这一格显示的一向是用户正在打的字，绝不是把存好的口令读回来
       webdavSecretSaved: '已保存 · 更换',
       webdavSave: '保存凭据',
       webdavClear: '清除',
-      // 口令那一格的说明在「存过 / 没存过」两态各只有一句，两句都自带存储承诺（技术设计 §7 那句基线逐字保留）：
-      // 原先承诺单独占一行、留空语义占按钮行那一枚 span，已存态并排两句说的都是同一份口令的去向，读起来像两份承诺。
-      // 2026-11-28 并成一把键一句，渲染点也只剩一个（不带显示条件：没存过的那一态更需要「存哪儿」这句话）。
-      // §7 要求「密钥链不可用」那一态必须常驻说清，这条现在由两句各自的末 clause 承担——两把键都得带着它，
-      // 否则并掉渲染点就等于把那一站的信息一起并掉（2026-11-27 D-B11 认下的代价仍是那一句：不再有「不会保存」的字面）。
       webdavCredAskNote: '口令只以本机密钥链加密保存，不上传、不进配置文件；三格一起保存、口令留空等于还没填；换机器、换用户或密钥链不可用后要重新输入',
       webdavCredKeptNote: '口令只以本机密钥链加密保存，不上传、不进配置文件；只改地址时口令留空即保持原值，账号不回读、保存时仍要输一遍；换机器、换用户或密钥链不可用后要重新输入',
       webdavAppPassword: '口令要用网盘自己生成的第三方应用授权密码，不是登录密码',
+      channelS3: '对象存储(S3)',
+      s3EndpointLabel: '服务地址',
+      s3EndpointPlaceholder: 'https://<account>.r2.cloudflarestorage.com',
+      s3RegionLabel: '区域',
+      s3RegionPlaceholder: 'R2 填 auto，AWS 填桶所在区域',
+      s3BucketLabel: '存储桶',
+      s3BucketPlaceholder: '桶名',
+      s3PrefixLabel: '前缀',
+      s3PrefixPlaceholder: '可空，例如 appapi-mock',
+      s3PathStyleLabel: '使用 path-style 地址（R2 / MinIO 需要）',
+      s3AccessKeyLabel: 'Access Key',
+      s3AccessKeyPlaceholder: '控制台生成的 Access Key',
+      s3SecretLabel: 'Secret Key',
+      s3SecretPlaceholder: '控制台生成的 Secret Key',
+      s3SecretSaved: '已保存 · 更换',
+      s3Save: '保存凭据',
+      s3Clear: '清除',
+      s3ConfigNote: '端点、区域、桶与前缀是公开的地址信息，会随其他设置一起进配置文件；换机器后仍要重填 Access Key 与 Secret',
+      s3CredNote: 'Access Key 与 Secret 只在本机加密保存，不上传、不进配置文件；Secret 留空即保持原值（首次需填写），Access Key 不回读，保存时需重填',
+      s3FillRequired: '服务地址、区域、存储桶与 Access Key 都要填',
+      statusNoCredentialS3: '还需保存一次对象存储凭据，按钮已置灰',
       capabilityLabel: '能力等级',
       capabilityProbing: '正在探测…',
       capabilityUnknown: '未探测',
@@ -672,12 +739,10 @@ export default {
       levelAtomic: '原子',
       levelSemiAtomic: '半原子',
       levelNonAtomic: '非原子',
-      // 下面三句取自 §5.3「界面措辞」那一列，不是随手写的解释：L3 那句要常驻，因为它是这一档唯一的防线说明
       levelNoteAtomic: '与备份目录同款两步落盘，中断后备份位置仍是完整的旧版',
       levelNoteSemi: '这台端点重命名不保证互斥，已按备份目录的方式兜底',
       levelNoteNonAtomic: '非原子端点：中断可能留下需重做备份的文件',
       levelNoteUnknown: '还没探测这台端点，暂按非原子方式写入，点「测试连接」可探一次',
-      // 请求预算（§10）：只报这次要发几个，不写服务商额度——那个数字至今没有复测日期
       budgetValue: '预计写{files}个文件、发{requests}个请求',
       budgetByDefaultLevel: '按未探测端点的默认方式估',
       budgetNote: '请求数受网盘的速率限制，与体积配额是两回事；撞限时分成几次备份',
@@ -697,7 +762,7 @@ export default {
       oversizeNote: '{count}个场景超过32MB分片上限，不会备份',
       backupLabel: '立即备份',
       backupAction: '开始备份',
-      cancelAction: '取消',
+      cancelAction: '取消备份',
       backupWaiting: '正在开始…',
       backupLoading: '正在读取上次备份…',
       backupReadFailed: '上次备份信息读取失败',

@@ -1,6 +1,6 @@
 import { MockError } from '@shared/mock.errors'
 import { MOCK_SHARE_SCENE_DIR } from '@shared/mock.share'
-import type { MockShareCredential } from '@shared/mock.share.credential'
+import type { MockShareWebDavCredential } from '@shared/mock.share.credential'
 import { abortIfRequested, shareDigestOf } from './mock.share'
 import type { MockShareDirectoryChannel, MockShareReadResult } from './mock.share'
 import { MOCK_SHARE_PROBE_BODY, MOCK_SHARE_PROBE_NAMES, MOCK_SHARE_WEBDAV_CLEANUP_AS_DATA,
@@ -105,7 +105,7 @@ async function dropShareWebDavStaging(client: MockShareWebDavClient, staging: st
   }
 }
 
-export function createShareWebDavChannel(client: MockShareWebDavClient, credential: MockShareCredential,
+export function createShareWebDavChannel(client: MockShareWebDavClient, credential: MockShareWebDavCredential,
   runtime: MockShareWebDavChannelRuntime = {}): MockShareDirectoryChannel {
   const capability = runtime.capability ?? createShareWebDavCapability(credential, client)
 

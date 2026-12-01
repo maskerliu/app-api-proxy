@@ -1,5 +1,6 @@
 import type { ProxyMock } from '@shared/proxy.models'
-import type { MockMatchRule, MockMatchWarning, MockQueryMatch } from '@shared/mock.models'
+import type { MockBodyMatch, MockMatchRule, MockMatchWarning, MockQueryMatch } from '@shared/mock.models'
+import { hasBodyConditions, isBodyConditionComplete } from '@shared/mock.models'
 import { canonicalMatch, normalizeMatchRule } from '@shared/mock.validation'
 
 // 冲突扫描只在列表/保存时执行，绝不进入请求热路径。
@@ -48,6 +49,37 @@ function isSubset(source: Set<string>, target: Set<string>): boolean {
   return true
 }
 
+function bodySignature(body: MockBodyMatch): Set<string> {
+  const result = new Set<string>()
+  for (const condition of body.conditions ?? []) {
+    if (!isBodyConditionComplete(condition, body.mode)) continue
+    if (body.mode === 'json') {
+      const item = condition as { path: string; op: string; value: string; ignoreCase?: boolean }
+      result.add(`json\u0000${item.path}\u0000${item.op}\u0000${item.op === 'exists' || item.op === 'notExists' ? '' : item.value}\u0000${item.ignoreCase ? 1 : 0}`)
+    } else if (body.mode === 'form') {
+      const item = condition as { key: string; op: string; value: string; ignoreCase?: boolean }
+      result.add(`form\u0000${item.key}\u0000${item.op}\u0000${item.op === 'exists' || item.op === 'notExists' ? '' : item.value}\u0000${item.ignoreCase ? 1 : 0}`)
+    } else {
+      const item = condition as { op: string; value: string; ignoreCase?: boolean }
+      result.add(`text\u0000${item.op}\u0000${item.value}\u0000${item.ignoreCase ? 1 : 0}`)
+    }
+  }
+  return result
+}
+
+/**
+ * Body 覆盖判定：A 关闭时 Body 不构成约束；A 参与而 B 关闭则 A 更严；
+ * 同方式且 A 条件是 B 的子集才继续比较，`all` 对 `any` 视为更严。
+ */
+function bodyCovers(a: MockMatchRule, b: MockMatchRule): boolean {
+  if (!hasBodyConditions(a)) return true
+  if (!hasBodyConditions(b)) return false
+  if (a.body.mode !== b.body.mode) return false
+  if (!isSubset(bodySignature(a.body), bodySignature(b.body))) return false
+  if (a.body.multiValue === 'all' && b.body.multiValue === 'any') return false
+  return true
+}
+
 function isRepeat(a: MockMatchRule, b: MockMatchRule): boolean {
   return canonicalMatch(a) === canonicalMatch(b)
 }
@@ -65,6 +97,7 @@ function covers(a: MockMatchRule, b: MockMatchRule): boolean {
   if (a.query.allowExtra === false) return false
   if (!isSubset(conditionSignature(a.query), conditionSignature(b.query))) return false
   if (!isSubset(headerSignature(a), headerSignature(b))) return false
+  if (!bodyCovers(a, b)) return false
   return true
 }
 

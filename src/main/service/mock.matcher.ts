@@ -1,11 +1,12 @@
 import type { ProxyMock } from '@shared/proxy.models'
 import type {
-  MockExplainCondition, MockExplainDimension, MockExplainIgnoredKey, MockHeaderCondition, MockMatchDimensionName,
-  MockMatchExplain, MockMatchOrdering, MockMatchRule, MockMissDiagnostic, MockMissFailure, MockMissSuggestion,
-  MockQueryCondition, MockQueryOperator,
+  MockBodyCondition, MockBodyMode, MockExplainCondition, MockExplainDimension, MockExplainIgnoredKey,
+  MockHeaderCondition, MockMatchDimensionName, MockMatchExplain, MockMatchOrdering, MockMatchRule,
+  MockMissDiagnostic, MockMissFailure, MockMissSuggestion, MockQueryCondition, MockQueryOperator,
 } from '@shared/mock.models'
 import {
-  MOCK_ANY_METHOD, MOCK_MAX_PATH_LENGTH, MOCK_SENSITIVE_KEYS, ignoredKeysOf, normalizeHost,
+  MOCK_ANY_METHOD, MOCK_MAX_PATH_LENGTH, MOCK_SENSITIVE_KEYS, bodyConditionCountOf, ignoredKeysOf,
+  isBodyConditionComplete, normalizeHost,
 } from '@shared/mock.models'
 import { normalizeMatchRule } from '@shared/mock.validation'
 import { headerValuesOf, MOCK_HOST_HEADER } from '@shared/http-header'
@@ -13,6 +14,7 @@ import {
   decodeQueryPart, normalizePathname, pathSegments, PLACEHOLDER_BASE, queryParts, splitHostPort,
   stripTrailingSlash,
 } from '@shared/url'
+import { testBody } from './mock.body'
 
 // Matcher：只做 CPU 计算，不读库、不写库、不抛业务异常。
 // 热路径（testMatch / compare）不构造字符串；只有最终命中与 top-1 诊断才物化文案。
@@ -31,12 +33,15 @@ export interface NormalizedRequest {
   query: Map<string, NormalizedQueryValue>
   headers: Map<string, string[]>
   rawUrl: string
+  /** 请求体原文：Body 判定用，不落库、不写历史 */
+  body?: Buffer | string
 }
 
 export interface MatcherRequestInput {
   method?: string
   url: string
   headers?: Record<string, string | string[] | undefined>
+  body?: Buffer | string
 }
 
 interface PreparedCondition {
@@ -152,6 +157,7 @@ export function normalizeRequest(input: MatcherRequestInput): NormalizedRequest 
     query: parseQuery(rawUrl),
     headers,
     rawUrl,
+    body: input?.body,
   }
 }
 
@@ -266,6 +272,8 @@ function conditionSpecificityCount(match: MockMatchRule): number {
     if (match.query.allowExtra === false) count++
   }
   count += match.headers.conditions.length
+  // Body 只在参与且有有效条件时计入；关闭或空条件不改变排序
+  count += bodyConditionCountOf(match.body)
   return count
 }
 
@@ -386,23 +394,42 @@ export interface MatchCheck {
   path: boolean
   query: boolean
   header: boolean
+  body: boolean
+  /** false 表示前序维度失败、Body 未评估，诊断不得据此生成 Body 失败项 */
+  bodyEvaluated: boolean
 }
 
 export function checkRecord(compiled: CompiledMatchRecord, request: NormalizedRequest): MatchCheck {
   const method = methodMatches(compiled.method, request)
-  if (!method) return { passed: false, method, host: false, path: false, query: false, header: false }
+  if (!method) {
+    return { passed: false, method, host: false, path: false, query: false, header: false, body: false, bodyEvaluated: false }
+  }
 
   const host = hostMatches(compiled.host, request)
-  if (!host) return { passed: false, method, host, path: false, query: false, header: false }
+  if (!host) {
+    return { passed: false, method, host, path: false, query: false, header: false, body: false, bodyEvaluated: false }
+  }
 
   const path = compiled.testPath(request.path)
-  if (!path) return { passed: false, method, host, path, query: false, header: false }
+  if (!path) {
+    return { passed: false, method, host, path, query: false, header: false, body: false, bodyEvaluated: false }
+  }
 
   const query = testQuery(compiled, request)
-  if (!query) return { passed: false, method, host, path, query, header: false }
+  if (!query) {
+    return { passed: false, method, host, path, query, header: false, body: false, bodyEvaluated: false }
+  }
 
   const header = testHeaders(compiled, request)
-  return { passed: header, method, host, path, query, header }
+  if (!header) {
+    return { passed: false, method, host, path, query, header, body: false, bodyEvaluated: false }
+  }
+
+  const body = testBody(compiled.match.body, request)
+  return {
+    passed: body.passed, method, host, path, query, header,
+    body: body.passed, bodyEvaluated: body.evaluated,
+  }
 }
 
 // ---------------- 排序 ----------------
@@ -464,6 +491,41 @@ function actualHeader(request: NormalizedRequest, name: string): string {
   return values == null ? '(缺失)' : values.join(', ')
 }
 
+/** 解释与判定共用「有效条件行」顺序：testBody 的 index 也按这份过滤后的列表计 */
+function completeBodyConditions(match: MockMatchRule): MockBodyCondition[] {
+  return match.body.conditions.filter(it => isBodyConditionComplete(it, match.body.mode))
+}
+
+function bodyExpectedOf(condition: MockBodyCondition, mode: MockBodyMode): string {
+  if (mode === 'json') {
+    const item = condition as { path: string; op: string; value: string }
+    return item.op === 'exists' || item.op === 'notExists'
+      ? `${item.path} ${item.op}`
+      : `${item.path} ${item.op} ${item.value}`
+  }
+  if (mode === 'form') {
+    const item = condition as { key: string; op: string; value: string }
+    return item.op === 'exists' || item.op === 'notExists'
+      ? `${item.key} ${item.op}`
+      : `${item.key} ${item.op} ${item.value}`
+  }
+  const item = condition as { op: string; value: string }
+  return `${item.op} ${item.value}`
+}
+
+/** JSON 路径取末端键名脱敏；表单键本身就是末端 */
+function bodyLeafKey(key: string): string {
+  const matched = /([A-Za-z_$][A-Za-z0-9_$-]*)$/.exec(String(key ?? ''))
+  return matched?.[1] ?? key
+}
+
+function bodyActualOf(item: { key: string; actual?: string }): string | undefined {
+  // 文本方式不回显正文；JSON/表单按末端键名脱敏并截断
+  if (item.actual == null) return undefined
+  const masked = maskValue(bodyLeafKey(item.key), item.actual)
+  return masked.length > 200 ? masked.slice(0, 200) : masked
+}
+
 export function explainMatch(compiled: CompiledMatchRecord, request: NormalizedRequest,
   ordering: MockMatchOrdering, elapsedMs: number): MockMatchExplain {
   const match = compiled.match
@@ -507,6 +569,25 @@ export function explainMatch(compiled: CompiledMatchRecord, request: NormalizedR
   })
   if (headerPrepared.length > maxPerDimension) truncated = true
 
+  const bodyResult = testBody(match.body, request)
+  if (bodyResult.results.length > 0) {
+    const bodyConditions = completeBodyConditions(match)
+    bodyResult.results.slice(0, maxPerDimension).forEach(item => {
+      const condition = bodyConditions[item.index]
+      conditions.push({
+        dimension: 'body',
+        index: item.index,
+        key: item.key,
+        op: item.op as MockExplainCondition['op'],
+        passed: item.passed,
+        ignored: false,
+        expected: condition == null ? item.op : bodyExpectedOf(condition, match.body.mode),
+        actual: bodyActualOf(item),
+      })
+    })
+    if (bodyResult.results.length > maxPerDimension) truncated = true
+  }
+
   const dimensions: MockExplainDimension[] = [
     { dimension: 'method', passed: check.method },
     { dimension: 'host', passed: check.host },
@@ -522,6 +603,13 @@ export function explainMatch(compiled: CompiledMatchRecord, request: NormalizedR
       passed: check.header,
       matchedCount: conditions.filter(it => it.dimension === 'header' && it.passed).length,
       totalCount: conditions.filter(it => it.dimension === 'header').length,
+    },
+    {
+      dimension: 'body',
+      passed: check.body,
+      matchedCount: bodyResult.results.filter(it => it.passed).length,
+      totalCount: bodyResult.results.length,
+      reason: bodyResult.reason,
     },
   ]
 
@@ -592,7 +680,7 @@ function normalizedEditDistance(a: string, b: string): number {
 
 function failureSuggestion(dimension: MockMatchDimensionName): MockMissSuggestion {
   if (dimension === 'query' || dimension === 'header') return 'ignore-key'
-  if (dimension === 'method' || dimension === 'host' || dimension === 'path') return 'edit-record'
+  if (dimension === 'method' || dimension === 'host' || dimension === 'path' || dimension === 'body') return 'edit-record'
   return 'loosen'
 }
 
@@ -666,6 +754,48 @@ function buildFailures(compiled: CompiledMatchRecord, request: NormalizedRequest
         detail: 'conditionMismatch',
         suggestion: 'ignore-key',
       })
+    }
+  }
+  if (check.bodyEvaluated && !check.body) {
+    const bodyResult = testBody(match.body, request)
+    if (bodyResult.reason === 'tooLarge') {
+      failures.push({
+        dimension: 'body',
+        expected: '请求体 ≤1MB',
+        actual: `${bodyResult.bytes} 字节`,
+        detail: 'bodyOversize',
+        suggestion: 'edit-record',
+      })
+    } else if (bodyResult.reason === 'unreadable') {
+      failures.push({
+        dimension: 'body',
+        expected: '可解码文本',
+        actual: '(不可读)',
+        detail: 'bodyUnreadable',
+        suggestion: 'edit-record',
+      })
+    } else if (bodyResult.reason === 'parseFailed') {
+      failures.push({
+        dimension: 'body',
+        expected: '合法 JSON',
+        actual: '(解析失败)',
+        detail: 'bodyParseFailed',
+        suggestion: 'edit-record',
+      })
+    } else {
+      const failedIndex = bodyResult.results.findIndex(it => !it.passed)
+      const failed = bodyResult.results[failedIndex]
+      if (failed != null) {
+        const condition = completeBodyConditions(match)[failedIndex]
+        failures.push({
+          dimension: 'body',
+          key: failed.key,
+          expected: condition == null ? failed.op : bodyExpectedOf(condition, match.body.mode),
+          actual: bodyActualOf(failed) ?? '',
+          detail: 'conditionMismatch',
+          suggestion: 'edit-record',
+        })
+      }
     }
   }
   return failures

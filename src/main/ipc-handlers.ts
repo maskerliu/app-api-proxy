@@ -203,11 +203,11 @@ ipcMain.handle(MAIN_API_CMD.MockShareImport, (_, keys: string[], options: MockPa
 ipcMain.handle(MAIN_API_CMD.MockShareSetCredential, (_, input: MockShareCredentialInput) =>
   shareCall(() => bizContainer.get<MockShareCredentialStore>(IOC_TYPES.MockShareCredentialStore).set(input)))
 
-ipcMain.handle(MAIN_API_CMD.MockShareClearCredential, () =>
-  shareCall(() => bizContainer.get<MockShareCredentialStore>(IOC_TYPES.MockShareCredentialStore).clear()))
+ipcMain.handle(MAIN_API_CMD.MockShareClearCredential, (_, channel: 'webdav' | 's3') =>
+  shareCall(() => bizContainer.get<MockShareCredentialStore>(IOC_TYPES.MockShareCredentialStore).clear(channel)))
 
-ipcMain.handle(MAIN_API_CMD.MockShareCredentialState, () =>
-  shareCall(() => bizContainer.get<MockShareCredentialStore>(IOC_TYPES.MockShareCredentialStore).state()))
+ipcMain.handle(MAIN_API_CMD.MockShareCredentialState, (_, channel: 'webdav' | 's3') =>
+  shareCall(() => bizContainer.get<MockShareCredentialStore>(IOC_TYPES.MockShareCredentialStore).state(channel)))
 
 ipcMain.handle(MAIN_API_CMD.OpenDevTools, (_, args?: any) => {
   getAppWindow()?.webContents.openDevTools({ mode: 'detach', activate: false })

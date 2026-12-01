@@ -6,12 +6,12 @@ import { ProxyMock } from '@shared/proxy.models'
 import { MockError } from '@shared/mock.errors'
 import type { MockMatchRule } from '@shared/mock.models'
 import {
-  MOCK_PACK_FORMAT, MOCK_PACK_MAX_RECORDS, MOCK_PACK_VERSION,
+  MOCK_PACK_FORMAT, MOCK_PACK_MAX_RECORDS, MOCK_PACK_VERSION, MOCK_PACK_VERSION_BODY,
   MockPackConflict, MockPackConflictStrategy, MockPackExportOptions, MockPackExportProgress, MockPackImportOptions,
   MockPackImportResult, MockPackIssue, MockPackPreparedRecord, MockPackPreviewOptions,
   MockPackPreviewResult, MockPackRecord, MockPackRecordCheck, MockPackSkipped, MockPack,
-  emptyMockPackImportResult, mockPackQuotaOf, pageMockPackIssues, prepareMockPackRecord, readMockPackText,
-  redactPackRecord, suggestMockPackRuleName, validateMockPackRecords,
+  emptyMockPackImportResult, mockPackQuotaOf, mockPackVersionOf, pageMockPackIssues, prepareMockPackRecord,
+  readMockPackText, redactPackRecord, suggestMockPackRuleName, validateMockPackRecords,
 } from '@shared/mock.pack'
 import { fingerprintOf } from '../repository/mock.docs'
 import type { MockRecordSummary } from '../repository/mock.docs'
@@ -137,6 +137,18 @@ async function resolveRules(source: MockPackSource, options: MockPackExportOptio
 }
 
 /**
+ * 头版本必须在写第一条记录前定下来，而 Body 条件散落在记录里：
+ * 先用摘要（只含 match，不含响应体）扫一遍，含有效 Body 条件才升 v3。
+ */
+async function detectPackVersion(source: MockPackSource, rules: ProxyMock.MockRule[]): Promise<number> {
+  for (const rule of rules) {
+    const summaries = await source.listRecordSummaries(rule._id)
+    if (mockPackVersionOf(summaries) === MOCK_PACK_VERSION_BODY) return MOCK_PACK_VERSION_BODY
+  }
+  return MOCK_PACK_VERSION
+}
+
+/**
  * 组装的唯一一段循环：分片喂给 sink，不在内存里攒整棵对象图。
  * 空场景也会留下 `"records":[]`，否则导入侧无从区分「这个场景是空的」和「这个场景没导出」。
  */
@@ -144,11 +156,12 @@ async function writeMockPack(source: MockPackSource, options: MockPackExportOpti
   sink: MockPackSink, appVersion?: string,
   onProgress?: (p: MockPackExportProgress) => void, stamp = true): Promise<MockPackMeta> {
   const rules = await resolveRules(source, options)
+  const version = await detectPackVersion(source, rules)
   // 总数在场景解析完才知道，先报一次 0/N：界面据此决定这轮进度是「N 分之一」还是只有「正在导出」
   onProgress?.({ rulesDone: 0, ruleTotal: rules.length, recordCount: 0 })
   const header: Record<string, unknown> = {
     format: MOCK_PACK_FORMAT,
-    version: MOCK_PACK_VERSION,
+    version,
   }
   // `stamp` 关掉的是「这份包是哪一刻打的」这一行。本地导出留着它，云备份去掉它：
   // 远端的字节数必须是内容的纯函数，否则每次时间戳都变，「内容未变即跳过」永远不成立。

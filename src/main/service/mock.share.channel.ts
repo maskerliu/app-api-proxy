@@ -1,7 +1,7 @@
 import { MockError } from '@shared/mock.errors'
 import { shareErrorDetailOf } from '@shared/mock.share'
 import type { MockShareConfig, MockShareWriteCost } from '@shared/mock.share'
-import type { MockShareCredential } from '@shared/mock.share.credential'
+import type { MockShareS3Credential, MockShareWebDavCredential } from '@shared/mock.share.credential'
 import { createDirectoryShareChannel } from './mock.share'
 import type { MockShareDirectoryChannel } from './mock.share'
 import { createShareWebDavCapability, shareCapabilityKeyOf, shareWebDavRequestsPerFile } from './mock.share.capability'
@@ -10,6 +10,10 @@ import { createShareWebDavClient } from './mock.share.webdav'
 import type { MockShareWebDavClient, MockShareWebDavTransport } from './mock.share.webdav'
 import { createShareWebDavChannel, MOCK_SHARE_WEBDAV_MKCOL_REQUESTS,
   MOCK_SHARE_WEBDAV_PROBE_REQUESTS } from './mock.share.webdav.channel'
+import { createShareS3Client } from './mock.share.s3'
+import type { MockShareS3Transport } from './mock.share.s3'
+import { createShareS3Channel, MOCK_SHARE_S3_COLLECTION_REQUESTS, MOCK_SHARE_S3_PROBE_REQUESTS,
+  MOCK_SHARE_S3_REQUESTS_PER_FILE } from './mock.share.s3.channel'
 
 /**
  * 「配置 → 通道」的装配收口（PRD v1.3 Phase B / S-B5，技术设计 §8 末条、§2 那条坑位）。
@@ -43,21 +47,28 @@ export type MockShareEndpoint =
    * 就是允许有人拿目录通道去问请求数——那一问要么得编一个假数，要么得在下游补 `if`。
    */
   | { channel: 'webdav'; directory: MockShareDirectoryChannel; capability: MockShareWebDavCapability }
+  /**
+   * `s3` 与 `webdav` 一样是可写档，但没有能力读数：`PUT` 原子，写一个对象就是一个请求。
+   * 不带 `capability` 不是遗漏，是这一档不存在「改名能不能信」这个问题。
+   */
+  | { channel: 's3'; directory: MockShareDirectoryChannel }
 
 export interface MockShareChannelRuntime {
   /**
-   * WebDAV 的凭据来源（`MockShareCredentialStore.require`）。
-   * **必填**是为了让「取一次」这件事只有一个发生地点：非 `webdav` 那三档连这个函数都不该被调用，
-   * 密钥链与 `credential.enc` 也就不该被碰——AC-C-11 那句「关闭之后什么都不发生」延伸到凭据面，
+   * 协议通道的凭据来源（`MockShareCredentialStore.require`），按通道取：WebDAV 与 S3 各有一份文件。
+   * **必填**是为了让「取一次」这件事只有一个发生地点：`off`/`dir`/`url` 那三档连这个函数都不该被调用，
+   * 密钥链与 `credential*.enc` 也就不该被碰——AC-C-11 那句「关闭之后什么都不发生」延伸到凭据面，
    * 断言的就是这个 provider 的调用次数为 0（`test/unit/share-config.test.ts`）。
    */
-  credential(): Promise<MockShareCredential>
+  credential(): Promise<MockShareWebDavCredential>
+  /** S3 的凭据来源。与 `credential` 分成两句，是为了让类型直接落到对应通道上，不必在装配层强转 */
+  s3Credential(): Promise<MockShareS3Credential>
   /**
    * 同一端点的能力缓存只有一份实例（技术设计 §5.2 第一条硬规则的装配侧），实现见
    * `createShareCapabilityCache`。**必填**：留一个「不传就现建一份」的缺省，等于允许装配层
    * 悄悄退回两份实例各记一份档位——那正是本条要防的形状，而且它在用例里是绿的。
    */
-  capabilityOf(credential: MockShareCredential, client: MockShareWebDavClient): MockShareWebDavCapability
+  capabilityOf(credential: MockShareWebDavCredential, client: MockShareWebDavClient): MockShareWebDavCapability
   /**
    * WebDAV 传输层替身（S-B7 起）。留这个口子不是为了「方便测」这句套话，是因为**没有它这一层的装配
    * 根本没法离线跑完**：`check()` 在探测之前要先读一次清单，那个 GET 走的就是工厂造的这份客户端，
@@ -68,6 +79,8 @@ export interface MockShareChannelRuntime {
    * 拿替身冒充就是把未测写成已测）。
    */
   transport?: MockShareWebDavTransport
+  /** S3 传输层替身：与 `transport` 同一条纪律，只允许插在这一刀上 */
+  s3Transport?: MockShareS3Transport
 }
 
 function missing(kind: string): MockError {
@@ -103,6 +116,22 @@ export async function resolveShareChannel(config: MockShareConfig | undefined,
       return { channel: 'webdav', capability,
         directory: createShareWebDavChannel(client, credential, { capability }) }
     }
+    case 's3': {
+      // 端点坐标在配置面，缺哪一格就报哪一格，不回落成 `off`：用户明明选了 S3，说「你没开云共享」
+      // 会让他去检查一个没问题的开关。凭据缺失仍由 `require('s3')` 报 `credential=missing`。
+      if (!config.endpoint) throw missing('channel=s3 no-endpoint')
+      if (!config.region) throw missing('channel=s3 no-region')
+      if (!config.bucket) throw missing('channel=s3 no-bucket')
+      const credential = await runtime.s3Credential()
+      const client = createShareS3Client({
+        endpoint: config.endpoint,
+        region: config.region,
+        bucket: config.bucket,
+        prefix: config.prefix,
+        forcePathStyle: config.forcePathStyle,
+      }, credential, { transport: runtime.s3Transport })
+      return { channel: 's3', directory: createShareS3Channel(client) }
+    }
     default:
       // `off` 与「配置文件里这一段根本没有」同格：`normalizeMockShareConfig` 已经把认不出的通道
       // 回落到 `off`，所以走到这一支的只有没开这一种实情
@@ -129,9 +158,18 @@ export function shareEndpointDirectory(endpoint: MockShareEndpoint): MockShareDi
  */
 export async function shareEndpointWriteCost(endpoint: MockShareEndpoint):
   Promise<MockShareWriteCost | null> {
+  if (endpoint.channel === 's3') {
+    return {
+      channel: 's3',
+      perFile: MOCK_SHARE_S3_REQUESTS_PER_FILE,
+      probe: MOCK_SHARE_S3_PROBE_REQUESTS,
+      collection: MOCK_SHARE_S3_COLLECTION_REQUESTS,
+    }
+  }
   if (endpoint.channel !== 'webdav') return null
   const { level, probedAt } = await endpoint.capability.current()
   return {
+    channel: 'webdav',
     level, probedAt,
     perFile: shareWebDavRequestsPerFile(level),
     probe: MOCK_SHARE_WEBDAV_PROBE_REQUESTS,
@@ -151,7 +189,7 @@ export async function shareEndpointWriteCost(endpoint: MockShareEndpoint):
  * 之所以非开这个口子不可：探测一成功就 `store()` 写盘，落点默认挂在 `userData/mock_share`，
  * 而在用例里那个位置是仓库相对路径——把缓存写进工作树不是「测到了」，是测坏了。
  */
-export function createShareCapabilityCache(runtime: MockShareCapabilityRuntime = {}): (credential: MockShareCredential,
+export function createShareCapabilityCache(runtime: MockShareCapabilityRuntime = {}): (credential: MockShareWebDavCredential,
   client: MockShareWebDavClient) => MockShareWebDavCapability {
   const cached = new Map<string, MockShareWebDavCapability>()
   return (credential, client) => {

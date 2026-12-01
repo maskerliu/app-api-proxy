@@ -116,17 +116,18 @@ export interface IMainAPI {
   mockShareImport(keys: string[], options: MockPackImportOptions): Promise<MainCallResult<MockPackImportResult>>
 
   /**
-   * WebDAV 凭据（Phase B / S-B1）。三条命令的方向是刻意的：**口令只进不出**。
+   * 云共享凭据（Phase B / S-B1；S3 档同构）。三条命令的方向是刻意的：**口令只进不出**。
    *
    * 读方向（`mockShareCredentialState`）的返回类型里根本没有放口令的字段，所以「不许把口令搬回渲染进程」
-   * 不靠纪律而靠类型挡住；`secret` 传空串表示保持原值，界面因此能在只改地址的场景下不逼用户重输。
+   * 不靠纪律而靠类型挡住；`secret`/`secretAccessKey` 传空串表示保持原值，界面因此能在只改地址的场景下不逼用户重输。
+   * `clear` 与 `state` 都带通道参数：两档凭据分文件存，换档不该清掉另一档。
    * 这三条也不走 8884 那两个 multipart 端点，理由与 Phase A 那八个命令相同（PRD §6.3）。
    */
   mockShareSetCredential(input: MockShareCredentialInput): Promise<MainCallResult<MockShareCredentialState>>
 
-  mockShareClearCredential(): Promise<MainCallResult<MockShareCredentialState>>
+  mockShareClearCredential(channel: 'webdav' | 's3'): Promise<MainCallResult<MockShareCredentialState>>
 
-  mockShareCredentialState(): Promise<MainCallResult<MockShareCredentialState>>
+  mockShareCredentialState(channel: 'webdav' | 's3'): Promise<MainCallResult<MockShareCredentialState>>
 
   onMockShareProgress(callback: (progress?: MockShareBackupProgress) => void): void
 

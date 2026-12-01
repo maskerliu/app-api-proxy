@@ -676,7 +676,7 @@ describe('§8 装配侧：一次测试连接付多少、探出来的档位谁读
       '§8 给 S-B7 留的硬要求：`测试连接` 不许自己 `createShareWebDavCapability` 一次，'
       + '否则探出来的新档位只写得进没人读的那份，写路径照旧按旧档位发请求')
     assert.deepEqual(await shareEndpointWriteCost(second),
-      { perFile: 2, probe: 2, collection: 1, level: 'L1', probedAt: PROBED_AT })
+      { channel: 'webdav', perFile: 2, probe: 2, collection: 1, level: 'L1', probedAt: PROBED_AT })
     assert.deepEqual(idle.calls, [], '估算期间不许为档位现探（§5.2 第一条硬规则）')
     // 结论同时落在缓存文件里：这一条证的是「存得住」，不是「内存里恰好还记得」
     const stored = JSON.parse(await readFile(path.join(dir, MOCK_SHARE_CAPABILITY_FILE), 'utf8'))
@@ -690,7 +690,7 @@ describe('§8 装配侧：一次测试连接付多少、探出来的档位谁读
     const endpoint = await assemble(createShareCapabilityCache({ dir, now: () => PROBED_AT }), idle.transport)
     // 与上面那格成对：同一处代码，一份缓存文件在、一份不在，报出来的档位与时刻就换了档
     assert.deepEqual(await shareEndpointWriteCost(endpoint),
-      { perFile: 1, probe: 2, collection: 1, level: 'L3', probedAt: null })
+      { channel: 'webdav', perFile: 1, probe: 2, collection: 1, level: 'L3', probedAt: null })
     assert.deepEqual(idle.calls, [], '「先看看要花多少」不该自己先付掉 7～10 个请求')
   })
 

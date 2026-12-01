@@ -57,6 +57,14 @@
             :type="parseInt(source.responseData.code) === 2000 ? 'success' : 'warning'">
             {{ source.responseData.code }}
           </van-tag>
+          <span v-if="hasBodySize" class="snap-io snap-body-io num" v-tip="$t('proxy.bodySizeTip')">
+            <span v-if="(source.requestBodySize ?? 0) > 0">
+              <i class="iconfont dir-icon" :class="dirIcon('c2s')"></i> {{ formatBytes(source.requestBodySize) }}
+            </span>
+            <span v-if="(source.responseBodySize ?? 0) > 0" :class="{ 'is-large': isLargeResponse }">
+              <i class="iconfont dir-icon" :class="dirIcon('s2c')"></i> {{ formatBytes(source.responseBodySize) }}
+            </span>
+          </span>
           <van-tag v-if="source.type == 5020" type="primary">{{ $t('proxy.statTag') }}</van-tag>
           <van-tag v-if="missBadge" plain type="default">{{ missBadge }}%</van-tag>
           <van-icon v-if="source.isMock" class="iconfont icon-shuiguan mock-icon" />
@@ -131,6 +139,12 @@ const missBadge = computed(() => {
   const score = Number(props.source?.mock?.miss?.score)
   return Number.isFinite(score) && score >= 0.6 ? Math.round(score * 100) : 0
 })
+
+// 请求体 / 响应体只报真实字节数：没有正文的 GET 与空响应不占位
+const hasBodySize = computed(() => (props.source.requestBodySize ?? 0) > 0
+  || (props.source.responseBodySize ?? 0) > 0)
+// 响应体超过记录保留上限时标黄，提示体积过大（转发链路的详情正文此时已被截断）
+const isLargeResponse = computed(() => (props.source.responseBodySize ?? 0) > ProxyMock.RECORD_BODY_LIMIT)
 
 const isStat = computed(() => props.source.type == ProxyMock.ProxyType.STATISTICS)
 const isSocket = computed(() => props.source.type == ProxyMock.ProxyType.SOCKET)
@@ -333,6 +347,15 @@ const recordStore = ProxyRecordStore()
 
 .snap-timecost {
   color: var(--van-success-color);
+}
+
+/* 响应体越过记录保留上限标黄，方向图标同时跟随文字色，避免绿色箭头配黄数字 */
+.snap-body-io .is-large {
+  color: var(--van-warning-color);
+}
+
+.snap-body-io .is-large .dir-icon {
+  color: inherit;
 }
 
 .snap-timecost.is-slow {

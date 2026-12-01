@@ -1,7 +1,7 @@
 import { MockError } from './mock.errors'
 import type { MockErrorCode } from './mock.errors'
 import type { MockLimitState, MockMatchRule } from './mock.models'
-import { recordLimitState } from './mock.models'
+import { hasBodyConditions, recordLimitState } from './mock.models'
 import { normalizeMockRecord, validateMockRecord } from './mock.validation'
 import type { ProxyMock } from './proxy.models'
 import { MOCK_SENSITIVE_HEADERS } from './http-header'
@@ -20,6 +20,18 @@ export const MOCK_PACK_FORMAT = 'appapi-mock-pack'
  * 判兼容只认包里的 `version`，别拿 `appVersion` 或库版本猜。
  */
 export const MOCK_PACK_VERSION = 2
+/**
+ * v3 只在包里含 Body 匹配条件时出现：旧程序读到高版本会明确拒绝，不会把 Body 静默降级成忽略。
+ * 没有 Body 条件的包仍写 v2，保持与旧客户端的互通面。
+ */
+export const MOCK_PACK_VERSION_BODY = 3
+/** 读取侧能接受的最大版本；导出侧不会超过它 */
+export const MOCK_PACK_VERSION_MAX = MOCK_PACK_VERSION_BODY
+
+/** 导出头版本：任一记录参与 Body 判定才升 v3，空条件与关闭状态都算没有 Body 约束 */
+export function mockPackVersionOf(records: Array<{ match?: MockMatchRule | null }>): number {
+  return records.some(it => hasBodyConditions(it.match)) ? MOCK_PACK_VERSION_BODY : MOCK_PACK_VERSION
+}
 
 /** 包体积上限：与 MainServer 三类 body parser 的 `limit: '50mb'` 同值，改一处必须同步改另一处；multipart 侧只多留 1MB 余量 */
 export const MOCK_PACK_MAX_FILE_BYTES = 50 * 1024 * 1024
@@ -444,8 +456,8 @@ function assertMockPackEnvelope(value: unknown): MockPack {
   if (typeof version !== 'number' || !Number.isInteger(version) || version < 1) {
     throw new MockError('packFormatUnknown', `version=${describeValue(version)}`)
   }
-  if (version > MOCK_PACK_VERSION) {
-    throw new MockError('packVersionUnsupported', `version=${version} supported=${MOCK_PACK_VERSION}`)
+  if (version > MOCK_PACK_VERSION_MAX) {
+    throw new MockError('packVersionUnsupported', `version=${version} supported=${MOCK_PACK_VERSION_MAX}`)
   }
   const rules = value.rules
   if (!Array.isArray(rules)) throw new MockError('packFormatUnknown', `rules is ${describeValue(rules)}`)

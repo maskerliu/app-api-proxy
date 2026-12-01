@@ -6,8 +6,9 @@ import path from 'node:path'
 import { after, describe, it } from 'node:test'
 import { ProxyMock } from '@shared/proxy.models'
 import type { MockPackExportOptions, MockPack } from '@shared/mock.pack'
-import { MOCK_PACK_FORMAT, MOCK_PACK_MAX_RECORDS, MOCK_PACK_VERSION } from '@shared/mock.pack'
-import { makeRecord } from '../unit/fixtures'
+import { MOCK_PACK_FORMAT, MOCK_PACK_MAX_RECORDS, MOCK_PACK_VERSION, MOCK_PACK_VERSION_BODY } from '@shared/mock.pack'
+import { normalizeBodyMatch } from '@shared/mock.validation'
+import { makeMatch, makeRecord } from '../unit/fixtures'
 
 // mock.pack.service 经 constants 引用 electron，单测环境用最小替身；
 // 组装本身不碰 electron（appVersion 由调用方传入），替身只要能被 import 就够
@@ -116,6 +117,28 @@ describe('R4 导出组装', () => {
     assert.equal(pack.rules.length, 1)
     assert.equal(pack.rules[0].records.length, 3)
     assert.equal(typeof result.content, 'string')
+  })
+
+  it('含 Body 条件升包版本，无 Body 条件仍写基础版本', async () => {
+    const simple = new FakeSource()
+    simple.rules = [rule('r1')]
+    withRecords(simple, 'r1', 1)
+    assert.equal((await packOf(simple, DEFAULTS)).pack.version, MOCK_PACK_VERSION)
+
+    const withBody = new FakeSource()
+    withBody.rules = [rule('r1')]
+    const record = makeRecord({ ruleId: 'r1', url: '/api/r1/0' })
+    const match = makeMatch()
+    match.body = normalizeBodyMatch({
+      enabled: true, mode: 'text', multiValue: 'any',
+      conditions: [{ op: 'equals', value: 'x' }],
+    } as never)
+    record.match = match
+    withBody.records.set('r1', [record])
+
+    const pack = (await packOf(withBody, DEFAULTS)).pack
+    assert.equal(pack.version, MOCK_PACK_VERSION_BODY)
+    assert.deepEqual(pack.rules[0].records[0].match?.body.conditions.length, 1)
   })
 
   it('appVersion 只在调用方给出时落包', async () => {

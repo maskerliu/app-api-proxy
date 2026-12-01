@@ -7,6 +7,12 @@ import type { MockHitMeta, MockLimitState, MockMatchRule, MockMatchWarning } fro
  */
 export namespace ProxyMock {
 
+  /**
+   * 单条代理响应记录保留的正文上限：超过后转发链路只保留前 1MB。
+   * 列表的响应体大小也读这条线标黄，超过即提示体积过大。
+   */
+  export const RECORD_BODY_LIMIT = 1024 * 1024
+
   export type ProxyConfig = {
     dataServer: string, // 数据代理服务器，可以指向开发自己的
     status: boolean,
@@ -28,6 +34,21 @@ export namespace ProxyMock {
     desc: string
   }
 
+  /**
+   * 真实转发请求的阶段耗时。除 reused 外全部可选：失败请求只保留已完成阶段，
+   * Mock 命中、413、WebSocket、统计上报与旧记录都没有这个字段。
+   */
+  export interface RequestTiming {
+    dnsMs?: number // 复用连接时为 0
+    tcpMs?: number // 复用连接时为 0
+    tlsMs?: number // 仅 https；复用连接时为 0
+    sendMs?: number // 连接就绪 → 请求体写完
+    waitMs?: number // 请求体写完 → 响应头首字节
+    downloadMs?: number // 响应头首字节 → 响应体收完
+    overheadMs?: number // 总耗时扣除上述阶段；仅完整响应时计算
+    reused: boolean // 是否复用已有连接
+  }
+
   export interface ProxyRequestRecord {
     id: number
     type: number
@@ -40,11 +61,15 @@ export namespace ProxyMock {
     isMock?: boolean // 是否为Mock数据
     headers?: any // 请求头
     requestData?: any // 请求参数
+    requestBodySize?: number // 请求体原始字节数
     data?: any
     responseHeaders?: any // 响应头
     responseData?: any // 响应数据
+    responseBodySize?: number // 响应体原始字节数（截断前）
     // R1 命中/未命中元数据，仅 REQUEST_END 携带
     mock?: MockHitMeta
+    // 真实转发的阶段耗时，仅 REQUEST_END 携带；Mock 命中与失败请求按可用阶段给出
+    timings?: RequestTiming
   }
 
   export interface MockResponse {

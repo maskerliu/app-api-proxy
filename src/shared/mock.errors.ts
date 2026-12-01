@@ -27,6 +27,12 @@ export const MOCK_VALIDATION_CODES = [
   'headerValueInvalid',
   'priorityInvalid',
   'matchMissing',
+  'bodyModeInvalid',
+  'bodyPathInvalid',
+  'bodyPathTooLong',
+  'bodyRegexInvalid',
+  'bodyRegexTooLong',
+  'bodyRegexUnsafe',
 ] as const
 
 /** 服务端状态类：编辑器改不了，但仍属用户可操作的失败 */

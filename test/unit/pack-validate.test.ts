@@ -7,7 +7,7 @@ import { BizCode } from '@shared/base.models'
 import { MockError } from '@shared/mock.errors'
 import {
   MOCK_PACK_DETAIL_MAX_CHARS, MOCK_PACK_FORMAT, MOCK_PACK_MAX_FILE_BYTES, MOCK_PACK_MAX_RECORDS,
-  MOCK_PACK_VERSION, describeValue, readMockPackText,
+  MOCK_PACK_VERSION, MOCK_PACK_VERSION_MAX, describeValue, readMockPackText,
 } from '@shared/mock.pack'
 import { makeMatch } from './fixtures'
 
@@ -109,9 +109,9 @@ describe('R4C-10 包级校验：format / version / 体积 / 总条数 / 空包',
     // 就撞在同一条拒绝上（同一个 `packVersionUnsupported`，不分库与包）——「升级后导出的包与云备份旧版程序读不了」
     // 因此是发布说明必须写明的一条，不是可选项
     const newer = JSON.stringify({
-      format: MOCK_PACK_FORMAT, version: MOCK_PACK_VERSION + 1, appVersion: '99.0.0', rules: [ruleWith(1)]
+      format: MOCK_PACK_FORMAT, version: MOCK_PACK_VERSION_MAX + 1, appVersion: '99.0.0', rules: [ruleWith(1)]
     })
-    expectPackCode('packVersionUnsupported', () => readMockPackText(newer, 60), `version=${MOCK_PACK_VERSION + 1}`)
+    expectPackCode('packVersionUnsupported', () => readMockPackText(newer, 60), `version=${MOCK_PACK_VERSION_MAX + 1}`)
 
     // 支持区间是「1 ≤ version ≤ 当前」而不是「只认最新那一档」：忽略名单并入条件表只升了包版本、
     // 没改任何字段名，v1 包仍在读入侧升成行，所以这里不给旧版本单开分支，也不许哪天把下限跟着版本一起抬
@@ -356,7 +356,7 @@ describe('两阶段校验的端点接线：拒绝即零写入', () => {
     it(`${pathname}：坏包以包级错误码拒绝，且不产生任何库调用`, async () => {
       const cases: Array<[string, unknown, string]> = [
         ['不是 json', '{ oops', 'packFormatUnknown'],
-        ['版本更高', { format: MOCK_PACK_FORMAT, version: MOCK_PACK_VERSION + 1, rules: [ruleWith(1)] }, 'packVersionUnsupported'],
+        ['版本更高', { format: MOCK_PACK_FORMAT, version: MOCK_PACK_VERSION_MAX + 1, rules: [ruleWith(1)] }, 'packVersionUnsupported'],
         ['没有条目', { format: MOCK_PACK_FORMAT, version: MOCK_PACK_VERSION, rules: [ruleWith(0)] }, 'packEmpty'],
         ['条数超限', { format: MOCK_PACK_FORMAT, version: MOCK_PACK_VERSION, rules: [ruleWith(MOCK_PACK_MAX_RECORDS + 1)] }, 'packRecordLimit'],
         ['没带文件', undefined, 'packEmpty'],

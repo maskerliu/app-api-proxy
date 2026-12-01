@@ -175,10 +175,10 @@ describe('validateMatchRule', () => {
     assert.ok(codes(crlf).includes('headerValueInvalid'))
   })
 
-  it('AC-R1-20 · Body 暂不支持匹配，导入直接拒绝', () => {
+  it('AC-M02-25 · Body 匹配方式非法时被拒绝', () => {
     const match = makeMatch()
     match.body = { mode: 'match' } as never
-    assert.ok(codes(match).includes('bodyModeUnsupported'))
+    assert.ok(codes(match).includes('bodyModeInvalid'))
   })
 
   it('AC-R1-05 · 手动优先级必须是整数', () => {

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { describe, it } from 'node:test'
 import { MockError } from '@shared/mock.errors'
-import { MOCK_PACK_FORMAT, MOCK_PACK_VERSION, readMockPackText } from '@shared/mock.pack'
+import { MOCK_PACK_FORMAT, MOCK_PACK_VERSION, MOCK_PACK_VERSION_MAX, readMockPackText } from '@shared/mock.pack'
 import type { MockPack } from '@shared/mock.pack'
 import {
   MOCK_SHARE_KEY_HEX, MOCK_SHARE_MANIFEST_VERSION, MOCK_SHARE_MAX_FILE_BYTES, MOCK_SHARE_MAX_SCENES,
@@ -277,7 +277,7 @@ describe('v1.3 云共享契约（PRD 6 与 9.1 等价类）', () => {
     })
 
     it('裸包自身有问题时不许降级成 remoteShapeUnknown：那会把「请升级」那句丢掉', () => {
-      const tooNew = JSON.stringify({ ...packOf(RECORDS), version: MOCK_PACK_VERSION + 1 })
+      const tooNew = JSON.stringify({ ...packOf(RECORDS), version: MOCK_PACK_VERSION_MAX + 1 })
       assert.equal(unwrapShareRemoteText(tooNew), tooNew)
       assert.equal(shareCode(() => readMockPackText(unwrapShareRemoteText(tooNew), Buffer.byteLength(tooNew, 'utf8'))),
         'packVersionUnsupported')

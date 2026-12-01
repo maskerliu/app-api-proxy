@@ -75,7 +75,7 @@ function dimensionText(dimension: string): string {
 }
 
 function detailText(detail: string): string {
-  const known = ['conditionMismatch', 'extraKeys']
+  const known = ['conditionMismatch', 'extraKeys', 'bodyOversize', 'bodyUnreadable', 'bodyParseFailed']
   return known.indexOf(detail) >= 0 ? t(`mock.miss.detail.${detail}`) : detail
 }
 

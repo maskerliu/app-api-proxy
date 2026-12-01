@@ -10,6 +10,7 @@ export interface RequestStartInfo {
   headers: any
   requestData: any
   data: any
+  requestBodySize?: number
 }
 
 export interface RequestEndInfo {
@@ -20,8 +21,10 @@ export interface RequestEndInfo {
   statusCode: number
   responseHeaders: any
   responseData: any
+  responseBodySize?: number
   isMock: boolean
   mock?: MockHitMeta
+  timings?: ProxyMock.RequestTiming
 }
 
 export function requestStart(info: RequestStartInfo): ProxyMock.ProxyRequestRecord {
@@ -32,6 +35,7 @@ export function requestStart(info: RequestStartInfo): ProxyMock.ProxyRequestReco
     method: info.method,
     headers: info.headers,
     requestData: info.requestData,
+    requestBodySize: info.requestBodySize ?? 0,
     data: info.data,
     timestamp: info.at,
   }
@@ -45,9 +49,11 @@ export function requestEnd(info: RequestEndInfo): ProxyMock.ProxyRequestRecord {
     statusCode: info.statusCode,
     responseHeaders: info.responseHeaders,
     responseData: info.responseData,
+    responseBodySize: info.responseBodySize ?? 0,
     time: info.elapsed,
     isMock: info.isMock,
     mock: info.mock,
+    timings: info.timings,
   }
 }
 

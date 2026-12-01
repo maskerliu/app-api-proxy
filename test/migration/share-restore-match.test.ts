@@ -20,7 +20,7 @@ registerHooks({
   resolve(specifier, context, nextResolve) {
     if (specifier === 'electron') {
       return {
-        url: 'data:text/javascript,export const app={getPath:()=>process.env.MOCK_MIGRATION_USER_DATA}',
+        url: 'data:text/javascript,export const app={getPath:()=>process.env.MOCK_MIGRATION_USER_DATA};export const net={};export const nativeTheme={}',
         shortCircuit: true,
       }
     }

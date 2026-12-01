@@ -52,11 +52,11 @@ describe('R4C-11 条目级校验：单条不过只跳那一条', () => {
   })
 
   it('明细带包内坐标，field 保持记录内相对路径', () => {
-    const eavesdropped = { ...goodRecord(5), match: { ...makeMatch(), body: { mode: 'json' } } } as MockPackRecord
+    const eavesdropped = { ...goodRecord(5), match: { ...makeMatch(), body: { mode: 'match' } } } as unknown as MockPackRecord
     const check = validateMockPackRecords(packOf([goodRecord(4)], [goodRecord(9), eavesdropped]))
     assert.equal(check.invalidCount, 1)
     const issue = check.issues[0]
-    assert.equal(issue.code, 'bodyModeUnsupported')
+    assert.equal(issue.code, 'bodyModeInvalid')
     // 定位由 ruleIndex/recordIndex/recordId 三个字段承担；拼成 rules[1].records[1].match... 只会把明细行挤出横向滚动
     assert.equal(issue.field, 'match.body.mode')
     assert.equal(issue.ruleIndex, 1)

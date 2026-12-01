@@ -1,9 +1,10 @@
 import { inject, injectable } from 'inversify'
+import { createHash } from 'crypto'
 import type { ProxyMock } from '@shared/proxy.models'
 import type {
   MockLimitState, MockMatchExplain, MockMatchOrdering, MockMatchWarning, MockMissDiagnostic,
 } from '@shared/mock.models'
-import { ignoredKeysOf, recordLimitState } from '@shared/mock.models'
+import { hasBodyConditions, ignoredKeysOf, recordLimitState } from '@shared/mock.models'
 import { normalizeMockRecord } from '@shared/mock.validation'
 import { parseLooseUrl, stripTrailingSlash } from '@shared/url'
 import { IOC_TYPES } from '../constants'
@@ -48,6 +49,8 @@ interface RuleSnapshot {
   // 迁移未完成或历史记录缺少 match 时的 URL 兜底
   unmigrated: Map<string, ProxyMock.MockRecord>
   headerNames: Set<string>
+  /** 任一记录参与 Body 判定即为真；为真时 memo 键才追加请求体摘要 */
+  hasBodyConditions: boolean
   memo: Map<string, MemoEntry>
   // 冲突扫描需要包含停用/无效记录，因此单独保留轻量记录
   records: Map<string, ProxyMock.MockRecord>
@@ -364,6 +367,7 @@ export class MockCache {
       ids: new Set(),
       unmigrated: new Map(),
       headerNames: new Set(),
+      hasBodyConditions: false,
       memo: new Map(),
       records: new Map(),
       warningVersion: -1,
@@ -425,6 +429,7 @@ export class MockCache {
     }
 
     for (const condition of compiled.headerConditions) snapshot.headerNames.add(condition.key)
+    if (hasBodyConditions(compiled.match)) snapshot.hasBodyConditions = true
   }
 
   private removeCompiled(snapshot: RuleSnapshot, recordId: string) {
@@ -487,6 +492,18 @@ export class MockCache {
     return snapshot.unmigrated.get(urlKey(url)) ?? null
   }
 
+  private bodyDigest(request: NormalizedRequest): string {
+    const raw = request.body
+    const payload = raw == null ? Buffer.alloc(0) : Buffer.isBuffer(raw) ? raw : Buffer.from(String(raw), 'utf8')
+    const contentType = request.headers.get('content-type')?.[0] ?? ''
+    const contentEncoding = request.headers.get('content-encoding')?.[0] ?? ''
+    return createHash('sha1')
+      .update(payload as any)
+      .update('\0').update(contentType)
+      .update('\0').update(contentEncoding)
+      .digest('hex')
+  }
+
   private memoKey(snapshot: RuleSnapshot, request: NormalizedRequest): string {
     const query: string[] = []
     for (const key of [...request.query.keys()].sort()) {
@@ -498,7 +515,9 @@ export class MockCache {
       const values = request.headers.get(name)
       if (values != null) headers.push(`${name}:${values.join(',')}`)
     }
-    return `${request.method}|${request.host}|${request.port ?? ''}|${request.path}?${query.join('&')}#${headers.sort().join('&')}`
+    const base = `${request.method}|${request.host}|${request.port ?? ''}|${request.path}?${query.join('&')}#${headers.sort().join('&')}`
+    // 没有 Body 条件的场景沿用旧键，历史 memo 行为完全不变
+    return snapshot.hasBodyConditions ? `${base}#b:${this.bodyDigest(request)}` : base
   }
 
   private storeMemo(snapshot: RuleSnapshot, key: string, value: MemoEntry) {

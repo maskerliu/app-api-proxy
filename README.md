@@ -6,7 +6,7 @@
 >
 > AppApiProxy 是原 [app-mock-desktop](https://github.com/maskerliu/app-mock-desktop) 的继任项目，旧工程已停止维护。
 
-[下载最新版本](https://github.com/maskerliu/app-api-proxy/releases) · [使用说明](./docs/使用说明.md) · [PDF 版](./docs/使用说明.pdf)
+[下载最新版本](https://github.com/maskerliu/app-api-proxy/releases) · [使用说明](./docs/使用说明.md)
 
 ## 功能概览
 
@@ -144,8 +144,7 @@ Mock 规则管理页右上角“更多”菜单提供规则导入与导出：
 
 ## 文档
 
-- [使用说明](./docs/使用说明.md) · [PDF 版](./docs/使用说明.pdf)
-- [WebSocket 代理产品功能规划](./docs/WebSocket代理产品功能规划.md)
-- [Mock 数据云共享 PRD](./docs/PRD-v1.3-Mock数据云共享.md)
+- [使用说明](./docs/使用说明.md)
+- [模块化文档总览](./docs/模块化文档/00-模块总览.md)
+- [产品功能分析与需求规划](./docs/产品功能分析与需求规划.md)
 - [历史任务与经验沉淀](./docs/历史任务与经验沉淀.md)
-- [更多文档](./docs/)

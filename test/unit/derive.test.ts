@@ -342,6 +342,25 @@ describe('deriveMatch · 只存 url 的记录写入前派生', () => {
   })
 })
 
+describe('Body 与录制/稳定性回归：既有链路不碰 Body 条件（F17.9）', () => {
+  it('deriveMatch 派生出的匹配默认关闭 Body，不因 URL 内容凭空生成条件', () => {
+    const match = deriveMatch(legacyRecord('/v1/orders?orderNo=1'), '/v1/orders?orderNo=1')
+    assert.equal(match?.body.enabled, false)
+    assert.deepEqual(match?.body.conditions, [])
+    assert.equal(match?.body.mode, 'text')
+  })
+
+  it('analyzeMatchStability 只动 Path/Query，Body 条件逐字段保留', () => {
+    const match = makeMatch({ conditions: [condition('role', 'admin')] })
+    match.body = {
+      enabled: true, mode: 'json', multiValue: 'any',
+      conditions: [{ path: 'data.amount', op: 'equals', value: '199', ignoreCase: false }],
+    }
+    const [result] = analyzeMatchStability([makeRecord({ url: '/v1/users/10086?role=admin', match })])
+    assert.deepEqual(result.match?.body, match.body)
+  })
+})
+
 describe('addQueryCondition / applyQuerySuggestion', () => {
   it('「+」的新行插在条件列表顶部，但不改动 Query 档位', () => {
     const match = makeMatch({ conditions: [condition('page', '1')] })

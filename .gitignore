@@ -28,3 +28,5 @@ log.txt
 # installer-lab 的探针产物不入库：art 是 make-lab-art.cjs 从正式素材旁生出来的中间图，
 # out 是一次性编译输出（已被上面的 out/ 通配盖住，这里只补 art）。
 tools/installer-lab/art/
+
+.screenshots

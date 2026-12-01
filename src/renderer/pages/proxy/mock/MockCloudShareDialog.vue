@@ -10,7 +10,8 @@
              这句话是本能力唯一交代「备份只脱凭证头、不清洗正文」的地方，而这一行里只有它的长度不可预知，
              所以放不下时截的是它、标题与开关都不让位，被省略号吃掉的半句靠 `v-tip` 拿回（与连接状态、
              底部动作行那两个截断点同一口径）。 -->
-        <span class="hint share-scope truncate" v-tip="$t('settings.share.scopeNote')">{{ $t('settings.share.scopeNote') }}</span>
+        <span class="hint share-scope truncate" v-tip="$t('settings.share.scopeNote')">{{ $t('settings.share.scopeNote')
+          }}</span>
         <van-switch :model-value="enabled" size="var(--app-switch-size)" :disabled="busy"
           @update:model-value="onEnabledChange" />
       </div>
@@ -25,7 +26,7 @@
       </van-tabs>
 
       <div class="share-scroll">
-        <!-- 配置区只放「让这台端点可用」的动作：选目录、应用地址、保存/清除凭据。
+        <!-- 配置区只放「让这台端点可用」的动作：选目录、清除目录、应用地址、保存/清除凭据。
              测试连接归连接状态行、预统计归预统计行，其余对远端做事的动作在底部动作行，都不混进配置区 -->
         <div v-if="share.channel === 'dir'" class="share-config">
           <!-- `:border="false"`：下面那句说明属于这一行，线不能夹在两者之间，组底那道由 `.share-config:after` 收尾
@@ -37,18 +38,23 @@
               <span v-else class="hint share-missing">{{ $t('settings.share.noDir') }}</span>
             </template>
             <template #right-icon>
-              <van-button size="small" plain :disabled="busy" @click="onPickDir">{{ $t('settings.share.pickDir') }}
-              </van-button>
+              <div class="share-dir-actions">
+                <van-button size="small" plain :disabled="busy" @click="onPickDir">{{ $t('settings.share.pickDir') }}
+                </van-button>
+                <van-button size="small" plain :disabled="busy || !share.dir" @click="onClearDir">
+                  {{ $t('settings.share.clearDir') }}
+                </van-button>
+              </div>
             </template>
           </van-field>
           <!-- 这一句在本档常驻，不是失败时才出现的提示：档位名与格名都叫「备份目录」之后，剩下的歧义不在
-               「叫什么」而在「规则搬不搬走」——只读的路径格与「选择目录」那枚按钮都回答不了它。 -->
+               「叫什么」而在「规则搬不搬走」——只读的路径格与右侧动作都回答不了它。 -->
           <div class="hint share-config-note">{{ $t('settings.share.dirNote') }}</div>
         </div>
 
         <div v-else-if="share.channel === 'url'" class="share-config">
-          <van-field v-model="urlDraft" class="share-field-url" label-align="right" :label="$t('settings.share.urlLabel')"
-            :placeholder="$t('settings.share.urlPlaceholder')"
+          <van-field v-model="urlDraft" class="share-field-url" label-align="right"
+            :label="$t('settings.share.urlLabel')" :placeholder="$t('settings.share.urlPlaceholder')"
             :error-message="urlInsecure ? $t('settings.share.urlInsecure') : ''">
             <template #right-icon>
               <van-button size="small" plain :disabled="busy || urlUnchanged" @click="onApplyUrl">
@@ -74,8 +80,8 @@
                同屏重复一次的代价换的是「最需要这句话的那一刻它还在」。 -->
           <!-- `:border="false"` 的理由同「备份目录」那格：下面那一行（说明 + 保存/清除）是这一格的收尾，
                线压在输入框与它之间会把它推到配置组的分界之外，组底那道仍由 `.share-config:after` 画。 -->
-          <van-field v-model="secretDraft" label-align="right" type="password" autocomplete="new-password" :border="false"
-            :label="$t('settings.share.webdavSecretLabel')"
+          <van-field v-model="secretDraft" label-align="right" type="password" autocomplete="new-password"
+            :border="false" :label="$t('settings.share.webdavSecretLabel')"
             :placeholder="hasCredential ? $t('settings.share.webdavSecretSaved') : $t('settings.share.webdavAppPassword')" />
           <!-- 口令那一格的说明与两枚按钮同一行、超出省略、全文交 `v-tip`：2026-11-28 先并成一把键一句（第十九批），
                同日按用户「与保存清除按钮合并一行，超出部分省略」把它压回这一行（判据与连接状态那格同源——
@@ -92,12 +98,45 @@
           </div>
         </div>
 
+        <!-- S3 兼容对象存储：端点坐标（地址、区域、桶、前缀）进配置文件，两把密钥进密钥链，与 WebDAV 同一条分家。
+             坐标与凭据一次提交：分开存会产出「地址换了、密钥还是旧的」这种只在远端才暴露的组合。 -->
+        <div v-else-if="share.channel === 's3'" class="share-config">
+          <van-field v-model="s3EndpointDraft" label-align="right" :label="$t('settings.share.s3EndpointLabel')"
+            :placeholder="$t('settings.share.s3EndpointPlaceholder')" />
+          <van-field v-model="s3RegionDraft" label-align="right" :label="$t('settings.share.s3RegionLabel')"
+            :placeholder="$t('settings.share.s3RegionPlaceholder')" />
+          <van-field v-model="s3BucketDraft" label-align="right" :label="$t('settings.share.s3BucketLabel')"
+            :placeholder="$t('settings.share.s3BucketPlaceholder')" />
+          <van-field v-model="s3PrefixDraft" label-align="right" :label="$t('settings.share.s3PrefixLabel')"
+            :placeholder="$t('settings.share.s3PrefixPlaceholder')" />
+          <van-checkbox v-model="s3PathStyleDraft" class="share-config-check">
+            {{ $t('settings.share.s3PathStyleLabel') }}
+          </van-checkbox>
+          <van-field v-model="accessKeyDraft" label-align="right" :label="$t('settings.share.s3AccessKeyLabel')"
+            :placeholder="accessKeyPlaceholder" autocomplete="off" />
+          <!-- 与 WebDAV 口令格同一条：这一格只进得来、出不去，空值表示保持原值而不是清空。 -->
+          <van-field v-model="s3SecretDraft" label-align="right" type="password" autocomplete="new-password"
+            :border="false" :label="$t('settings.share.s3SecretLabel')"
+            :placeholder="hasCredential ? $t('settings.share.s3SecretSaved') : $t('settings.share.s3SecretPlaceholder')" />
+          <div class="share-cred">
+            <span class="hint share-cred-note truncate" v-tip="$t('settings.share.s3CredNote')">{{
+              $t('settings.share.s3CredNote') }}</span>
+            <van-button size="small" plain type="primary" :disabled="busy || !s3Ready" @click="onSaveS3">
+              {{ $t('settings.share.s3Save') }}
+            </van-button>
+            <van-button size="small" plain :disabled="busy || !hasCredential" @click="onClearS3Credential">
+              {{ $t('settings.share.s3Clear') }}
+            </van-button>
+          </div>
+        </div>
+
         <!-- 读数族的分隔线由 Vant cell 自己画，真收尾格由 `:last-child` 收线；说明都留在各自 cell 内。 -->
         <!-- 连接状态这格单行、超出省略，全文交 `v-tip`。远端清单统计只由「立即备份」与「恢复」承载，
              这里不再拼场景数、记录数、字节数、上次备份时间或设备名；错误与操作结论仍可能较长，所以保留截断。 -->
         <van-cell class="share-readout" center :title="$t('settings.share.statusLabel')">
           <template #value>
-            <span class="share-status truncate" :class="{ 'is-problem': status.problem }" v-tip="statusText">{{ statusText }}</span>
+            <span class="share-status truncate" :class="{ 'is-problem': status.problem }" v-tip="statusText">{{
+              statusText }}</span>
           </template>
           <!-- `#right-icon` 不生成额外包裹层，按钮直接吃 cell 的剩余空间；状态文字先收缩，按钮保持完整。 -->
           <template #right-icon>
@@ -115,7 +154,8 @@
               <van-row class="share-capability" align="center" :wrap="false">
                 <div class="share-capability-value truncate" v-tip="capabilityText">{{ capabilityText }}</div>
                 <!-- 说明与读数同行，上距只在能力等级这一格归零；预统计说明仍保留自己的第二行。 -->
-                <div class="hint share-readout-note share-capability-note truncate" v-tip="capabilityNote">{{ capabilityNote }}</div>
+                <div class="hint share-readout-note share-capability-note truncate" v-tip="capabilityNote">{{
+                  capabilityNote }}</div>
               </van-row>
             </template>
           </van-cell>
@@ -135,8 +175,8 @@
             </template>
             <!-- 与连接状态同款：读数先收缩，按钮保持完整，不参与底部动作行的折行。 -->
             <template #right-icon>
-              <van-button size="small" plain class="share-readout-action"
-                :disabled="busy || !canUseRemote" @click="onEstimate">
+              <van-button size="small" plain class="share-readout-action" :disabled="busy || !canUseRemote"
+                @click="onEstimate">
                 {{ $t('settings.share.estimateAction') }}
               </van-button>
             </template>
@@ -258,6 +298,14 @@ const urlDraft = ref('')
 const baseDraft = ref('')
 const userDraft = ref('')
 const secretDraft = ref('')
+// S3 的坐标草稿与两把密钥：坐标是配置面的一部分，密钥与 WebDAV 口令同一套「只进不出」。
+const s3EndpointDraft = ref('')
+const s3RegionDraft = ref('')
+const s3BucketDraft = ref('')
+const s3PrefixDraft = ref('')
+const s3PathStyleDraft = ref(true)
+const accessKeyDraft = ref('')
+const s3SecretDraft = ref('')
 const credential = ref<MockShareCredentialState>(null)
 const capability = ref<MockShareCapabilityReading>(null)
 // 「探测中」只认测试连接那一条路径：备份同样吃 `busy`，共用一个标记会把那行读数说成正在探测
@@ -278,10 +326,12 @@ const channelOptions = computed(() => [
   { label: t('settings.share.channelUrl'), value: 'url' },
   { label: t('settings.share.channelDir'), value: 'dir' },
   { label: t('settings.share.channelWebdav'), value: 'webdav' },
+  { label: t('settings.share.channelS3'), value: 's3' },
 ])
 
-/** 有没有清单可数、可勾：`dir` 与 `webdav` 同一族，`url` 只读回一个整包 */
-const hasManifest = computed(() => share.value.channel === 'dir' || share.value.channel === 'webdav')
+/** 有没有清单可数、可勾：`dir`、`webdav`、`s3` 同一族，`url` 只读回一个整包 */
+const hasManifest = computed(() => share.value.channel === 'dir'
+  || share.value.channel === 'webdav' || share.value.channel === 's3')
 
 /** 上次备份读数的来源；本机档跟着目录，云备份跟着已保存凭据里的端点，缺任一素材都不算读过 */
 const lastBackupSource = computed(() => {
@@ -289,21 +339,33 @@ const lastBackupSource = computed(() => {
   if (value.channel === 'dir') return value.dir == null || value.dir === '' ? '' : `dir:${value.dir}`
   if (value.channel === 'webdav') {
     const state = credential.value
-    return state?.hasCredential === true && state.baseUrl != null && state.baseUrl !== ''
+    return state?.channel === 'webdav' && state.hasCredential && state.baseUrl != null && state.baseUrl !== ''
       ? `webdav:${state.baseUrl}`
       : ''
+  }
+  if (value.channel === 's3') {
+    const state = credential.value
+    const ready = state?.channel === 's3' && state.hasCredential
+      && (value.endpoint ?? '') !== '' && (value.bucket ?? '') !== ''
+    return ready ? `s3:${value.endpoint}/${value.bucket}/${value.prefix ?? ''}` : ''
   }
   return ''
 })
 
-const hasCredential = computed(() => credential.value?.hasCredential === true)
+/**
+ * 凭据读数与「现在这一档」配对：两档凭据分文件存，`credential` 这一格可能还留着上一档的答案，
+ * 只认 `channel` 对得上的那一份，切档瞬间的按钮置灰就不会漏判。
+ */
+const hasCredential = computed(() => credential.value != null
+  && credential.value.channel === share.value.channel && credential.value.hasCredential)
 
 /**
  * 这一档能不能对外发请求。判据用严格 `=== true` 而不是 `!= null`：读数还没拿到（首次挂载那一下、
  * 或 `state()` 自己失败）时按钮该是灰的，而不是让人点下去拿一个 `credential=missing`。
- * 其余三档没有这一问——它们的素材就在配置里，缺了由状态那一格说话。
+ * 目录与订阅两档没有这一问——它们的素材就在配置里，缺了由状态那一格说话。
  */
-const canUseRemote = computed(() => share.value.channel !== 'webdav' || hasCredential.value)
+const canUseRemote = computed(() => (share.value.channel !== 'webdav' && share.value.channel !== 's3')
+  || hasCredential.value)
 
 /** 三格一次提交，所以三格齐了才让按：地址与账号在契约里都是必填（口令留空 = 保持原值，§7 那张表） */
 const credReady = computed(() => baseDraft.value.trim() !== '' && userDraft.value.trim() !== ''
@@ -313,13 +375,24 @@ const credNote = computed(() => hasCredential.value
   ? t('settings.share.webdavCredKeptNote')
   : t('settings.share.webdavCredAskNote'))
 
+/** S3 一次提交坐标与两把密钥；缺任何一格都在按钮上先拦住，不让人点下去拿一个远端 403 */
+const s3Ready = computed(() => s3EndpointDraft.value.trim() !== '' && s3RegionDraft.value.trim() !== ''
+  && s3BucketDraft.value.trim() !== '' && accessKeyDraft.value.trim() !== ''
+  && (hasCredential.value || s3SecretDraft.value !== ''))
+
+/** Access Key ID 与 WebDAV 账号同一条：存过之后只回脱敏形态，原文不越过密钥链那道线 */
+const accessKeyPlaceholder = computed(() => {
+  const masked = credential.value?.channel === 's3' ? credential.value.accessKeyIdMasked : null
+  return masked == null || masked === '' ? t('settings.share.s3AccessKeyPlaceholder') : masked
+})
+
 /**
  * 存过凭据之后，账号那一格摆的是脱敏读数（首字符 + 域名）而不是原文——回填原文就得让账号从密钥链
  * 流回渲染进程，§7 分家防的正是这件事。placeholder 因此是「认出是哪个账号」的最小补偿，
  * 而重输一次账号是它为这条边界付的代价，这句话写进 `webdavCredKeptNote` 而不藏在这里。
  */
 const userPlaceholder = computed(() => {
-  const masked = credential.value?.usernameMasked
+  const masked = credential.value?.channel === 'webdav' ? credential.value.usernameMasked : null
   return masked == null || masked === '' ? t('settings.share.webdavUserPlaceholder') : masked
 })
 
@@ -337,7 +410,8 @@ const capabilityReading = computed<MockShareCapabilityReading>(() => {
   const value = capability.value
   if (value != null) return value
   const cost = budget.value
-  return cost == null || cost.probedAt == null ? null
+  // S3 的预算没有档位这回事（`PUT` 原子），只有 WebDAV 那一支带 `probedAt`
+  return cost == null || cost.channel !== 'webdav' || cost.probedAt == null ? null
     : { level: cost.level, source: 'cache', methods: [], probedAt: cost.probedAt }
 })
 
@@ -387,12 +461,16 @@ const statusText = computed(() => {
   if (status.value.text !== '') return status.value.text
   const value = share.value
   if (value.channel === 'off') return t('settings.share.statusOff')
-  // 这一档的「素材齐不齐」不在配置里问：地址与口令根本不在配置文件，只问本机存没存着凭据（技术设计 §7）。
+  // 协议通道的「素材齐不齐」不在配置里问：地址与密钥根本不在配置文件，只问本机存没存着凭据（技术设计 §7）。
   // 读数还没拿到时不许写成「未配置凭据」——那是把一次还没发生的读取说成一个结论；
   // 而「未配置凭据」这一格要的是引导 + 按钮置灰，不是报成远端不可达（§9 第一格）。
-  if (value.channel === 'webdav') {
-    if (credential.value == null) return t('settings.share.statusCredentialPending')
-    return hasCredential.value ? t('settings.share.statusIdle') : t('settings.share.statusNoCredential')
+  if (value.channel === 'webdav' || value.channel === 's3') {
+    if (credential.value == null || credential.value.channel !== value.channel) {
+      return t('settings.share.statusCredentialPending')
+    }
+    return hasCredential.value
+      ? t('settings.share.statusIdle')
+      : value.channel === 's3' ? t('settings.share.statusNoCredentialS3') : t('settings.share.statusNoCredential')
   }
   const ready = value.channel === 'dir' ? value.dir != null : value.url != null
   return ready ? t('settings.share.statusIdle') : t('settings.share.statusUnconfigured')
@@ -421,8 +499,8 @@ const budgetText = computed(() => {
   if (value == null) return ''
   const parts = [t('settings.share.budgetValue', { files: value.files, requests: value.requests })]
   // 「按哪一档估的」在数据里，就在句子里分这一句：`probedAt` 为 null 是这台端点还没探过，
-  // 于是这一句是「按未探测时的默认方式估」，而不是某个具体档位的报价。
-  if (value.probedAt == null) parts.push(t('settings.share.budgetByDefaultLevel'))
+  // 于是这一句是「按未探测时的默认方式估」，而不是某个具体档位的报价。S3 没有档位，这句话不出现。
+  if (value.channel === 'webdav' && value.probedAt == null) parts.push(t('settings.share.budgetByDefaultLevel'))
   parts.push(t('settings.share.budgetNote'))
   return parts.join(' · ')
 })
@@ -525,9 +603,10 @@ watch([show, lastBackupSource], ([visible, source]) => {
 
 onMounted(() => {
   urlDraft.value = share.value.url ?? ''
+  fillS3Drafts()
   // 凭据不在配置文件里，所以 `updateServerConfig` 那份读数带不出「本机存没存着凭据」——
-  // 这一档必须由渲染层单独问一次，否则状态那格会把「还没读过」显示成「未配置凭据」。
-  if (share.value.channel === 'webdav') void loadCredential()
+  // 协议通道必须由渲染层单独问一次，否则状态那格会把「还没读过」显示成「未配置凭据」。
+  if (share.value.channel === 'webdav' || share.value.channel === 's3') void loadCredential(share.value.channel)
   // 进度订阅挂在这一份常驻组件上（`van-dialog` 关掉只是隐藏），所以弹窗关着的时候备份进度照样收得到
   window.mainApi?.onMockShareProgress((value) => {
     if (value == null) return
@@ -568,12 +647,23 @@ function reset() {
   capability.value = null
 }
 
-async function save(next: MockShareConfig) {
+/** S3 坐标草稿跟着配置走：换档回来、首次挂载都从当前配置回填一次 */
+function fillS3Drafts() {
+  s3EndpointDraft.value = share.value.endpoint ?? ''
+  s3RegionDraft.value = share.value.region ?? ''
+  s3BucketDraft.value = share.value.bucket ?? ''
+  s3PrefixDraft.value = share.value.prefix ?? ''
+  s3PathStyleDraft.value = share.value.forcePathStyle !== false
+}
+
+async function save(next: MockShareConfig): Promise<boolean> {
   try {
     const config = await window.mainApi?.updateBizConfig(JSON.stringify({ ...commonStore.serverConfig, mockShare: next }))
     if (config) commonStore.updateServerConfig(config)
+    return true
   } catch (err: any) {
     showNotify({ type: 'warning', message: t('settings.sys.saveConfigFailed', { reason: err?.message ?? err }) })
+    return false
   }
 }
 
@@ -586,10 +676,12 @@ async function onChannelTabChange(name: string | number) {
   if (channel === share.value.channel) return
   reset()
   if (channel === 'url') urlDraft.value = share.value.url ?? ''
-  // 切到这一档才问本机凭据；切走不必清掉——那份读数与「现在选哪档」无关，切回来还是同一条答案。
-  // 已经读过就不再读第二次：`state()` 每次都要解密一遍 `credential.enc`，而这里换的只是一档字面。
-  if (channel === 'webdav' && credential.value == null) void loadCredential()
-  await save({ channel, dir: share.value.dir, url: share.value.url })
+  if (channel === 's3') fillS3Drafts()
+  // 凭据按档取：`credential` 这一格可能还留着上一档的答案，换档必须清掉再问本机。
+  // 切走不必删盘上的另一档——两档分文件存，切回来还是同一条答案。
+  credential.value = null
+  if (channel === 'webdav' || channel === 's3') void loadCredential(channel)
+  await save({ ...share.value, channel })
   channelTab.value = share.value.channel
 }
 
@@ -602,8 +694,10 @@ async function onEnabledChange(next: boolean) {
   if (channel === share.value.channel) return
   reset()
   if (channel === 'url') urlDraft.value = share.value.url ?? ''
-  if (channel === 'webdav' && credential.value == null) void loadCredential()
-  await save({ channel, dir: share.value.dir, url: share.value.url })
+  if (channel === 's3') fillS3Drafts()
+  credential.value = null
+  if (channel === 'webdav' || channel === 's3') void loadCredential(channel)
+  await save({ ...share.value, channel })
 }
 
 async function onPickDir() {
@@ -612,6 +706,12 @@ async function onPickDir() {
   if (picked == null || picked === '') return
   reset()
   await save({ ...share.value, channel: 'dir', dir: picked })
+}
+
+async function onClearDir() {
+  if (!share.value.dir) return
+  reset()
+  await save({ ...share.value, channel: 'dir', dir: '' })
 }
 
 async function onApplyUrl() {
@@ -628,13 +728,15 @@ async function onApplyUrl() {
  * 不是「没存」。留旧值加状态行那句故障说明，比把它摆成「未配置凭据」诚实：后者会把人引去重输一遍口令，
  * 而实情是这台机器上可能好端端存着一条。
  */
-async function loadCredential() {
-  const value = await call(() => window.mainApi.mockShareCredentialState())
+async function loadCredential(channel: 'webdav' | 's3') {
+  const value = await call(() => window.mainApi.mockShareCredentialState(channel))
   if (value == null) return
   credential.value = value
   // 地址回填、账号不回填：读方向的形状里只有 `usernameMasked`，回填原文就得让账号从密钥链里流回渲染进程，
   // 而 §7 分家的全部理由就是「能反推到具体人的身份不越过这条线」。代价是换口令时要重输一次账号。
-  if (value.baseUrl != null && baseDraft.value.trim() === '') baseDraft.value = value.baseUrl
+  if (value.channel === 'webdav' && value.baseUrl != null && baseDraft.value.trim() === '') {
+    baseDraft.value = value.baseUrl
+  }
 }
 
 /**
@@ -643,6 +745,7 @@ async function loadCredential() {
  */
 async function onSaveCredential() {
   const input: MockShareCredentialInput = {
+    channel: 'webdav',
     baseUrl: baseDraft.value.trim(),
     username: userDraft.value.trim(),
     // 口令不 trim：首尾空格属于口令本身，替用户删掉一个字符的失败模式是「每次都 401」。
@@ -661,12 +764,54 @@ async function onSaveCredential() {
 }
 
 async function onClearCredential() {
-  const value = await call(() => window.mainApi.mockShareClearCredential())
+  const value = await call(() => window.mainApi.mockShareClearCredential('webdav'))
   if (value == null) return
   credential.value = value
   // 地址与账号留在草稿里：清除删的是本机存着的那份凭据，不是用户想连哪个端点。
   // 一起抹掉会让人在「其实只想换个口令」的场景下重抄一遍 URL，而那正是最容易填错的一格。
   secretDraft.value = ''
+  reset()
+  setStatus(t('settings.share.credentialCleared'), false)
+}
+
+/**
+ * S3 的坐标与两把密钥一次提交：坐标先落配置文件，凭据再落密钥链。
+ * 坐标那一步失败就停手——地址没存住却把密钥写进去，下一次会拿「新密钥 + 旧地址」去请求，
+ * 而那种组合在远端只会回一个 403，排查时看不出是哪一半错了。
+ */
+async function onSaveS3() {
+  if (!s3Ready.value) {
+    setStatus(t('settings.share.s3FillRequired'), true)
+    return
+  }
+  const prefix = s3PrefixDraft.value.trim().replace(/^\/+|\/+$/g, '')
+  const saved = await save({
+    ...share.value,
+    channel: 's3',
+    endpoint: s3EndpointDraft.value.trim(),
+    region: s3RegionDraft.value.trim(),
+    bucket: s3BucketDraft.value.trim(),
+    prefix: prefix === '' ? undefined : prefix,
+    forcePathStyle: s3PathStyleDraft.value,
+  })
+  if (!saved) return
+  const value = await call(() => window.mainApi.mockShareSetCredential({
+    channel: 's3',
+    accessKeyId: accessKeyDraft.value.trim(),
+    secretAccessKey: s3SecretDraft.value,
+  }))
+  if (value == null) return
+  credential.value = value
+  s3SecretDraft.value = ''
+  reset()
+  setStatus(t('settings.share.credentialSaved'), false)
+}
+
+async function onClearS3Credential() {
+  const value = await call(() => window.mainApi.mockShareClearCredential('s3'))
+  if (value == null) return
+  credential.value = value
+  s3SecretDraft.value = ''
   reset()
   setStatus(t('settings.share.credentialCleared'), false)
 }
@@ -904,6 +1049,13 @@ function onRestore() {
   padding-top: var(--app-sp-xs);
 }
 
+.share-dir-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--app-sp-sm);
+}
+
 /* 组底线由组容器画，不能指望组里最后一行自己带线：
    Vant 那条隐藏线是 `.van-cell:last-child:after,.van-cell--borderless:after{display:none}`，
    只读 URL 档的 `.share-config` 只有一个子节点，那枚 field 正是 `:last-child`，线被静默收掉
@@ -932,7 +1084,7 @@ function onRestore() {
 
 /* 「备份目录」那一格是本页唯一还在 Vant 值列里的读数（右边有按钮争宽度），所以两条都要留着：
    值列自己收缩（Vant 的 `.van-field__value{overflow:visible}` 顶掉了 `.van-cell__value` 自带的
-   `overflow:hidden`，不给这一条，长路径会把「选择目录」整枚挤出描边、行高从 52.5 撑到 76.5），
+   `overflow:hidden`，不给这一条，长路径会把右侧动作整组挤出描边、行高从 52.5 撑到 76.5），
    以及值文本吃剩余宽度并截断（路径太长是本机实情，用省略号 + 悬浮看全文，与记录名同一口径）。 */
 .share-config :deep(.van-cell__value) {
   min-width: 0;
@@ -1043,12 +1195,17 @@ function onRestore() {
   padding-top: var(--app-sp-tight);
 }
 
+/* path-style 勾选不是 cell，自己补一行内边距，与上下 field 的沟道对齐 */
+.share-config-check {
+  padding: var(--app-sp-sm) 0;
+}
+
 /* 线要落在两组之间，不能压在上一行文字的下沿：配置组以 field 收尾时下内边距（cell 那档）已经把线顶开，
    以说明行或凭证行收尾时它们只写了上内边距，实测墨迹下沿距线 0.5px——读起来像给那句说明画了下划线，
    而不是组与组之间的分界。只补「真的收尾那一条」，组中部的说明行一概不动。
    读数行的说明不在这张名单里：它自带下内边距（与值列同一条左缘那档内边距），线本来就没压到字。 */
-.share-config > .share-config-note:last-child,
-.share-config > .share-cred:last-child {
+.share-config>.share-config-note:last-child,
+.share-config>.share-cred:last-child {
   padding-bottom: var(--van-cell-vertical-padding);
 }
 

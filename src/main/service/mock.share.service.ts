@@ -63,7 +63,8 @@ export class MockShareService {
    */
   private endpoint(): Promise<MockShareEndpoint> {
     return resolveShareChannel(this.config(), {
-      credential: () => this.credentialStore.require(),
+      credential: () => this.credentialStore.require('webdav'),
+      s3Credential: () => this.credentialStore.require('s3'),
       capabilityOf: this.capabilityOf,
     })
   }
@@ -76,11 +77,11 @@ export class MockShareService {
       const payload = await readShareUrlPack(endpoint.url)
       return { channel: 'url', bytes: payload.bytes }
     }
-    // `unbackedAsEmpty` 只对 WebDAV 那一档开：这一档的测试连接还要探能力，而「这个位置还没备份过」
-    // 恰恰是唯一会去点它的时刻——拦在那里就等于界面那句「点「测试连接」可探一次」兑现不了。
+    // `unbackedAsEmpty` 对协议通道（WebDAV / S3）开：这两档的测试连接要探能力或空桶，
+    // 而「这个位置还没备份过」恰恰是唯一会去点它的时刻——拦在那里就等于界面那句「点「测试连接」可探一次」兑现不了。
     // 目录档没有档位要探，同一个 404 维持原读数（那句「备份目录不存在…重新选择」在那一档有对应动作）
     const overview = await readShareRemoteOverview(endpoint.directory, undefined,
-      { unbackedAsEmpty: endpoint.channel === 'webdav' })
+      { unbackedAsEmpty: endpoint.channel === 'webdav' || endpoint.channel === 's3' })
     // `channel` 报的是配置里那一档而不是这里写死的 `dir`：`webdav` 那档的测试连接若回一句 `dir`，
     // 界面那句「远端是什么」就是假的，而这条回执是唯一来源
     const result: MockShareCheckResult = {

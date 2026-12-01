@@ -66,8 +66,12 @@ export const MOCK_SHARE_DIGEST_TAG = 'appapi-mock-share-scene-v1'
  * 连「已保存凭据」的布尔标记都不写——那个读数由主进程现算，多写一个标记就多一个可能与实际不一致的来源。
  * 于是「配置有效」与「通道可用」第一次不是同一件事：这一档可以在凭据缺失时照样存进配置文件（§8），
  * 可用性由运行时报 `credential=missing` 交代，不在归一化时静默回落成 `off`——回落会让用户以为保存成功了。
+ *
+ * `s3` 是同一套协议通道的第二档（S3 兼容接口 / Cloudflare R2）：endpoint、region、bucket、prefix
+ * 都是**端点坐标**而不是秘密，住在配置面；accessKeyId 与 secretAccessKey 与 WebDAV 的三件同理，
+ * 只进 `userData/mock_share/credential.s3.enc`。两档凭据分文件存，密钥链与损坏面都不共用。
  */
-export const MOCK_SHARE_CHANNELS = ['off', 'dir', 'url', 'webdav'] as const
+export const MOCK_SHARE_CHANNELS = ['off', 'dir', 'url', 'webdav', 's3'] as const
 export type MockShareChannel = typeof MOCK_SHARE_CHANNELS[number]
 
 /**
@@ -112,6 +116,19 @@ export interface MockShareConfig {
   dir?: string
   /** `channel='url'` 时订阅的地址，只读 */
   url?: string
+  /** `channel='s3'` 的服务端点，例如 `https://<account>.r2.cloudflarestorage.com` 或 `https://s3.us-east-1.amazonaws.com` */
+  endpoint?: string
+  /** `channel='s3'` 的签名区域；R2 固定 `auto`，AWS 用桶所在区域 */
+  region?: string
+  /** `channel='s3'` 的桶名 */
+  bucket?: string
+  /** `channel='s3'` 的键前缀（可空）：所有远端名字都落在这个前缀之下，便于在一个桶里放多份备份 */
+  prefix?: string
+  /**
+   * `channel='s3'` 是否强制 path-style（`endpoint/bucket/key`）。
+   * AWS 与 R2 默认用 virtual-hosted（`bucket.endpoint/key`），而 MinIO 这类自建端点常只认 path-style。
+   */
+  forcePathStyle?: boolean
 }
 
 /**
@@ -122,6 +139,7 @@ export interface MockShareConfig {
  * 但「这一档的素材齐不齐」不在这里判（§8）：`webdav` 只看通道名，地址与口令根本不在配置面，
  * 归一化既查不到也**不该**查——一查就要碰密钥链，而那之后的 `credential=missing` 与 `channel=off`
  * 是两句完全不同的话。缺凭据的 `webdav` 原样存下来，交给 `resolveShareChannel` 在运行时说。
+ * `s3` 同一条：端点坐标在配置面，但缺哪一个由装配层报「这一档自己的缺参」，不回落成 `off`。
  */
 export function normalizeMockShareConfig(raw: unknown): MockShareConfig {
   const value = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>
@@ -130,6 +148,13 @@ export function normalizeMockShareConfig(raw: unknown): MockShareConfig {
   const config: MockShareConfig = { channel }
   if (typeof value.dir === 'string' && value.dir.trim() !== '') config.dir = value.dir.trim()
   if (typeof value.url === 'string' && value.url.trim() !== '') config.url = value.url.trim()
+  if (typeof value.endpoint === 'string' && value.endpoint.trim() !== '') config.endpoint = value.endpoint.trim()
+  if (typeof value.region === 'string' && value.region.trim() !== '') config.region = value.region.trim()
+  if (typeof value.bucket === 'string' && value.bucket.trim() !== '') config.bucket = value.bucket.trim()
+  if (typeof value.prefix === 'string' && value.prefix.trim() !== '') {
+    config.prefix = value.prefix.trim().replace(/^\/+|\/+$/g, '')
+  }
+  if (typeof value.forcePathStyle === 'boolean') config.forcePathStyle = value.forcePathStyle
   return config
 }
 
@@ -181,28 +206,38 @@ export interface MockShareBackupResult {
 }
 
 /**
- * 写侧「一个文件要发几个请求」这把尺（技术设计 §10）。装配层按档位读数算好交给你，执行器只转交、
+ * 写侧「一个文件要发几个请求」这把尺（技术设计 §10）。装配层按通道算好交给你，执行器只转交、
  * **不在估算里判通道**：备份与估算只认 `MockShareDirectoryChannel` 那四个方法，为拿这个读数给通道
  * 加一个「你一次发几个请求」的方法，等于把 §2 第一条「新通道实现四方法即可接入」破掉。
  *
- * 档位读数取自能力缓存的 `current()`，**估算期间不发探测请求**——否则一次「先看要花多少」的点按
- * 自己就要付掉几个请求，而这条链的产出恰恰是「你要付几个」。没探过就按默认档 L3 算，并把
- * `probedAt` 留成 null，让「这是按默认档估的」这件事在 DTO 上看得见，而不是躲在实现里。
+ * 按通道分成判别联合而不是一个带可选字段的宽接口：`level`/`probedAt` 只属于 WebDAV 的改名能力缓存，
+ * 放在 S3 那一支上就是一个永远读不到的位置，界面迟早会去读它并显示一句「未探测」——
+ * 而 S3 的 PUT 天然原子，根本没有档位这回事。
  */
-export interface MockShareWriteCost {
-  /** 写一个文件发几个请求：原子档 L1/L2 是 `PUT .part` + `MOVE` = 2，L3 直写 = 1 */
+interface MockShareWriteCostBase {
+  /** 写一个文件发几个请求：WebDAV 原子档是 `PUT .part` + `MOVE` = 2，直写 = 1；S3 的 `PUT` 就是 1 */
   perFile: number
-  /** 每次动作开头那对探针 `PUT` + `DELETE`（`assertWritable`，S-B4 定死只付 2 次、与片数无关） */
+  /** 每次动作开头那对探针（`assertWritable`，与片数无关） */
   probe: number
-  /** D-B4 那枚 `MKCOL scenes` 的单价。它不进乘积：清单落在根目录、不在 `scenes/` 之下，只有分片才逼它 */
+  /** 建集合的单价。WebDAV 是 `MKCOL scenes`，S3 没有集合概念，恒为 0 */
   collection: number
+}
+
+export interface MockShareWebDavWriteCost extends MockShareWriteCostBase {
+  channel: 'webdav'
   level: MockShareWebDavLevel
   /** 档位是什么时候探出来的（null = 这台设备还没探过，按默认档估） */
   probedAt: number | null
 }
 
+export interface MockShareS3WriteCost extends MockShareWriteCostBase {
+  channel: 's3'
+}
+
+export type MockShareWriteCost = MockShareWebDavWriteCost | MockShareS3WriteCost
+
 /**
- * 这次备份在 WebDAV 配额上花掉几个请求。§10 那张表的逐行落地，算式只有这一处：
+ * 这次备份在服务商请求配额上花掉几个请求。§10 那张表的逐行落地，算式只有这一处：
  * `perFile × 文件数 + 探针 + 有没有分片的 MKCOL`，其中文件数 = 真正要写的分片 + 清单写次数。
  *
  * 两个不自明的项，改动时先看这两句：
@@ -213,11 +248,9 @@ export interface MockShareWriteCost {
  * - **这是读数不是闸门**：Q-B5（超预算拒跑还是提示后照跑）尚未裁决，本卡只把数报出来，
  *   不做「超过 N 就拒绝」。阈值一旦进代码就变成了裁决，而 600 这个服务商数字还需要复测。
  */
-export interface MockShareRequestBudget extends MockShareWriteCost {
-  /** 这次真正要写的文件数：未变的场景已跳过，超上限的场景也不计 */
-  files: number
-  requests: number
-}
+export type MockShareRequestBudget =
+  | (MockShareWebDavWriteCost & { files: number; requests: number })
+  | (MockShareS3WriteCost & { files: number; requests: number })
 
 /** 请求预算的算式单源。§10 那 4 格读数由它产出，界面那行「预计 N 个请求」也由它产出 */
 export function shareRequestBudgetOf(
@@ -225,11 +258,8 @@ export function shareRequestBudgetOf(
   files: { shards: number; manifest: number },
 ): MockShareRequestBudget {
   const total = files.shards + files.manifest
-  return {
-    ...cost,
-    files: total,
-    requests: cost.perFile * total + cost.probe + (files.shards > 0 ? cost.collection : 0),
-  }
+  const requests = cost.perFile * total + cost.probe + (files.shards > 0 ? cost.collection : 0)
+  return { ...cost, files: total, requests }
 }
 
 export interface MockShareBackupEstimate {

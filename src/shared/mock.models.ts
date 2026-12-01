@@ -15,6 +15,17 @@ export const MOCK_VALUELESS_OPERATORS = ['exists', 'notExists', 'ignore'] as con
 export const MOCK_MAX_PATTERN_LENGTH = 200
 export const MOCK_MAX_PATH_LENGTH = 2048
 
+/** Body 判定：请求体解压后长度上限；超过该维不命中，不阻止转发 */
+export const MOCK_MAX_BODY_MATCH_BYTES = 1024 * 1024
+/** 文本方式的期望值长度上限 */
+export const MOCK_MAX_BODY_TEXT_LENGTH = 2048
+/** JSON 路径字符串长度与段数上限 */
+export const MOCK_MAX_BODY_PATH_LENGTH = 512
+export const MOCK_MAX_BODY_PATH_DEPTH = 16
+
+/** JSON 路径文法：标识符键或 [数字]，后续只允许 .标识符 与 [数字]；无通配、递归与引号转义 */
+export const MOCK_BODY_JSON_PATH_REG = /^(?:[A-Za-z_$][A-Za-z0-9_$-]*|\[\d+\])(?:\[\d+\]|\.[A-Za-z_$][A-Za-z0-9_$-]*)*$/
+
 /** 规模护栏：只提示 / 拒绝启用（禁止静默截断） */
 export const MOCK_RECORD_WARN_LIMIT = 5000
 export const MOCK_RECORD_REJECT_LIMIT = 10000
@@ -39,7 +50,15 @@ export type PathMatchType = typeof MOCK_PATH_TYPES[number]
 export type MockQueryOperator = typeof MOCK_QUERY_OPERATORS[number]
 export type MockMultiValueMode = 'any' | 'all'
 
-export type MockMatchDimensionName = 'method' | 'host' | 'path' | 'query' | 'header'
+export const MOCK_BODY_MODES = ['text', 'json', 'form'] as const
+export const MOCK_BODY_TEXT_OPERATORS = ['equals', 'contains', 'regex'] as const
+export const MOCK_BODY_FIELD_OPERATORS = ['equals', 'regex', 'exists', 'notExists'] as const
+
+export type MockBodyMode = typeof MOCK_BODY_MODES[number]
+export type MockBodyValueOperator = typeof MOCK_BODY_TEXT_OPERATORS[number]
+export type MockBodyFieldOperator = typeof MOCK_BODY_FIELD_OPERATORS[number]
+
+export type MockMatchDimensionName = 'method' | 'host' | 'path' | 'query' | 'header' | 'body'
 export type MockMatchOrdering =
   | 'manual-priority'
   | 'path-specificity'
@@ -80,9 +99,35 @@ export interface MockHeaderMatch {
   conditions: MockHeaderCondition[]
 }
 
-/** 本期固定不参与匹配，保留结构给后续演进 */
+export interface MockBodyTextCondition {
+  op: MockBodyValueOperator
+  value: string
+  ignoreCase?: boolean
+}
+
+export interface MockBodyJsonCondition {
+  path: string
+  op: MockBodyFieldOperator
+  value: string
+  ignoreCase?: boolean
+}
+
+export interface MockBodyFormCondition {
+  key: string
+  op: MockBodyFieldOperator
+  value: string
+  ignoreCase?: boolean
+}
+
+export type MockBodyCondition = MockBodyTextCondition | MockBodyJsonCondition | MockBodyFormCondition
+
+/** 可选第六维：默认关闭；关闭时条件行保留但不判定 */
 export interface MockBodyMatch {
-  mode: 'ignore'
+  enabled: boolean
+  mode: MockBodyMode
+  conditions: MockBodyCondition[]
+  /** 仅表单方式使用：重复键任一 / 全部满足 */
+  multiValue: MockMultiValueMode
 }
 
 export interface MockMatchSuggestion {
@@ -123,7 +168,7 @@ export interface MockExplainCondition {
   dimension: MockMatchDimensionName
   index: number
   key: string
-  op: MockQueryOperator
+  op: MockQueryOperator | 'contains'
   passed: boolean
   ignored: boolean
   expected?: string
@@ -135,6 +180,8 @@ export interface MockExplainDimension {
   passed: boolean
   matchedCount?: number
   totalCount?: number
+  /** 正文级失败：超限 / 不可读 / JSON 解析失败，不生成条件行 */
+  reason?: 'tooLarge' | 'unreadable' | 'parseFailed'
 }
 
 export interface MockExplainIgnoredKey {
@@ -240,6 +287,8 @@ export interface MatchMockRequest {
   method?: string
   url: string
   headers?: Record<string, string | string[]>
+  /** 仅本次测试使用的请求体，不保存、不写历史 */
+  body?: string
 }
 
 export interface MatchMockResponse {
@@ -376,6 +425,46 @@ export function uniqueStrings(values?: Array<string | null | undefined>): string
   return result
 }
 
+export function createDefaultBodyMatch(): MockBodyMatch {
+  return { enabled: false, mode: 'text', conditions: [], multiValue: 'any' }
+}
+
+export function isBodyFieldOperator(op?: string): boolean {
+  return (MOCK_BODY_FIELD_OPERATORS as readonly string[]).includes(String(op ?? ''))
+}
+
+/** 一行是否完整：文本行 equals 允许空值、其余要有值；JSON 行看 path、表单行看 key，空串视为未填 */
+export function isBodyConditionComplete(condition: MockBodyCondition | null | undefined,
+  mode: MockBodyMode): boolean {
+  if (condition == null) return false
+  if (mode === 'json') {
+    const path = (condition as MockBodyJsonCondition).path
+    return typeof path === 'string' && path.trim() !== ''
+  }
+  if (mode === 'form') {
+    const key = (condition as MockBodyFormCondition).key
+    return typeof key === 'string' && key.trim() !== ''
+  }
+  const item = condition as MockBodyTextCondition
+  return item.op === 'equals' || typeof item.value === 'string' && item.value !== ''
+}
+
+/**
+ * Body 有效条件数的唯一入口：关闭或空条件一律记 0。
+ * 排序的条件数与 `hasBodyConditions` 都读这一份，避免两处口径分叉。
+ */
+export function bodyConditionCountOf(body?: MockBodyMatch | null): number {
+  if (body == null || body.enabled !== true) return 0
+  if (!(MOCK_BODY_MODES as readonly string[]).includes(body.mode)) return 0
+  const conditions = Array.isArray(body.conditions) ? body.conditions : []
+  return conditions.filter(it => isBodyConditionComplete(it, body.mode)).length
+}
+
+/** 参与且有有效条件：排序、冲突、指纹与 M03/M04 共用；关闭即 false */
+export function hasBodyConditions(match?: Pick<MockMatchRule, 'body'> | null): boolean {
+  return bodyConditionCountOf(match?.body) > 0
+}
+
 export function createDefaultMatch(input: MockDefaultMatchInput): MockMatchRule {
   const source = input?.source ?? 'manual'
   const conditions: MockQueryCondition[] = (input?.query ?? []).map(it => ({
@@ -409,7 +498,7 @@ export function createDefaultMatch(input: MockDefaultMatchInput): MockMatchRule 
     headers: {
       conditions: (input?.headerConditions ?? []).map(it => ({ ...it, name: String(it.name ?? '') })),
     },
-    body: { mode: 'ignore' },
+    body: createDefaultBodyMatch(),
     priority: input?.priority ?? null,
     enabled: true,
     derivation: {

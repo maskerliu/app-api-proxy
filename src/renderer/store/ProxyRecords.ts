@@ -102,10 +102,13 @@ export const ProxyRecordStore = defineStore('ProxyRecords', {
           tmpRecord.type = proxyRecord.type
           tmpRecord.responseHeaders = proxyRecord.responseHeaders
           tmpRecord.responseData = this.parseResponseData(proxyRecord.responseData)
+          tmpRecord.responseBodySize = proxyRecord.responseBodySize
           tmpRecord.statusCode = proxyRecord.statusCode
           tmpRecord.time = proxyRecord.time
           // 命中/未命中元数据随 REQUEST_END 合并，详情页据此渲染 Mock 区块
           tmpRecord.mock = proxyRecord.mock
+          // 真实转发的阶段耗时同样只在这条结束记录里，必须一起合并
+          tmpRecord.timings = proxyRecord.timings
           break
         case ProxyMock.ProxyType.SOCKET:
           this.updateSocketRecord(record as ProxyMock.SocketRecord)
