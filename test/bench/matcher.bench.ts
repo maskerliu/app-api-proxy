@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { registerHooks } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
 import { performance } from 'node:perf_hooks'
@@ -13,6 +14,21 @@ import {
 import type { CompiledMatchRecord, MatcherRequestInput } from '@main/service/mock.matcher'
 import { MEMO_CAPACITY, shouldRebuildSnapshot } from '@main/service/mock.cache.policy'
 import { condition, makeMatch, makeRecord } from '../unit/fixtures'
+
+// 候选索引在 mock.cache 里，加载时要经 constants 找 electron；基准用最小替身
+registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (specifier === 'electron') {
+      return {
+        url: 'data:text/javascript,export const app={getPath:()=>"",getVersion:()=>"0.0.0-test"}',
+        shortCircuit: true,
+      }
+    }
+    return nextResolve(specifier, context)
+  },
+})
+
+const { createCandidateIndex, indexCandidate, queryCandidates } = await import('@main/service/mock.cache')
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 
@@ -67,6 +83,90 @@ function buildDataset(count: number): Dataset {
   }
 
   return { records, compiled: [...exact.values()].flat(), exact, hitUrls }
+}
+
+// 非 exact 规则的候选索引对比：prefix / glob / regex 混合，indexed 按方法+Host+首段取桶，
+// brute 走旧的全量列表。两侧的 miss 诊断都扫全量，与生产口径一致。
+interface CandidateDataset {
+  all: CompiledMatchRecord[]
+  exact: Map<string, CompiledMatchRecord[]>
+  index: ReturnType<typeof createCandidateIndex>
+}
+
+function buildCandidateDataset(count: number): CandidateDataset {
+  const all: CompiledMatchRecord[] = []
+  const exact = new Map<string, CompiledMatchRecord[]>()
+  const index = createCandidateIndex()
+
+  for (let item = 0; item < count; item++) {
+    const group = item % 50
+    const kind = item % 20
+    let input: Parameters<typeof makeMatch>[0]
+    if (kind < 14) input = { method: 'GET', path: `/svc${group}/items`, pathType: 'prefix' }
+    else if (kind < 17) input = { method: 'GET', path: `/svc${group}/detail/*`, pathType: 'glob' }
+    else if (kind < 19) input = { method: 'GET', path: `^/svc${group}/order/\\d+$`, pathType: 'regex' }
+    else input = { method: 'GET', path: `/svc${group}/exact/${item}` }
+
+    const compiled = compileRecord(makeRecord({ id: `idx_${item}`, ruleId: 'bench-rule', match: makeMatch(input) }))
+    all.push(compiled)
+    if (compiled.pathType === 'exact') {
+      const list = exact.get(compiled.match.path) ?? []
+      list.push(compiled)
+      exact.set(compiled.match.path, list)
+    } else {
+      indexCandidate(index, compiled)
+    }
+  }
+
+  return { all, exact, index }
+}
+
+function runCandidateComparison(dataset: CandidateDataset, iterations: number) {
+  const random = createRandom(20261202)
+  const brute: number[] = []
+  const indexed: number[] = []
+  let mismatched = 0
+
+  for (let it = 0; it < WARMUP + iterations; it++) {
+    const group = Math.floor(random() * 50)
+    const kind = random()
+    const url = kind < 0.5 ? `/svc${group}/items/${it}`
+      : kind < 0.7 ? `/svc${group}/detail/${it}`
+        : kind < 0.85 ? `/svc${group}/order/${it}`
+          : `/missing/${it}`
+    const request = normalizeRequest({ method: 'GET', url })
+
+    const bruteStarted = performance.now()
+    const bruteHit = findBestMatch(dataset.all, request)
+    if (bruteHit == null) diagnoseMiss(dataset.all, request)
+    const bruteMs = performance.now() - bruteStarted
+
+    const indexedStarted = performance.now()
+    const candidates = queryCandidates(dataset.index, dataset.exact, request)
+    const indexedHit = findBestMatch(candidates, request)
+    if (indexedHit == null) diagnoseMiss(dataset.all, request)
+    const indexedMs = performance.now() - indexedStarted
+
+    if ((bruteHit?.compiled.recordId ?? null) !== (indexedHit?.compiled.recordId ?? null)) mismatched++
+    if (it < WARMUP) continue
+    brute.push(bruteMs)
+    indexed.push(indexedMs)
+  }
+
+  return { brute: stats(brute), indexed: stats(indexed), mismatched }
+}
+
+function checkCandidateIndex() {
+  const lines: string[] = []
+  for (const count of [1000, 5000]) {
+    const dataset = buildCandidateDataset(count)
+    const result = runCandidateComparison(dataset, count === 1000 ? 2000 : 1000)
+    assert.equal(result.mismatched, 0, `${count} 条：索引与全量扫描命中结果不一致`)
+    lines.push(`[${count} 条 · 候选索引] 全量 p50=${format(result.brute.p50)} p95=${format(result.brute.p95)} ms`
+      + ` · 索引 p50=${format(result.indexed.p50)} p95=${format(result.indexed.p95)} ms`)
+  }
+  console.log(`\n${lines.join('\n')}`)
+  return '候选索引 2 项通过'
 }
 
 function percentile(sorted: number[], ratio: number): number {
@@ -316,6 +416,7 @@ function main() {
   console.log(`\n${checkGuardrails()}`)
   console.log(`${checkBodyCost()}`)
   console.log(`${checkEngineeringGuards()}`)
+  console.log(`${checkCandidateIndex()}`)
   console.log(`\n阈值：1k 命中 p95 ≤ 1ms / miss p95 ≤ 3ms / 整体 p95 ≤ 5ms；5k 命中 ≤ 3ms / miss ≤ 8ms`)
 
   if (failures.length > 0) {

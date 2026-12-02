@@ -289,7 +289,18 @@ export function createShareWebDavClient(credential: MockShareWebDavCredential, r
   const transport = runtime.transport ?? defaultShareWebDavTransport
   const wait = runtime.wait ?? waitShareWebDavRetry
 
-  const urlOf = (name: string): string => joinShareWebDavUrl(base, name)
+  // 名字 → URL 的换算只做一次：基址上面已经归一化过，而 `joinShareWebDavUrl` 每次都会把
+  // 「拆段 → 逐段编码 → 拼回 → `new URL` → `toString`」重跑一遍。备份/恢复里同一个名字通常要请求
+  // 两次以上（写后回读、GET 重试），客户端本身也只活在一次操作里，一张小表就够。
+  const urls = new Map<string, string>()
+  const urlOf = (name: string): string => {
+    const key = String(name ?? '')
+    const cached = urls.get(key)
+    if (cached != null) return cached
+    const url = joinShareWebDavUrl(base, key)
+    urls.set(key, url)
+    return url
+  }
 
   return {
     base,
@@ -301,13 +312,15 @@ export function createShareWebDavClient(credential: MockShareWebDavCredential, r
       const stage = options.stage ?? (READ_ONLY_METHODS.includes(method) ? 'read' : 'write')
       const signal = options.signal
       const maxBytes = options.maxBytes ?? MOCK_SHARE_MAX_FILE_BYTES
+      // 重试只换发一次请求，地址是同一个：放到循环外，别让退避后的每次重发再换算一遍
+      const url = urlOf(name)
       let attempt = 0
       for (;;) {
         abortIfRequested(signal)
         let res: MockShareWebDavResponse = null
         let failure: MockError = null
         try {
-          res = await transport({ method, url: urlOf(name), headers, body: options.body }, { signal, maxBytes })
+          res = await transport({ method, url, headers, body: options.body }, { signal, maxBytes })
           // 探测那一档：状态码是读数而不是失败，`allow` 里的一概原样交回调用方
           if (options.allow?.includes(res.status)) return res
           failure = judgeShareWebDavStatus(res.status,

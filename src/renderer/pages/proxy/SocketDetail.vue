@@ -182,12 +182,24 @@ function onCategoryChange(value: string) {
   category.value = value as Category
 }
 
+// 帧内容在主进程生成后不再变化，小写化结果按帧对象缓存：新批次到达时只为新增帧做一次
+const lowerFrameText = new WeakMap<object, string>()
+
+function frameMatchesKeyword(frame: ProxyMock.SocketFrame, text: string): boolean {
+  let lower = lowerFrameText.get(frame)
+  if (lower == null) {
+    lower = String(frame.data ?? '').toLowerCase()
+    lowerFrameText.set(frame, lower)
+  }
+  return lower.includes(text)
+}
+
 const filteredFrames = computed(() => {
   const text = keyword.value.trim().toLowerCase()
   return frames.value.filter(frame => {
     if (direction.value !== 'all' && frame.dir !== direction.value) return false
     if (category.value !== 'all' && frameCategory(frame.opcode) !== category.value) return false
-    if (text !== '' && !String(frame.data ?? '').toLowerCase().includes(text)) return false
+    if (text !== '' && !frameMatchesKeyword(frame, text)) return false
     return true
   })
 })

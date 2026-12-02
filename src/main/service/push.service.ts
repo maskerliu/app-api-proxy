@@ -55,7 +55,7 @@ export class PushService {
         content: status,
       }
     }
-    this.pushClients.forEach((_, uid) => this.safeWrite(uid, msg))
+    this.safeBroadcast(msg)
   }
 
   public sendProxyMessage(clientUid: string,
@@ -82,7 +82,7 @@ export class PushService {
         content: data
       }
     }
-    this.pushClients.forEach((_, uid) => this.safeWrite(uid, pushMsg))
+    this.safeBroadcast(pushMsg)
   }
 
   // 设备 uid 的推送统一交给所属 viewer，保证请求记录展示在扫码的桌面端
@@ -231,7 +231,32 @@ export class PushService {
     const client = this.pushClients.get(uid)
     if (client == null) return
     try {
-      client.conn.write(JSON.stringify(payload))
+      this.writeText(uid, JSON.stringify(payload))
+    } catch (err) {
+      console.warn(`push write failed [${uid}]:`, err)
+    }
+  }
+
+  // 广播同一份 payload 时先序列化一次，避免按连接数重复 stringify
+  private safeBroadcast(payload: any, excludeUid?: string) {
+    let text: string
+    try {
+      text = JSON.stringify(payload)
+    } catch (err) {
+      console.warn('push broadcast serialize failed:', err)
+      return
+    }
+    this.pushClients.forEach((_, uid) => {
+      if (excludeUid != null && uid == excludeUid) return
+      this.writeText(uid, text)
+    })
+  }
+
+  private writeText(uid: string, text: string) {
+    const client = this.pushClients.get(uid)
+    if (client == null) return
+    try {
+      client.conn.write(text)
     } catch (err) {
       console.warn(`push write failed [${uid}]:`, err)
     }
@@ -259,9 +284,7 @@ export class PushService {
     switch (msg.payload.type) {
       case ProxyMock.BizType.IM: {
         if (msg.to == null) { // broadcast to everyone
-          this.pushClients.forEach((it, uid) => {
-            if (it.uid != msg.from) this.safeWrite(uid, msg)
-          })
+          this.safeBroadcast(msg, msg.from)
         } else {
           this.safeWrite(this.resolveOwnerUid(msg.to), msg)
         }
@@ -282,8 +305,6 @@ export class PushService {
       content: data
     }
 
-    this.pushClients.forEach((_, uid) => {
-      this.safeWrite(uid, msg)
-    })
+    this.safeBroadcast(msg)
   }
 }

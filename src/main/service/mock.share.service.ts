@@ -12,7 +12,8 @@ import { createShareCapabilityCache, resolveShareChannel, shareEndpointDirectory
 import type { MockShareEndpoint } from './mock.share.channel'
 import type { MockShareCredentialStore } from './mock.share.credential'
 import { CommonService } from './common.service'
-import type { MockPackWriteSource } from './mock.pack.service'
+import { readMockPackValue } from './mock.pack.service'
+import type { MockPackRead, MockPackWriteSource } from './mock.pack.service'
 import { MockPackService } from './mock.pack.service'
 
 /**
@@ -133,23 +134,27 @@ export class MockShareService {
   }
 
   /**
-   * 恢复的正文：目录与 WebDAV/S3 通道按勾选的 key 在读侧合并成一个包（C3-6）。
-   * 文本在这里只在主进程手里过一遍，交给渲染层的是预览结果或导入结果——和导出反方向的同一条理由。
+   * 恢复的读数：目录与 WebDAV/S3 通道按勾选的 key 在读侧合并成一个包（C3-6）。
+   * 逐片校验、合并、包级闸门与条目级归一化都在主进程里完成，交给渲染层的只有预览结果或导入结果。
+   *
+   * 这里交出去的是 `MockPackRead` 而不是包文本：分片本来就已经解析成对象，再序列化一遍让下游
+   * 反序列化回来，只会给几十 MB 的包多备一份整串副本，校验结论却完全相同。
    *
    * `url` 已退役为独立导入源：即便有调用方绕过归一化直接把 `channel='url'` 交进来，
    * 这里也会在 `shareEndpointDirectory` 处被 `channel=url-readonly` 挡住，而不是悄悄走订阅读包。
    */
-  private async packText(keys: string[]): Promise<string> {
-    return (await restoreShareScenes(shareEndpointDirectory(await this.endpoint()), keys)).text
+  private async packRead(keys: string[]): Promise<MockPackRead> {
+    const payload = await restoreShareScenes(shareEndpointDirectory(await this.endpoint()), keys)
+    return readMockPackValue(payload.pack, payload.bytes)
   }
 
   /** 预览不落库（C3-1 / C4-5）：闸门与计数口径全沿用 R4，这里不解释包内容 */
   async preview(keys: string[], options: MockPackPreviewOptions): Promise<MockPackPreviewResult> {
-    return this.mockPackService.preview(await this.packText(keys), options)
+    return this.mockPackService.previewRead(await this.packRead(keys), options)
   }
 
   async import(keys: string[], options: MockPackImportOptions): Promise<MockPackImportResult> {
-    return this.mockPackService.import(await this.packText(keys), options)
+    return this.mockPackService.importRead(await this.packRead(keys), options)
   }
 
   /**

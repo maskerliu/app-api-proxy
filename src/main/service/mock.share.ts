@@ -649,9 +649,20 @@ export async function readShareRemoteOverview(channel: MockShareReadChannel, sig
   return overview
 }
 
-/** 交给导入管线的一份正文：形状与用户自己「导出全部场景」的那个文件一致，导入侧分辨不出来源 */
+/** 订阅通道交出的一份正文：形状与用户自己「导出全部场景」的那个文件一致，导入侧分辨不出来源 */
 export interface MockShareRestorePayload {
   text: string
+  bytes: number
+}
+
+/**
+ * 按场景恢复交出的已合并包：形状同样是「导出全部场景」那种多场景包，但以对象交接而不是文本——
+ * 分片本来就在这一侧解析成了对象，再 `JSON.stringify` 给下游 `readMockPack` 解析回来，
+ * 等于为一个几十 MB 的包多备一份整串副本。`bytes` 是清单声明的体积（也是预读时用过的那个读数），
+ * 下游拿它过 `packTooLarge` 那一关。
+ */
+export interface MockShareRestorePack {
+  pack: MockPack
   bytes: number
 }
 
@@ -663,7 +674,7 @@ export interface MockShareRestorePayload {
  * R4 那个 50MB 单包上限；那种情况宁可不下载也别把几个 GB 拼进内存，报的码沿用 R4 那句「请按场景拆分」。
  */
 export async function restoreShareScenes(channel: MockShareReadChannel, keys: string[],
-  signal?: AbortSignal): Promise<MockShareRestorePayload> {
+  signal?: AbortSignal): Promise<MockShareRestorePack> {
   const manifest = await readShareManifest(channel, signal)
   if (manifest == null) throw new MockError('remoteNotFound', shareErrorDetailOf('list', MOCK_SHARE_MANIFEST_FILE))
   if (keys.length === 0) throw new MockError('packEmpty', shareErrorDetailOf('list', 'scenes=0'))
@@ -703,8 +714,7 @@ export async function restoreShareScenes(channel: MockShareReadChannel, keys: st
     }
     packs.push(mergeShareScenePacks(parts))
   }
-  const text = JSON.stringify(combineShareScenePacks(packs))
-  return { text, bytes: bytesOf(text) }
+  return { pack: combineShareScenePacks(packs), bytes: planned }
 }
 
 /**

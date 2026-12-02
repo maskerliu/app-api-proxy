@@ -4,9 +4,11 @@ import type { ProxyMock } from '@shared/proxy.models'
 import type {
   MockLimitState, MockMatchExplain, MockMatchOrdering, MockMatchWarning, MockMissDiagnostic,
 } from '@shared/mock.models'
-import { hasBodyConditions, ignoredKeysOf, recordLimitState } from '@shared/mock.models'
+import {
+  MOCK_ANY_METHOD, hasBodyConditions, ignoredKeysOf, normalizeHost, recordLimitState,
+} from '@shared/mock.models'
 import { normalizeMockRecord } from '@shared/mock.validation'
-import { parseLooseUrl, stripTrailingSlash } from '@shared/url'
+import { parseLooseUrl, splitHostPort, stripTrailingSlash } from '@shared/url'
 import { IOC_TYPES } from '../constants'
 import { MockRecordChangeEvent, MockRepo } from '../repository/mock.repo'
 import type { MockRecordSummary } from '../repository/mock.docs'
@@ -40,9 +42,7 @@ interface RuleSnapshot {
   version: number
   baselineCount: number
   exactPathMap: Map<string, CompiledMatchRecord[]>
-  prefixList: CompiledMatchRecord[]
-  globList: CompiledMatchRecord[]
-  regexList: CompiledMatchRecord[]
+  candidates: CandidateIndex
   all: CompiledMatchRecord[]
   byId: Map<string, CompiledMatchRecord>
   ids: Set<string>
@@ -94,6 +94,118 @@ function urlKey(url: string): string {
   const parsed = parseLooseUrl(url)
   if (parsed == null) return String(url ?? '')
   return `${parsed.pathname}${parsed.search}`
+}
+
+// ---------------- 候选索引 ----------------
+// 非 exact 规则按「方法 / Host / 路径首段」分桶。无法静态收窄的维度落到通配桶，
+// 查询时把通配桶一并取回，候选集合始终是旧「全量扫描」的超集，最终仍由 findBestMatch 判定。
+
+export interface CandidateIndex {
+  buckets: Map<string, CompiledMatchRecord[]>
+  // recordId → 桶键，增量删除时不必重算分桶规则
+  keys: Map<string, string>
+}
+
+const ANY_SEGMENT = '*'
+const ANY_HOST = 'h:'
+const WILDCARD_HOST = 'h:*'
+
+export function createCandidateIndex(): CandidateIndex {
+  return { buckets: new Map(), keys: new Map() }
+}
+
+function firstSegmentOf(path: string): string {
+  const start = String(path ?? '').indexOf('/')
+  if (start < 0) return ''
+  const end = String(path).indexOf('/', start + 1)
+  return end < 0 ? String(path).slice(start + 1) : String(path).slice(start + 1, end)
+}
+
+/** 只有完全字面的首段才能作为桶键；根路径、通配、正则一律走通配桶 */
+function segmentKeyOf(compiled: CompiledMatchRecord): string {
+  const path = String(compiled.match.path ?? '')
+  if (compiled.pathType === 'regex' || !path.startsWith('/')) return ANY_SEGMENT
+  const segment = firstSegmentOf(path)
+  if (segment === '') return ANY_SEGMENT
+  // glob 的 * 会跨段、? 只匹配单个字符、\ 是转义，首段含这些都收不窄
+  if (compiled.pathType === 'glob'
+    && (segment.includes('*') || segment.includes('?') || segment.includes('\\'))) {
+    return ANY_SEGMENT
+  }
+  // 桶键统一小写：pathIgnoreCase 两种取值都落在同一桶，判定交给 checkRecord
+  return segment.toLowerCase()
+}
+
+function hostKeyOf(compiled: CompiledMatchRecord): string {
+  const host = String(compiled.host ?? '')
+  if (host === '') return ANY_HOST
+  if (host.includes('*')) return WILDCARD_HOST
+  const parsed = splitHostPort(normalizeHost(host))
+  return parsed.port == null ? `h:${parsed.host}` : `h:${parsed.host}:${parsed.port}`
+}
+
+function bucketKeyOf(compiled: CompiledMatchRecord): string {
+  const method = compiled.method === '' ? MOCK_ANY_METHOD : compiled.method
+  return `${method}|${hostKeyOf(compiled)}|${segmentKeyOf(compiled)}`
+}
+
+export function indexCandidate(index: CandidateIndex, compiled: CompiledMatchRecord) {
+  const key = bucketKeyOf(compiled)
+  const list = index.buckets.get(key) ?? []
+  list.push(compiled)
+  index.buckets.set(key, list)
+  index.keys.set(compiled.recordId, key)
+}
+
+export function unindexCandidate(index: CandidateIndex, recordId: string) {
+  const key = index.keys.get(recordId)
+  if (key == null) return
+  index.keys.delete(recordId)
+  const list = index.buckets.get(key)
+  if (list == null) return
+  const next = list.filter(it => it.recordId !== recordId)
+  if (next.length === 0) index.buckets.delete(key)
+  else index.buckets.set(key, next)
+}
+
+export interface CandidateQuery {
+  method: string
+  host: string
+  port: number | null
+  path: string
+}
+
+function lookupKeys(path: string): string[] {
+  const values = new Set<string>([path, stripTrailingSlash(path, true)])
+  for (const value of [...values]) values.add(value.toLowerCase())
+  return [...values]
+}
+
+export function queryCandidates(index: CandidateIndex, exactPathMap: Map<string, CompiledMatchRecord[]>,
+  request: CandidateQuery): CompiledMatchRecord[] {
+  const result: CompiledMatchRecord[] = []
+  const seen = new Set<string>()
+  const push = (list: CompiledMatchRecord[]) => {
+    for (const compiled of list ?? []) {
+      if (seen.has(compiled.recordId)) continue
+      seen.add(compiled.recordId)
+      result.push(compiled)
+    }
+  }
+
+  for (const key of lookupKeys(request.path)) push(exactPathMap.get(key))
+
+  const segment = firstSegmentOf(request.path).toLowerCase()
+  // 带端口与不带端口各占一桶；再补「任意 Host」「通配 Host」两个兜底桶
+  const hosts = [`h:${request.host}:${request.port ?? ''}`, `h:${request.host}`, ANY_HOST, WILDCARD_HOST]
+  for (const method of new Set([request.method, MOCK_ANY_METHOD])) {
+    for (const host of new Set(hosts)) {
+      for (const seg of new Set([segment === '' ? ANY_SEGMENT : segment, ANY_SEGMENT])) {
+        push(index.buckets.get(`${method}|${host}|${seg}`))
+      }
+    }
+  }
+  return result
 }
 
 function estimateBytes(record: ProxyMock.MockRecord): number {
@@ -157,7 +269,7 @@ export class MockCache {
       this.stats.memoMisses++
     }
 
-    const candidates = this.collectCandidates(snapshot, request.path)
+    const candidates = queryCandidates(snapshot.candidates, snapshot.exactPathMap, request)
     const hit = findBestMatch(candidates, request)
     const elapsedMs = Number((now() - started).toFixed(3))
 
@@ -365,9 +477,7 @@ export class MockCache {
       version: 0,
       baselineCount: count,
       exactPathMap: new Map(),
-      prefixList: [],
-      globList: [],
-      regexList: [],
+      candidates: createCandidateIndex(),
       all: [],
       byId: new Map(),
       ids: new Set(),
@@ -426,12 +536,8 @@ export class MockCache {
         list.push(compiled)
         snapshot.exactPathMap.set(key, list)
       }
-    } else if (match.pathType === 'prefix') {
-      snapshot.prefixList.push(compiled)
-    } else if (match.pathType === 'glob') {
-      snapshot.globList.push(compiled)
     } else {
-      snapshot.regexList.push(compiled)
+      indexCandidate(snapshot.candidates, compiled)
     }
 
     for (const condition of compiled.headerConditions) snapshot.headerNames.add(condition.key)
@@ -444,9 +550,7 @@ export class MockCache {
     if (compiled == null) return
     snapshot.byId.delete(recordId)
     snapshot.all = snapshot.all.filter(it => it.recordId !== recordId)
-    snapshot.prefixList = snapshot.prefixList.filter(it => it.recordId !== recordId)
-    snapshot.globList = snapshot.globList.filter(it => it.recordId !== recordId)
-    snapshot.regexList = snapshot.regexList.filter(it => it.recordId !== recordId)
+    unindexCandidate(snapshot.candidates, recordId)
     snapshot.exactPathMap.forEach((list, key) => {
       const next = list.filter(it => it.recordId !== recordId)
       if (next.length === 0) snapshot.exactPathMap.delete(key)
@@ -467,30 +571,6 @@ export class MockCache {
       for (const value of [...values]) values.add(value.toLowerCase())
     }
     return [...values]
-  }
-
-  private lookupKeys(path: string): string[] {
-    const values = new Set<string>([path, stripTrailingSlash(path, true)])
-    for (const value of [...values]) values.add(value.toLowerCase())
-    return [...values]
-  }
-
-  private collectCandidates(snapshot: RuleSnapshot, path: string): CompiledMatchRecord[] {
-    const result: CompiledMatchRecord[] = []
-    const seen = new Set<string>()
-    const push = (list: CompiledMatchRecord[]) => {
-      for (const compiled of list ?? []) {
-        if (seen.has(compiled.recordId)) continue
-        seen.add(compiled.recordId)
-        result.push(compiled)
-      }
-    }
-
-    for (const key of this.lookupKeys(path)) push(snapshot.exactPathMap.get(key))
-    push(snapshot.prefixList)
-    push(snapshot.globList)
-    push(snapshot.regexList)
-    return result
   }
 
   private findUnmigrated(snapshot: RuleSnapshot, url: string): ProxyMock.MockRecord {

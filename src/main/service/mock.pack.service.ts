@@ -6,12 +6,12 @@ import { ProxyMock } from '@shared/proxy.models'
 import { MockError } from '@shared/mock.errors'
 import type { MockMatchRule } from '@shared/mock.models'
 import {
-  MOCK_PACK_FORMAT, MOCK_PACK_MAX_RECORDS, MOCK_PACK_VERSION, MOCK_PACK_VERSION_BODY,
+  MOCK_PACK_FORMAT, MOCK_PACK_MAX_FILE_BYTES, MOCK_PACK_MAX_RECORDS, MOCK_PACK_VERSION, MOCK_PACK_VERSION_BODY,
   MockPackConflict, MockPackConflictStrategy, MockPackExportOptions, MockPackExportProgress, MockPackImportOptions,
   MockPackImportResult, MockPackIssue, MockPackPreparedRecord, MockPackPreviewOptions,
   MockPackPreviewResult, MockPackRecord, MockPackRecordCheck, MockPackSkipped, MockPack,
-  emptyMockPackImportResult, mockPackQuotaOf, mockPackVersionOf, pageMockPackIssues, prepareMockPackRecord,
-  readMockPackText, redactPackRecord, suggestMockPackRuleName, validateMockPackRecords,
+  assertMockPackEnvelope, emptyMockPackImportResult, mockPackQuotaOf, mockPackVersionOf, pageMockPackIssues,
+  prepareMockPackRecord, readMockPackText, redactPackRecord, suggestMockPackRuleName, validateMockPackRecords,
 } from '@shared/mock.pack'
 import { fingerprintOf } from '../repository/mock.docs'
 import type { MockRecordSummary } from '../repository/mock.docs'
@@ -285,6 +285,10 @@ export async function exportMockPackToFile(filePath: string, source: MockPackSou
     return meta
   } catch (err) {
     stream.destroy()
+    // Windows 的 open 是异步的：不等 close 就 rm，open 完成后又会把 .part 建回来
+    if (!stream.closed) {
+      await new Promise<void>((resolve) => stream.once('close', () => resolve()))
+    }
     await rm(stagingPath, { force: true })
     throw err
   }
@@ -328,7 +332,23 @@ export interface MockPackRead extends MockPackRecordCheck {
  * 上传通道的上限只比这里多 1MB 余量，所以越过 50MB 的包确实能走到这一步，而不是先在传输层断掉。
  */
 export function readMockPack(text: string | undefined): MockPackRead {
-  const pack = readMockPackText(text, Buffer.byteLength(text ?? '', 'utf8'))
+  return prepareMockPackRead(readMockPackText(text, Buffer.byteLength(text ?? '', 'utf8')))
+}
+
+/**
+ * 值入口：手里已经有一个包对象时，别再为了走闸门把它序列化成文本。
+ * 云恢复逐片校验后合并出来的就是这个形状——旧实现 stringify 一次再交给 `readMockPack` parse 回来，
+ * 大包等于凭空多一份整串副本，而两边的校验结果本来就该是同一套。
+ * `bytes` 由持有方算（恢复侧用清单声明的体积，同时也是预读时已经用过的那个读数）。
+ * 顺序照 `readMockPackText`：先体积、再包级闸门，最后才是条目级。
+ */
+export function readMockPackValue(pack: MockPack, bytes: number): MockPackRead {
+  if (bytes > MOCK_PACK_MAX_FILE_BYTES) throw new MockError('packTooLarge', `bytes=${bytes}`)
+  return prepareMockPackRead(assertMockPackEnvelope(pack))
+}
+
+/** 阶段二、三（R4C-11/12）的唯一实现：文本入口与值入口在这里汇合，预览与导入都从这里拿数 */
+function prepareMockPackRead(pack: MockPack): MockPackRead {
   const check = validateMockPackRecords(pack)
   const prepared = check.valid.map(located => {
     const item = prepareMockPackRecord(located)
@@ -393,7 +413,12 @@ function classifyMockPackClash(index: MockPackTargetIndex, item: MockPackPrepare
  */
 export async function previewMockPack(source: MockPackSource, text: string | undefined,
   options: MockPackPreviewOptions): Promise<MockPackPreviewResult> {
-  const read = readMockPack(text)
+  return previewMockPackRead(source, readMockPack(text), options)
+}
+
+/** 预览的值入口：读数已经归一化好，本函数只负责统计与冲突，不碰文本形状 */
+async function previewMockPackRead(source: MockPackSource, read: MockPackRead,
+  options: MockPackPreviewOptions): Promise<MockPackPreviewResult> {
   const result: MockPackPreviewResult = {
     kind: 'pack',
     packVersion: read.pack.version,
@@ -631,7 +656,12 @@ async function importMockPackIntoRule(source: MockPackWriteSource, read: MockPac
  */
 export async function importMockPack(source: MockPackWriteSource, text: string | undefined,
   options: MockPackImportOptions, runtime?: MockPackImportRuntime): Promise<MockPackImportResult> {
-  const read = readMockPack(text)
+  return importMockPackRead(source, readMockPack(text), options, runtime)
+}
+
+/** 导入的值入口：预览与导入共用 `MockPackRead`，这里只做落库编排 */
+async function importMockPackRead(source: MockPackWriteSource, read: MockPackRead,
+  options: MockPackImportOptions, runtime?: MockPackImportRuntime): Promise<MockPackImportResult> {
   const result: MockPackImportResult = {
     ...emptyMockPackImportResult(options.mode),
     invalid: pageMockPackIssues(read.issues),
@@ -768,12 +798,22 @@ export class MockPackService {
     return previewMockPack(this.mockRepo, text, options)
   }
 
+  /** 已经过包闸门的读数直接预览：云恢复合并出的包对象不必再序列化成文本往返一次 */
+  async previewRead(read: MockPackRead, options: MockPackPreviewOptions) {
+    return previewMockPackRead(this.mockRepo, read, options)
+  }
+
   /**
    * 导入（R4C-18）：真正写库。冲突三策略的落点在 `importMockPack`，上限复核沿用仓库那一句 `recordTooMany`。
    * 「库内已有 + 待写入」的**提示**要提前到预览给，那是 R4C-20；这里只保证写得下才写。
    */
   async import(text: string | undefined, options: MockPackImportOptions) {
     return this.withImportTask(runtime => importMockPack(this.mockRepo, text, options, runtime))
+  }
+
+  /** 读数入口的导入：与文本入口共用同一个任务槽，云恢复因此也在「与导入互斥」那把锁里面 */
+  async importRead(read: MockPackRead, options: MockPackImportOptions) {
+    return this.withImportTask(runtime => importMockPackRead(this.mockRepo, read, options, runtime))
   }
 
   /**

@@ -173,7 +173,7 @@ function fakeSource(defs: { id: string; name?: string; bodies?: number[] }[]): F
 
 /** 装配层要的两个替身：记下被问过几次，「闸门在库之前」这句话才有地方可断言 */
 function fakePackService() {
-  const seen: { text: string; options: unknown }[] = []
+  const seen: { text?: string; read?: { pack: any }; options: unknown }[] = []
   const service = {
     preview: async (text: string, options: unknown) => {
       seen.push({ text, options })
@@ -181,6 +181,14 @@ function fakePackService() {
     },
     import: async (text: string, options: unknown) => {
       seen.push({ text, options })
+      return { marker: 'import' }
+    },
+    previewRead: async (read: { pack: any }, options: unknown) => {
+      seen.push({ read, options })
+      return { marker: 'preview' }
+    },
+    importRead: async (read: { pack: any }, options: unknown) => {
+      seen.push({ read, options })
       return { marker: 'import' }
     },
   }
@@ -558,7 +566,7 @@ describe('装配层：通道接上之后只做转交', () => {
     assert.equal(estimate.budget, null)
   })
 
-  it('预览与导入把合并出来的包文本交给 R4，渲染层一次都不经手', async () => {
+  it('预览与导入把合并出来的包对象交给 R4，渲染层一次都不经手', async () => {
     const base = await sentinelDir()
     const source = fakeSource([{ id: 'r1', name: '场景一', bodies: [10] }, { id: 'r2', name: '场景二', bodies: [20] }])
     await backupMockScenesToShare(source as any, createDirectoryShareChannel(base), { now: 1_700_000_000_000 })
@@ -571,8 +579,8 @@ describe('装配层：通道接上之后只做转交', () => {
     assert.equal(pack.seen.length, 2)
     assert.deepEqual(pack.seen[0].options, { mode: 'new' })
     assert.deepEqual(pack.seen[1].options, { mode: 'merge', targetRuleId: 'r1' })
-    // 两个场景合起来是一个包：`rules` 两条，正文只在主进程手里过一遍
-    const merged = JSON.parse(pack.seen[0].text)
+    // 两个场景合起来是一个包：`rules` 两条，正文只在主进程手里过一遍（以对象交接，不再序列化）
+    const merged = pack.seen[0].read?.pack
     assert.equal(merged.rules.length, 2)
     assert.equal(merged.rules.reduce((sum: number, rule: any) => sum + rule.records.length, 0), 2)
   })

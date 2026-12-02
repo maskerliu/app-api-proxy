@@ -68,8 +68,7 @@ export class MockService {
     startTime: number, delay: number): Promise<MockAttemptResult> {
 
     // Mock 开关由 viewer 控制；设备请求沿用其所属 viewer 的启用状态
-    const ownerUid = uid == null ? null : this.pushService.resolveOwnerUid(uid)
-    const ruleId = this.activeRuleOf(ownerUid)
+    const ruleId = this.activeRuleIdOf(uid)
     if (ruleId == null) return { matched: false, meta: NO_MATCH_META }
 
     const result = await this.mockCache.match(ruleId, request)
@@ -99,7 +98,7 @@ export class MockService {
       elapsed: new Date().getTime() - startTime,
       statusCode: statusCode,
       responseHeaders: responseHeaders,
-      responseData: this.toDisplayBody(response),
+      responseData: this.toDisplayBody(response, data),
       responseBodySize: this.bodyBytes(data),
       isMock: true,
       mock: meta,
@@ -113,6 +112,16 @@ export class MockService {
     if (uid != null && this.clientMockStatus.has(uid)) return this.clientMockStatus.get(uid)
     if (this.clientMockStatus.size === 0) return this.lastActiveRuleId
     return null
+  }
+
+  /** 设备请求沿用所属 viewer 的启用状态，代理侧分流与匹配必须共用这一口径 */
+  private activeRuleIdOf(uid: string): string {
+    return this.activeRuleOf(uid == null ? null : this.pushService.resolveOwnerUid(uid))
+  }
+
+  /** 代理请求体分流用：无生效规则时无需为匹配缓冲请求体 */
+  public hasActiveRule(uid: string): boolean {
+    return this.activeRuleIdOf(uid) != null
   }
 
   private hitMeta(record: ProxyMock.MockRecord, result: CacheMatchResult): MockHitMeta {
@@ -153,18 +162,16 @@ export class MockService {
     return Buffer.byteLength(typeof data === 'string' ? data : JSON.stringify(data))
   }
 
-  /** 推送给 UI 的响应体：JSON 还原为对象，二进制输出 base64 文本 */
-  private toDisplayBody(response: ProxyMock.MockResponseDef): any {
+  /**
+   * 推送给 UI 的响应体：JSON 还原为对象，二进制输出 base64 文本。
+   * `data` 是 `resolveBody` 的产物——JSON 已经在那边解析过一次，这里只做「二进制取原文、其余照搬」，
+   * 不再对同一个 body 重新 `JSON.parse`（代理命中是热路径，响应体越大这次重复解析越贵）。
+   */
+  private toDisplayBody(response: ProxyMock.MockResponseDef, data: any): any {
     if (response.body == null || response.body === '') return null
+    // 二进制在推送侧要的是原始 base64 文本，而 `data` 已经是 Buffer
     if (response.bodyEncoding === 'base64' || response.bodyType === 'binary') return response.body
-    if (response.bodyType === 'json') {
-      try {
-        return JSON.parse(response.body)
-      } catch (err) {
-        return response.body
-      }
-    }
-    return response.body
+    return data
   }
 
   async searchMockRules(uid: string, keyword: string) {

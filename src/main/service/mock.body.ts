@@ -332,12 +332,33 @@ function testForm(condition: MockBodyCondition, body: MockBodyMatch, view: Norma
   return { index, key: conditionKeyOf(condition, 'form', index), op: item.op, passed, actual }
 }
 
+interface BodyConditionPlan {
+  count: number
+  conditions: MockBodyCondition[]
+}
+
+const BODY_PLAN_CACHE = new WeakMap<MockBodyMatch, BodyConditionPlan>()
+
+/** 有效条件随记录编译后不变，按 body 对象缓存，避免每个候选每次请求重复过滤 */
+function bodyPlanOf(body: MockBodyMatch): BodyConditionPlan {
+  if (body == null) return { count: 0, conditions: [] }
+  const cached = BODY_PLAN_CACHE.get(body)
+  if (cached != null) return cached
+  const count = bodyConditionCountOf(body)
+  const source = Array.isArray(body.conditions) ? body.conditions : []
+  const conditions = count === 0 ? [] : source.filter(it => isBodyConditionComplete(it, body.mode))
+  const plan = { count, conditions }
+  BODY_PLAN_CACHE.set(body, plan)
+  return plan
+}
+
 /**
  * 判定三种方式；关闭或空条件直接通过且不构造视图。
  * 三种方式的多行条件之间全部 AND。
  */
 export function testBody(body: MockBodyMatch, request: BodyRequestView): BodyTestResult {
-  const count = bodyConditionCountOf(body)
+  const plan = bodyPlanOf(body)
+  const count = plan.count
   if (count === 0) {
     return { passed: true, evaluated: false, count: 0, bytes: 0, results: [] }
   }
@@ -350,7 +371,7 @@ export function testBody(body: MockBodyMatch, request: BodyRequestView): BodyTes
     return { passed: false, evaluated: true, count, reason: 'unreadable', bytes: view.bytes, results: [] }
   }
 
-  const conditions = body.conditions.filter(it => isBodyConditionComplete(it, body.mode))
+  const conditions = plan.conditions
   if (body.mode === 'json') {
     ensureJson(view)
     if (view.jsonError === true) {

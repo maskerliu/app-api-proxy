@@ -133,15 +133,27 @@ export class ProxyService {
       uidKnown: uid != null && this.pushService.hasClient(uid),
     })
 
-    let rawBody: Buffer
-    try {
-      rawBody = await this.readRequestBody(req)
-    } catch (err: any) {
-      this.diagnosticService.recordError({ uid: uid ?? '', url: req.url, host, error: err?.message ?? 'request body error' })
-      if (!resp.headersSent) {
-        resp.status(413).json({ code: 9000, msg: err.message || 'request body error' })
-      }
+    // 没有生效中的 Mock 规则时不必为匹配缓冲请求体，边转发边保留 1MB 预览
+    const mockActive = this.mockService.hasActiveRule(uid)
+
+    // 声明长度就超限的请求在转发前拒绝，避免非幂等请求打到一半才中断
+    if (!mockActive && this.declaredBodySize(req) > ProxyService.MAX_REQUEST_BODY) {
+      this.diagnosticService.recordError({ uid: uid ?? '', url: req.url, host, error: 'request body too large' })
+      resp.status(413).json({ code: 9000, msg: 'request body too large' })
       return
+    }
+
+    let rawBody: Buffer
+    if (mockActive) {
+      try {
+        rawBody = await this.readRequestBody(req)
+      } catch (err: any) {
+        this.diagnosticService.recordError({ uid: uid ?? '', url: req.url, host, error: err?.message ?? 'request body error' })
+        if (!resp.headersSent) {
+          resp.status(413).json({ code: 9000, msg: err.message || 'request body error' })
+        }
+        return
+      }
     }
 
     let requestData = null
@@ -156,11 +168,17 @@ export class ProxyService {
       method: req.method,
       headers: req.headers,
       requestData: requestData,
-      requestBodySize: rawBody?.length ?? 0,
-      data: this.parseBody(req, rawBody),
+      requestBodySize: mockActive ? (rawBody?.length ?? 0) : this.declaredBodySize(req),
+      // 流式转发时请求体还没读完，预览由第二次 REQUEST_START 补齐
+      data: mockActive ? this.parseBody(req, rawBody) : null,
     })
 
     this.pushService.sendProxyMessage(uid, data)
+
+    if (!mockActive) {
+      await this.proxy(sessionId, req, resp, startTime, startMono, delay, undefined, undefined, true)
+      return
+    }
 
     let miss: MockMissDiagnostic = null
     try {
@@ -203,9 +221,9 @@ export class ProxyService {
   }
 
   private proxy(sessionId: number, req: Request, resp: Response, startTime: number, startMono: number,
-    delay: number, rawBody?: Buffer, miss?: MockMissDiagnostic) {
+    delay: number, rawBody?: Buffer, miss?: MockMissDiagnostic, stream = false) {
     const uid = pickHeader(req.headers, MOCK_UID_HEADER)
-    const state = { responded: false, finished: false, clientGone: false }
+    const state = { responded: false, finished: false, clientGone: false, endPushed: false }
     const timing: TimingState = {
       reused: false, tUp: 0, lookup: null, connect: null, secure: null, finish: null, response: null,
     }
@@ -245,6 +263,7 @@ export class ProxyService {
           timings: timing.tUp > 0 ? this.buildTimings(timing, startMono, nowMono(), false) : undefined,
         })
         setTimeout(() => {
+          state.endPushed = true
           this.pushService.sendProxyMessage(uid, record)
           if (!resp.headersSent) {
             resp.status(502).json({ code: 9000, msg: `proxy error: ${err.message}` })
@@ -305,9 +324,65 @@ export class ProxyService {
         upstreamReq.destroy()
       })
 
-      if (rawBody != null) upstreamReq.end(rawBody)
+      if (stream) this.streamRequestBody(uid, req, upstreamReq, resp, sessionId, startTime, state)
+      else if (rawBody != null) upstreamReq.end(rawBody)
       else upstreamReq.end()
     })
+  }
+
+  /**
+   * 无 Mock 规则时的请求体旁路：边转发边保留 RECORD_BODY_LIMIT 以内的预览。
+   * 预览通过第二次 REQUEST_START 补齐（同 id 覆盖），响应已结束时不再推送，避免把记录打回进行中。
+   */
+  private streamRequestBody(uid: string, req: Request, upstreamReq: http.ClientRequest, resp: Response,
+    sessionId: number, startTime: number, state: { endPushed: boolean }) {
+    const chunks: Buffer[] = []
+    let collected = 0
+    let size = 0
+    let aborted = false
+
+    req.on('data', (chunk: Buffer) => {
+      if (aborted) return
+      size += chunk.length
+      if (size > ProxyService.MAX_REQUEST_BODY) {
+        aborted = true
+        req.unpipe(upstreamReq)
+        upstreamReq.destroy(new Error('request body too large'))
+        if (!resp.headersSent) {
+          resp.status(413).json({ code: 9000, msg: 'request body too large' })
+        }
+        // 丢弃剩余上传数据，避免客户端连接一直挂起
+        req.resume()
+        return
+      }
+      const keep = ProxyMock.RECORD_BODY_LIMIT - collected
+      if (keep <= 0) return
+      const slice = chunk.length > keep ? chunk.subarray(0, keep) : chunk
+      chunks.push(slice)
+      collected += slice.length
+    })
+
+    req.on('end', () => {
+      if (aborted || state.endPushed || size === 0) return
+      this.pushService.sendProxyMessage(uid, requestStart({
+        sessionId,
+        at: startTime,
+        url: req.url,
+        method: req.method,
+        headers: req.headers,
+        requestData: req.method.toLocaleLowerCase() === 'get' && Object.keys(req.query).length > 0
+          ? req.query : null,
+        requestBodySize: size,
+        data: collected > 0
+          ? this.recordBodyPreview(req, Buffer.concat(chunks as unknown as Uint8Array[]), size)
+          : null,
+      }))
+    })
+
+    // 客户端中断时 pipe 不会转移错误，必须自己收尾，否则 'error' 无人监听会抛到进程
+    req.on('error', (err) => upstreamReq.destroy(err))
+
+    req.pipe(upstreamReq)
   }
 
   private relayResponse(
@@ -320,7 +395,7 @@ export class ProxyService {
     delay: number,
     upstreamResp: http.IncomingMessage,
     timing: TimingState,
-    state: { responded: boolean, finished: boolean, clientGone: boolean },
+    state: { responded: boolean, finished: boolean, clientGone: boolean, endPushed: boolean },
     complete: () => void,
     miss?: MockMissDiagnostic,
   ) {
@@ -352,6 +427,7 @@ export class ProxyService {
     })
 
     upstreamResp.on('end', () => {
+      state.endPushed = true
       // 总耗时改用与阶段相同的单调时钟，各段之和加代理开销才能和 time 对齐
       const endMono = nowMono()
       const record = requestEnd({
@@ -372,6 +448,7 @@ export class ProxyService {
 
     upstreamResp.on('error', (err) => {
       clearTimeout(timer)
+      state.endPushed = true
       this.diagnosticService.recordError({
         uid,
         url: req.url,
@@ -491,7 +568,7 @@ export class ProxyService {
     }
   }
 
-  private buildUpstreamHeaders(req: Request, rawBody: Buffer, host: string): http.OutgoingHttpHeaders {
+  private buildUpstreamHeaders(req: Request, rawBody: Buffer | undefined, host: string): http.OutgoingHttpHeaders {
     const skip = new Set([
       ...HOP_BY_HOP_HEADERS, ...splitConnectionTokens(req.headers['connection']),
       'host', 'content-length', MOCK_HOST_HEADER, MOCK_UID_HEADER,
@@ -613,7 +690,22 @@ export class ProxyService {
     const body = rawBody ?? req.body
     if (body == null) return null
     if (!Buffer.isBuffer(body)) return body
-    return this.formatRecordData(body, req.headers)
+    return this.recordBodyPreview(req, body)
+  }
+
+  /** 请求体与响应记录同口径：只展示前 1MB，超出部分标注真实大小；匹配仍使用完整 Buffer */
+  private recordBodyPreview(req: Request, body: Buffer, totalBytes = body.length) {
+    const truncated = body.length > ProxyMock.RECORD_BODY_LIMIT || totalBytes > body.length
+    const preview = body.length > ProxyMock.RECORD_BODY_LIMIT
+      ? body.subarray(0, ProxyMock.RECORD_BODY_LIMIT)
+      : body
+    return this.formatRecordData(preview, req.headers, truncated, totalBytes)
+  }
+
+  /** 流式转发时先按 Content-Length 展示请求体大小，chunked 等收到结束再回填实际值 */
+  private declaredBodySize(req: Request): number {
+    const value = Number.parseInt(String(req.headers['content-length'] ?? ''), 10)
+    return Number.isFinite(value) && value > 0 ? value : 0
   }
 
   private readRequestBody(req: Request): Promise<Buffer> {

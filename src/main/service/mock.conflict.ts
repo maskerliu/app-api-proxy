@@ -71,17 +71,13 @@ function bodySignature(body: MockBodyMatch): Set<string> {
  * Body 覆盖判定：A 关闭时 Body 不构成约束；A 参与而 B 关闭则 A 更严；
  * 同方式且 A 条件是 B 的子集才继续比较，`all` 对 `any` 视为更严。
  */
-function bodyCovers(a: MockMatchRule, b: MockMatchRule): boolean {
-  if (!hasBodyConditions(a)) return true
-  if (!hasBodyConditions(b)) return false
-  if (a.body.mode !== b.body.mode) return false
-  if (!isSubset(bodySignature(a.body), bodySignature(b.body))) return false
-  if (a.body.multiValue === 'all' && b.body.multiValue === 'any') return false
+function bodyCovers(a: Entry, b: Entry): boolean {
+  if (!a.hasBody) return true
+  if (!b.hasBody) return false
+  if (a.match.body.mode !== b.match.body.mode) return false
+  if (!isSubset(a.bodySignature, b.bodySignature)) return false
+  if (a.match.body.multiValue === 'all' && b.match.body.multiValue === 'any') return false
   return true
-}
-
-function isRepeat(a: MockMatchRule, b: MockMatchRule): boolean {
-  return canonicalMatch(a) === canonicalMatch(b)
 }
 
 function priorityWins(a: MockMatchRule, b: MockMatchRule): boolean {
@@ -89,14 +85,14 @@ function priorityWins(a: MockMatchRule, b: MockMatchRule): boolean {
   return true
 }
 
-function covers(a: MockMatchRule, b: MockMatchRule): boolean {
-  if (!priorityWins(a, b)) return false
-  if (a.method !== 'ANY' && a.method !== b.method) return false
-  if (!hostCovers(a.host, b.host)) return false
-  if (!pathCovers(a, b)) return false
-  if (a.query.allowExtra === false) return false
-  if (!isSubset(conditionSignature(a.query), conditionSignature(b.query))) return false
-  if (!isSubset(headerSignature(a), headerSignature(b))) return false
+function covers(a: Entry, b: Entry): boolean {
+  if (!priorityWins(a.match, b.match)) return false
+  if (a.match.method !== 'ANY' && a.match.method !== b.match.method) return false
+  if (!hostCovers(a.match.host, b.match.host)) return false
+  if (!pathCovers(a.match, b.match)) return false
+  if (a.match.query.allowExtra === false) return false
+  if (!isSubset(a.querySignature, b.querySignature)) return false
+  if (!isSubset(a.headerSignature, b.headerSignature)) return false
   if (!bodyCovers(a, b)) return false
   return true
 }
@@ -115,6 +111,12 @@ interface Entry {
   record: ProxyMock.MockRecord
   match: MockMatchRule
   order: number
+  // 冲突扫描是 O(n²)，规范串与条件签名必须在进循环前算好，不能每对重算
+  canonical: string
+  querySignature: Set<string>
+  headerSignature: Set<string>
+  bodySignature: Set<string>
+  hasBody: boolean
 }
 
 /**
@@ -137,12 +139,22 @@ export function detectMatchWarnings(records: ProxyMock.MockRecord[]): MockMatchW
     }
     const match = normalizeMatchRule(record.match)
     if (match.enabled === false) return
-    entries.push({ record, match, order: index })
+    const hasBody = hasBodyConditions(match)
+    entries.push({
+      record,
+      match,
+      order: index,
+      canonical: canonicalMatch(match),
+      querySignature: conditionSignature(match.query),
+      headerSignature: headerSignature(match),
+      bodySignature: hasBody ? bodySignature(match.body) : new Set(),
+      hasBody,
+    })
   })
 
   const groups = new Map<string, Entry[]>()
   for (const entry of entries) {
-    const key = canonicalMatch(entry.match)
+    const key = entry.canonical
     const group = groups.get(key)
     if (group == null) groups.set(key, [entry])
     else group.push(entry)
@@ -178,8 +190,8 @@ export function detectMatchWarnings(records: ProxyMock.MockRecord[]): MockMatchW
     let cover: Entry = null
     for (const candidate of shadowCandidates) {
       if (candidate === target) continue
-      if (isRepeat(candidate.match, target.match)) continue
-      if (!covers(candidate.match, target.match)) continue
+      if (candidate.canonical === target.canonical) continue
+      if (!covers(candidate, target)) continue
       const candidatePriority = candidate.match.priority ?? -Infinity
       const coverPriority = cover?.match.priority ?? -Infinity
       if (cover == null

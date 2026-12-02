@@ -444,7 +444,7 @@ export function describeValue(value: unknown): string {
  * 只判顶层结构与限额，字段级问题留给阶段二逐条处理（R4C-11）：一条被手改坏的记录不该把整包
  * 带崩，那与 4.4.7「单条失败跳过、其余继续」相反。
  */
-function assertMockPackEnvelope(value: unknown): MockPack {
+export function assertMockPackEnvelope(value: unknown): MockPack {
   if (!isRecord(value)) throw new MockError('packFormatUnknown', `top level is ${describeValue(value)}`)
   if (value.format !== MOCK_PACK_FORMAT) {
     throw new MockError('packFormatUnknown', `format=${describeValue(value.format)}`)

@@ -52,6 +52,12 @@ interface PreparedCondition {
   regex: RegExp | null
 }
 
+/** Host 条件是静态的，解析结果随记录编译一次，判定时只与请求比较 */
+interface CompiledHost {
+  host: string
+  port: number | null
+}
+
 export interface CompiledMatchRecord {
   recordId: string
   record: ProxyMock.MockRecord
@@ -66,6 +72,8 @@ export interface CompiledMatchRecord {
   testPath: (path: string) => boolean
   queryConditions: PreparedCondition[]
   headerConditions: PreparedCondition[]
+  // Host 条件是静态的，解析结果随记录编译一次，判定时只与请求比较
+  hostPattern: CompiledHost | null
 }
 
 export interface MatchedCandidate {
@@ -280,6 +288,8 @@ function conditionSpecificityCount(match: MockMatchRule): number {
 export function compileRecord(record: ProxyMock.MockRecord): CompiledMatchRecord | null {
   if (record?.match == null || record.match.enabled === false || record.matchInvalid != null) return null
   const match = normalizeMatchRule(record.match)
+  const queryConditions = prepareConditions(match.query.conditions)
+  const parsedHost = match.host === '' ? null : splitHostPort(normalizeHost(match.host))
   return {
     recordId: record.id,
     record,
@@ -292,24 +302,24 @@ export function compileRecord(record: ProxyMock.MockRecord): CompiledMatchRecord
     priority: match.priority,
     updatedAt: record.updatedAt ?? 0,
     testPath: createPathTester(match),
-    queryConditions: prepareConditions(match.query.conditions),
+    queryConditions,
     headerConditions: prepareConditions(match.headers.conditions, true),
+    hostPattern: parsedHost,
   }
 }
 
 // ---------------- 条件判定 ----------------
 
-function hostMatches(conditionHost: string, request: NormalizedRequest): boolean {
-  if (conditionHost === '') return true
-  const parsed = splitHostPort(normalizeHost(conditionHost))
-  if (parsed.host.startsWith('*.')) {
-    const base = parsed.host.slice(2)
-    if (parsed.host === '*') return true
+function hostMatches(pattern: CompiledHost | null, request: NormalizedRequest): boolean {
+  if (pattern == null) return true
+  if (pattern.host.startsWith('*.')) {
+    const base = pattern.host.slice(2)
+    if (pattern.host === '*') return true
     if (!request.host.endsWith(`.${base}`)) return false
-  } else if (parsed.host !== request.host) {
+  } else if (pattern.host !== request.host) {
     return false
   }
-  return parsed.port == null || parsed.port === request.port
+  return pattern.port == null || pattern.port === request.port
 }
 
 function methodMatches(conditionMethod: string, request: NormalizedRequest): boolean {
@@ -344,45 +354,78 @@ function evaluateCondition(condition: PreparedCondition, entry: NormalizedQueryV
 }
 
 /**
- * 忽略集由条件行自身派生。编译入口不为此加字段——忽略信息本来就在那份数组里，
- * 加字段等于第三套真相（设计 6.3）。
+ * 忽略集/声明集由条件行自身派生。编译入口不为此加字段——忽略信息本来就在那份数组里，
+ * 加字段等于第三套真相（设计 6.3）；数组在编译快照里是稳定的，用 WeakMap 记一次结果，
+ * 避免每个候选每次请求都重建集合。
  */
-function ignoredKeySet(conditions: PreparedCondition[]): Set<string> {
-  const result = new Set<string>()
+interface QueryKeySets {
+  ignored: Set<string>
+  declared: Set<string>
+}
+
+const QUERY_KEYS_CACHE = new WeakMap<PreparedCondition[], QueryKeySets>()
+
+function queryKeysOf(conditions: PreparedCondition[]): QueryKeySets {
+  const cached = QUERY_KEYS_CACHE.get(conditions)
+  if (cached != null) return cached
+  const ignored = new Set<string>()
+  const declared = new Set<string>()
   for (const condition of conditions) {
-    if (condition.op === 'ignore') result.add(condition.key)
+    declared.add(condition.key)
+    if (condition.op === 'ignore') ignored.add(condition.key)
   }
-  return result
+  const value = { ignored, declared }
+  QUERY_KEYS_CACHE.set(conditions, value)
+  return value
 }
 
 function testQuery(compiled: CompiledMatchRecord, request: NormalizedRequest): boolean {
   const match = compiled.match
   if (match.query.mode === 'ignore') return true
 
-  const ignored = ignoredKeySet(compiled.queryConditions)
+  const keys = queryKeysOf(compiled.queryConditions)
   if (match.query.allowExtra === false) {
-    const declared = new Set<string>()
-    for (const condition of compiled.queryConditions) declared.add(condition.key)
     for (const key of request.query.keys()) {
-      if (!ignored.has(key) && !declared.has(key)) return false
+      if (!keys.ignored.has(key) && !keys.declared.has(key)) return false
     }
   }
 
   const multiValue = match.query.multiValue === 'all' ? 'all' : 'any'
   for (const condition of compiled.queryConditions) {
-    if (ignored.has(condition.key)) continue
+    if (keys.ignored.has(condition.key)) continue
     if (!evaluateCondition(condition, request.query.get(condition.key), multiValue)) return false
   }
   return true
 }
 
-function headerEntry(values: string[]): NormalizedQueryValue {
-  return values == null ? null : { values, hasEquals: true }
+/** Header 没有 `?a` 与 `?a=` 的区别，hasEquals 恒为 true；直接按值数组判定，省掉每次构造包装对象 */
+function evaluateValues(condition: PreparedCondition, values: string[] | undefined,
+  multiValue: 'any' | 'all'): boolean {
+  if (condition.op === 'ignore') return true
+  if (condition.op === 'exists') return values != null
+  if (condition.op === 'notExists') return values == null
+  if (values == null) return false
+
+  if (condition.op === 'equals') {
+    const expected = condition.value
+    const test = (value: string) => (condition.ignoreCase
+      ? value.toLowerCase() === expected.toLowerCase()
+      : value === expected)
+    return multiValue === 'all'
+      ? values.length > 0 && values.every(test)
+      : values.some(test)
+  }
+
+  if (condition.regex == null) return false
+  const test = (value: string) => condition.regex.test(value)
+  return multiValue === 'all'
+    ? values.length > 0 && values.every(test)
+    : values.some(test)
 }
 
 function testHeaders(compiled: CompiledMatchRecord, request: NormalizedRequest): boolean {
   for (const condition of compiled.headerConditions) {
-    if (!evaluateCondition(condition, headerEntry(request.headers.get(condition.key)), 'any')) return false
+    if (!evaluateValues(condition, request.headers.get(condition.key), 'any')) return false
   }
   return true
 }
@@ -405,7 +448,7 @@ export function checkRecord(compiled: CompiledMatchRecord, request: NormalizedRe
     return { passed: false, method, host: false, path: false, query: false, header: false, body: false, bodyEvaluated: false }
   }
 
-  const host = hostMatches(compiled.host, request)
+  const host = hostMatches(compiled.hostPattern, request)
   if (!host) {
     return { passed: false, method, host, path: false, query: false, header: false, body: false, bodyEvaluated: false }
   }
@@ -536,7 +579,7 @@ export function explainMatch(compiled: CompiledMatchRecord, request: NormalizedR
 
   if (match.query.mode === 'match') {
     const prepared = compiled.queryConditions
-    const ignored = ignoredKeySet(prepared)
+    const ignored = queryKeysOf(prepared).ignored
     const multiValue = match.query.multiValue === 'all' ? 'all' : 'any'
     prepared.slice(0, maxPerDimension).forEach((condition, index) => {
       const entry = request.query.get(condition.key)
@@ -561,7 +604,7 @@ export function explainMatch(compiled: CompiledMatchRecord, request: NormalizedR
       index,
       key: condition.key,
       op: condition.op,
-      passed: evaluateCondition(condition, headerEntry(request.headers.get(condition.key)), 'any'),
+      passed: evaluateValues(condition, request.headers.get(condition.key), 'any'),
       ignored: false,
       expected: maskValue(condition.key, `${condition.key} ${condition.op} ${condition.value}`),
       actual: maskValue(condition.key, actualHeader(request, condition.key)),
@@ -714,7 +757,7 @@ function buildFailures(compiled: CompiledMatchRecord, request: NormalizedRequest
   }
   if (!check.query && match.query.mode === 'match') {
     const multiValue = match.query.multiValue === 'all' ? 'all' : 'any'
-    const ignored = ignoredKeySet(compiled.queryConditions)
+    const ignored = queryKeysOf(compiled.queryConditions).ignored
     const prepared = compiled.queryConditions
     const failed = prepared.find(condition => {
       if (ignored.has(condition.key)) return false
@@ -744,7 +787,7 @@ function buildFailures(compiled: CompiledMatchRecord, request: NormalizedRequest
   if (!check.header) {
     const prepared = compiled.headerConditions
     const failed = prepared.find(condition =>
-      !evaluateCondition(condition, headerEntry(request.headers.get(condition.key)), 'any'))
+      !evaluateValues(condition, request.headers.get(condition.key), 'any'))
     if (failed != null) {
       failures.push({
         dimension: 'header',

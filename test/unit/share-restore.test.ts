@@ -5,8 +5,7 @@ import path from 'path'
 import { registerHooks } from 'node:module'
 import { after, describe, it } from 'node:test'
 import type { ProxyMock } from '@shared/proxy.models'
-import { MOCK_PACK_FORMAT, MOCK_PACK_MAX_FILE_BYTES, MOCK_PACK_VERSION, readMockPackText } from '@shared/mock.pack'
-import type { MockPack } from '@shared/mock.pack'
+import { MOCK_PACK_FORMAT, MOCK_PACK_MAX_FILE_BYTES, MOCK_PACK_VERSION } from '@shared/mock.pack'
 import { MockError } from '@shared/mock.errors'
 import {
   MOCK_SHARE_MANIFEST_FILE, MOCK_SHARE_MAX_FILE_BYTES, MOCK_SHARE_MAX_SCENE_BYTES, MOCK_SHARE_SCENE_DIR,
@@ -32,6 +31,7 @@ registerHooks({
 const {
   backupMockScenesToShare, createDirectoryShareChannel, readShareRemoteOverview, restoreShareScenes,
 } = await import('@main/service/mock.share')
+const { readMockPackValue } = await import('@main/service/mock.pack.service')
 
 /**
  * 恢复链路（PRD C3 / S-A4）的用例。跑真实文件系统（`os.tmpdir()` 下的临时目录，绝不碰用户数据目录），
@@ -162,8 +162,7 @@ describe('云共享恢复链路（C3 / S-A4）', () => {
     assert.deepEqual(overview.unavailable, [])
 
     const payload = await restoreShareScenes(read, keys)
-    assert.equal(payload.bytes, Buffer.byteLength(payload.text, 'utf8'))
-    const pack = readMockPackText(payload.text, payload.bytes)
+    const pack = readMockPackValue(payload.pack, payload.bytes).pack
     assert.equal(pack.format, MOCK_PACK_FORMAT)
     assert.equal(pack.version, MOCK_PACK_VERSION)
     assert.deepEqual(pack.rules.map(rule => rule.name).sort(), ['订单中心', '购物车'])
@@ -184,7 +183,7 @@ describe('云共享恢复链路（C3 / S-A4）', () => {
     const { read, names } = readSpyChannel(root)
 
     const payload = await restoreShareScenes(read, [cart.key])
-    const pack = JSON.parse(payload.text) as MockPack
+    const pack = payload.pack
     assert.equal(pack.rules.length, 1)
     assert.deepEqual(pack.rules.map(rule => rule.name), ['购物车'])
     // 除了清单就是那一片，别的场景正文一次都没读
@@ -196,7 +195,7 @@ describe('云共享恢复链路（C3 / S-A4）', () => {
     const { read } = readSpyChannel(root)
     const first = await restoreShareScenes(read, keys)
     const second = await restoreShareScenes(read, [...keys].reverse())
-    assert.equal(first.text, second.text)
+    assert.deepEqual(first.pack, second.pack)
   })
 
   it('分片场景在读侧合并成一个包：两片各读一次、一个场景一次导入（C3-6）', async () => {
@@ -213,7 +212,7 @@ describe('云共享恢复链路（C3 / S-A4）', () => {
     names.length = 0
     const payload = await restoreShareScenes(read, keys)
     assert.deepEqual(names, [MOCK_SHARE_MANIFEST_FILE, shardFile(entry.key, 0), shardFile(entry.key, 1)])
-    const pack = readMockPackText(payload.text, payload.bytes)
+    const pack = readMockPackValue(payload.pack, payload.bytes).pack
     assert.equal(pack.rules.length, 1)
     assert.equal(pack.rules[0].records.length, 3)
     assert.deepEqual(pack.rules[0].records.map(record => record.response.body.length), [6 * MB, 1 * MB, 1 * MB])
@@ -324,8 +323,8 @@ describe('云共享恢复链路（C3 / S-A4）', () => {
     const { root, keys } = await backup([{ id: 'r-empty', name: '空场景', bodies: [] }])
     const { read } = readSpyChannel(root)
     const payload = await restoreShareScenes(read, keys)
-    assert.deepEqual(JSON.parse(payload.text).rules[0].records, [])
-    assert.throws(() => readMockPackText(payload.text, payload.bytes), (err: MockError) => err.code === 'packEmpty')
+    assert.deepEqual(payload.pack.rules[0].records, [])
+    assert.throws(() => readMockPackValue(payload.pack, payload.bytes), (err: MockError) => err.code === 'packEmpty')
   })
 
   it('恢复侧没有任何写的手：这一段能碰到的通道只有 exists 与 read，跑一趟远端目录一个字节不变（C3-4）', async () => {

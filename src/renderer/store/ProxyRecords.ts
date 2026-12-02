@@ -130,10 +130,12 @@ export const ProxyRecordStore = defineStore('ProxyRecords', {
       }
 
       if (record.wsPhase === 'frames') {
-        const frames = (existing.frames ?? []).concat(record.frames ?? [])
+        // 原地追加、超限从头部裁掉：每批只有新增帧参与操作，不再整表 concat + slice 拷一遍旧帧
+        const frames = existing.frames ?? (existing.frames = [])
+        for (const frame of record.frames ?? []) frames.push(frame)
         // 主进程已按同一个上限截断，这里兜底防止窗口重开/异常批次突破上限
-        existing.frames = frames.length > ProxyMock.SOCKET_MAX_FRAMES
-          ? frames.slice(frames.length - ProxyMock.SOCKET_MAX_FRAMES) : frames
+        const overflow = frames.length - ProxyMock.SOCKET_MAX_FRAMES
+        if (overflow > 0) frames.splice(0, overflow)
         existing.frameCount = record.frameCount ?? existing.frameCount
         existing.droppedFrames = record.droppedFrames ?? existing.droppedFrames
         existing.bytesSent = record.bytesSent ?? existing.bytesSent
