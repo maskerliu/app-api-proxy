@@ -10,7 +10,7 @@ import type {
 import { MockError } from '@shared/mock.errors'
 import { MAIN_API_CMD, MainCallResult, SaveFileResult, SaveMockPackResult, SelectSavePathResult } from '@shared/ipc.api'
 import { bizContainer } from './IocContainer'
-import { IOC_TYPES, USER_DATA_DIR } from './constants'
+import { IOC_TYPES, TITLE_BAR_DARK, TITLE_BAR_LIGHT, USER_DATA_DIR } from './constants'
 import type { MockPackService } from './service/mock.pack.service'
 import type { MockShareService } from './service/mock.share.service'
 import type { MockShareCredentialInput } from '@shared/mock.share.credential'
@@ -221,19 +221,55 @@ ipcMain.handle(MAIN_API_CMD.OpenDevTools, (_, args?: any) => {
   getAppWindow()?.webContents.openDevTools({ mode: 'detach', activate: false })
 })
 
-ipcMain.handle(MAIN_API_CMD.SetAppTheme, (_, theme: ('system' | 'light' | 'dark')) => {
-  nativeTheme.themeSource = theme
-  const win = getAppWindow()
-  if (!win) return
-  if (os.platform() == 'darwin') {
-    // console.log(this.mainWindow.setTitleBarOverlay)
-  } else {
-    win.setTitleBarOverlay({
-      color: '#f8f8f800',
-      symbolColor: nativeTheme.shouldUseDarkColors ? 'white' : 'black'
-    })
+// 配色只看应用主题（'system' 时才回落到系统），与 MainApp 创建窗口时同一口径；
+// 不透明底色 + 跟随主题的符号色，透明会让 Windows 退回系统主题，导致浅色页面上白图标、
+// 悬停高亮不可见
+let appTitleTheme: ('system' | 'light' | 'dark') = 'light'
+// 弹框遮罩是否铺满窗口。窗口控制按钮由系统画在网页之上，DOM 遮罩盖不住它，
+// 遮罩期间只能把覆盖层调成遮罩压暗后的近似色，让右上角不再是一块亮色
+let appTitleMasked = false
+
+// Vant 遮罩是 rgba(0, 0, 0, 0.7)，与页面顶部底色 --van-gray-1（浅 #f5f6f8 / 深 #333333）
+// 合成后的中性色：0.3 倍底色，四舍五入到 8 位
+const TITLE_BAR_MASK_LIGHT = { color: '#4a4a4a', symbolColor: '#ffffff' }
+const TITLE_BAR_MASK_DARK = { color: '#0f0f0f', symbolColor: '#ffffff' }
+
+function applyTitleBarTheme(win: BrowserWindow, theme: ('system' | 'light' | 'dark')) {
+  const dark = theme === 'dark' || (theme === 'system' && nativeTheme.shouldUseDarkColors)
+  if (os.platform() !== 'darwin') {
+    if (appTitleMasked) {
+      win.setTitleBarOverlay(dark ? TITLE_BAR_MASK_DARK : TITLE_BAR_MASK_LIGHT)
+    } else {
+      win.setTitleBarOverlay(dark ? TITLE_BAR_DARK : TITLE_BAR_LIGHT)
+    }
   }
-  win.setBackgroundColor(nativeTheme.shouldUseDarkColors ? '#1a1a1a' : '#f2f3f5')
+  win.setBackgroundColor(dark ? '#1a1a1a' : '#f2f3f5')
+}
+
+// 改 themeSource 会让系统异步重绘一次标题栏按钮；只在 IPC 回调里同步写一次 overlay，
+// 可能被那次重绘盖回默认色，表现为切了明暗但按钮区还停在上一档。主题落地后再补写一次。
+nativeTheme.on('updated', () => {
+  const win = getAppWindow()
+  if (win) applyTitleBarTheme(win, appTitleTheme)
+})
+
+ipcMain.handle(MAIN_API_CMD.SetAppTheme, (event, theme: ('system' | 'light' | 'dark')) => {
+  appTitleTheme = theme
+  nativeTheme.themeSource = theme
+  // 优先用发消息的渲染进程所在窗口，不再依赖窗口标题匹配：页面标题一旦与 APP_NAME 不同，
+  // getAppWindow 就找不到窗口，标题栏会一直停在创建时给的浅色
+  const win = BrowserWindow.fromWebContents(event.sender) ?? getAppWindow()
+  if (!win) return
+  applyTitleBarTheme(win, theme)
+  setImmediate(() => {
+    if (!win.isDestroyed()) applyTitleBarTheme(win, theme)
+  })
+})
+
+ipcMain.handle(MAIN_API_CMD.SetTitleBarMask, (event, masked: boolean) => {
+  appTitleMasked = !!masked
+  const win = BrowserWindow.fromWebContents(event.sender) ?? getAppWindow()
+  if (win) applyTitleBarTheme(win, appTitleTheme)
 })
 
 ipcMain.handle(MAIN_API_CMD.DownloadUpdate, async (_, newVersion: Version) => {

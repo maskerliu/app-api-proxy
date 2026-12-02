@@ -618,6 +618,7 @@ export default {
       ignoreKey: 'Ignore This Key',
       loosen: 'Loosen Match',
       editRecord: 'Edit Record',
+      viewDetail: 'View Diagnosis',
       copy: 'Copy Diagnosis',
       copied: 'Diagnosis copied',
       copyFailed: 'Copy failed; try again later',
@@ -648,17 +649,11 @@ export default {
       toggleFailed: 'Failed to toggle mock status',
       ruleMissing: 'The enabled scenario no longer exists; select another one'
     },
-    hit: {
-      title: 'Mock Hit',
-      variant: 'Variant',
-      record: 'Matched Record',
-      conditions: 'Conditions',
-      open: 'View',
-      tighten: 'Tighten Match',
-      ignored: '{count} dynamic parameters ignored',
-      orderingValue: 'Ordering: {value}',
-      elapsed: 'Took {ms}ms',
-      degraded: 'This record has not been migrated for matching; the explanation may be incomplete'
+    status: {
+      hit: 'Hit',
+      miss: 'Miss',
+      hitTip: 'Mock hit; click to open the record',
+      missTip: 'Mock miss; click to view the diagnosis'
     }
   },
   settings: {

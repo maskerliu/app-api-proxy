@@ -38,6 +38,7 @@ export const MAIN_API_CMD = {
   GetBizConfig: 'getBizConfig',
   UpdateBizConfig: 'updateBizConfig',
   SetAppTheme: 'setAppTheme',
+  SetTitleBarMask: 'setTitleBarMask',
   DownloadUpdate: 'downloadUpdate',
   CancelUpdate: 'cancelUpdate',
   WriteClipboard: 'writeClipboard'
@@ -172,6 +173,12 @@ export interface IMainAPI {
   getBizConfig(callback: (result: LocalServerConfig) => void): void
 
   setAppTheme(theme: ('system' | 'light' | 'dark')): void
+
+  /**
+   * 弹框遮罩是否铺满窗口。Windows 的窗口控制按钮由系统绘制在网页之上，DOM 遮罩盖不住它，
+   * 遮罩期间只能把覆盖层底色一并压暗，视觉上才连成一片。
+   */
+  setTitleBarMask(masked: boolean): void
 
   onDownloadUpdate(callback: any): void
 

@@ -136,11 +136,28 @@ const aceLang = computed(() => {
   return 'text'
 })
 
-const bodySizeText = computed(() => formatBytes(utf8ByteLength(bodyValue.value), 2))
-const bodyTooLarge = computed(() => utf8ByteLength(bodyValue.value) > MOCK_MAX_BODY_BYTES)
+// 体积按字节算一次，两处展示共用；正文最大 1MB，逐键重算两遍没有必要
+const bodyBytes = computed(() => utf8ByteLength(bodyValue.value))
+const bodySizeText = computed(() => formatBytes(bodyBytes.value, 2))
+const bodyTooLarge = computed(() => bodyBytes.value > MOCK_MAX_BODY_BYTES)
+
+// JSON 校验要整段 JSON.parse，大正文逐键做会卡住输入：延后一拍再校验，提示仍在同一次交互里出现
+const validatedBody = ref<{ type: string, text: string }>({ type: '', text: '' })
+let validateTimer: ReturnType<typeof setTimeout> = null
+watch([bodyTypeValue, bodyValue], () => {
+  if (validateTimer != null) clearTimeout(validateTimer)
+  validateTimer = setTimeout(() => {
+    validateTimer = null
+    validatedBody.value = { type: bodyTypeValue.value, text: bodyValue.value ?? '' }
+  }, 150)
+}, { immediate: true })
+onBeforeUnmount(() => {
+  if (validateTimer != null) clearTimeout(validateTimer)
+  validateTimer = null
+})
 const jsonError = computed(() => {
-  if (bodyTypeValue.value !== 'json') return false
-  const text = (bodyValue.value ?? '').trim()
+  if (validatedBody.value.type !== 'json') return false
+  const text = validatedBody.value.text.trim()
   if (text === '') return false
   try {
     JSON.parse(text)

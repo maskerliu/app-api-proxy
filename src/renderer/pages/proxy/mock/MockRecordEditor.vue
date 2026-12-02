@@ -205,11 +205,13 @@ function onStripWheel(event: WheelEvent) {
   strip.scrollLeft += delta
   event.preventDefault()
 }
+// 只在整份变体数组被替换时校正选中项（切换记录、整体回填）；增删变体的动作里已就地处理，
+// 不必对每个变体字段做深监听——正文输入时那层遍历纯属白跑
 watch(() => record.value?.variants, () => {
   if (selectedVariantId.value != null && !record.value.variants.some(it => it.id === selectedVariantId.value)) {
     selectedVariantId.value = null
   }
-}, { deep: true })
+})
 
 onMounted(() => window.addEventListener('keydown', onKeydown))
 onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))

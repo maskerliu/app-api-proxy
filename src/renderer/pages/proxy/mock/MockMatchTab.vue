@@ -3,42 +3,9 @@
     <!-- 记录级启用与档位同属「这条记录怎么用」，2026-11-25 合成一张卡（改前启用独占一张只有一行的卡、档位裸在卡外）。
          启用仍排在档位之前：导入的记录一律带着停用标记落库，这一枚是把它打开的唯一入口，
          放在档位后面会让人以为档位才是这条记录开不开的关键 -->
-    <div class="section-card">
-      <van-row class="switch-row enabled-row" align="center" :wrap="false">
-        <span class="row-label">{{ $t('mock.match.enabled') }}</span>
-        <span class="switch-hint hint">{{ $t('mock.match.enabledHint') }}</span>
-        <van-switch :model-value="match.enabled !== false" size="var(--app-switch-size)"
-          @update:model-value="toggleEnabled" />
-      </van-row>
-
-      <van-row class="level-bar" align="center">
-        <span class="bar-label">{{ $t('mock.match.levelLabel') }}</span>
-        <van-radio-group :model-value="currentLevel" direction="horizontal" class="level-chips"
-          @update:model-value="onLevelClick">
-          <van-radio v-for="level in MATCH_LEVELS" :key="level" :name="level">{{ $t(`mock.match.level.${level}`)
-            }}</van-radio>
-        </van-radio-group>
-      </van-row>
-      <p class="level-hint hint">{{ $t(`mock.match.levelHint.${currentLevel}`) }}</p>
-    </div>
-
-    <van-row v-if="pending != null" class="section-card is-primary level-preview" align="center" :wrap="false">
-      <div v-if="pending.reason === 'sourceMissing'" class="preview-warn">
-        {{ $t('mock.match.sourceMissing') }}
-      </div>
-      <div v-else-if="diffLines.length === 0" class="preview-empty hint">{{ $t('mock.match.diffEmpty') }}</div>
-      <van-row v-else class="preview-tags">
-        <span v-for="(line, idx) in diffLines" :key="idx" class="preview-tag">{{ line }}</span>
-      </van-row>
-      <van-row class="preview-actions" :wrap="false">
-        <van-button size="mini" plain class="match-mini-button" @click="pending = null">{{ $t('common.cancel')
-          }}</van-button>
-        <van-button size="mini" type="primary" class="match-mini-button" :disabled="pending.reason === 'sourceMissing'"
-          @click="applyPending">
-          {{ $t('mock.match.apply') }}
-        </van-button>
-      </van-row>
-    </van-row>
+    <MatchLevelBar :enabled="match.enabled !== false" :levels="MATCH_LEVELS" :current-level="currentLevel"
+      :pending="pending" :diff-lines="diffLines" :toggle-enabled="toggleEnabled" :on-level-click="onLevelClick"
+      :apply-pending="applyPending" @cancel="pending = null" />
 
     <div class="section-card">
       <van-row class="section-title" align="center" justify="space-between" :wrap="false">
@@ -89,331 +56,101 @@
          条件表的折叠标题留在下方。折叠只收条件行，不收开关与说明——
          开关关掉时「这段其实不生效」必须一眼读得到，抽走控件会让卡片高度随开关跳。 -->
     <div ref="conditionsSection" class="section-card">
-      <!-- 这一枚原是两张 radio（「忽略 / 匹配」），换开关是因为引擎在 ignore 档整段放行 Query（testQuery 第一句就
-           return true），「参与 / 不参与」才对得上代码 -->
-      <van-row class="switch-row query-mode-row" align="center" justify="space-between" :wrap="false">
-        <span class="row-label">{{ $t('mock.match.queryMode') }}</span>
-        <!-- 说明常驻且两态各一句：关着的这一句要让忽略行和条件自己承认不生效，否则界面看着还像在工作 -->
-        <span class="query-hint hint truncate" v-tip="queryModeHint">{{ queryModeHint }}</span>
-        <van-switch :model-value="queryParticipate" size="var(--app-switch-size)"
-          @update:model-value="toggleQueryMode" />
-      </van-row>
-
-      <div v-if="queryParticipate" class="sub-block">
-        <van-row class="switch-row" align="center" :wrap="false">
-          <span class="row-label">{{ $t('mock.match.queryAllowExtra') }}</span>
-          <span class="switch-hint hint">{{ $t('mock.match.queryAllowExtraHint') }}</span>
-          <van-switch v-model="match.query.allowExtra" size="var(--app-switch-size)" @change="touch" />
-        </van-row>
-        <van-row class="switch-row" align="center" :wrap="false">
-          <span class="row-label">{{ $t('mock.match.multiValue') }}</span>
-          <van-radio-group :model-value="match.query.multiValue" direction="horizontal" class="inline-radio"
-            @update:model-value="onMultiValueChange">
-            <van-radio name="any">{{ $t('mock.match.multiAny') }}</van-radio>
-            <van-radio name="all">{{ $t('mock.match.multiAll') }}</van-radio>
-          </van-radio-group>
-        </van-row>
-      </div>
-
-      <div class="sub-block">
-        <van-collapse v-model="expandedSections" :border="false" class="condition-collapse">
-          <van-collapse-item :name="CONDITIONS_PANEL" :border="false">
-            <template #title>
-              <van-row class="collapse-title" align="center" :wrap="false">
-                <span class="sub-title">{{ $t('mock.match.conditions') }}</span>
-                <van-tag round type="primary">{{ conditionRows.length }}</van-tag>
-                <!-- 置灰必须自己说明自己，否则看上去像控件坏了；折叠态也要看得到，所以写在标题行而不是面板内 -->
-                <span v-if="inertCount > 0" class="inert-hint hint truncate" v-tip="inertHintText">{{ inertHintText
-                  }}</span>
-              </van-row>
-            </template>
-            <template #right-icon>
-              <van-icon name="plus" class="icon-action action-glyph action-glyph--primary"
-                v-tip="$t('mock.match.addCondition')" @click.stop="onAddCondition" />
-            </template>
-            <div v-if="conditionRows.length === 0" class="empty-tip hint">{{ $t('mock.match.conditionEmpty') }}</div>
-            <van-row v-for="(row, idx) in conditionRows" :key="idx" class="condition-row"
-              :class="{ 'is-inert': row.inert }" align="center" :wrap="false">
-              <mini-select :model-value="row.location" class="match-select location-select" :options="locationOptions"
-                font-size="md" @change="onLocationChange(row, $event)" />
-              <van-field :model-value="conditionName(row)" class="control-field condition-key"
-                :placeholder="$t(row.location === 'header' ? 'mock.match.headerName' : 'mock.match.conditionKey')"
-                @update:model-value="onRowName(row, $event)" />
-              <mini-select v-model="row.condition.op" class="match-select op-select" :options="operatorOptions(row)"
-                font-size="md" @change="touch" />
-              <!-- 值列常驻：随运算符拆掉整列会把行末宽度腾出来，键名列与删除钮都跟着平移 -->
-              <van-field v-model="row.condition.value" class="control-field condition-value"
-                :disabled="!needsValue(row)"
-                :placeholder="$t(needsValue(row) ? 'mock.match.conditionValue' : 'mock.match.conditionValueSkip')"
-                @update:model-value="touch" />
-              <van-icon name="cross" class="icon-action row-delete" @click="removeRow(row)" />
-            </van-row>
-            <van-row v-if="querySuggestions.length > 0" class="suggest-row" align="center">
-              <span class="hint">{{ $t('mock.match.querySuggest') }}</span>
-              <van-tag v-for="item in querySuggestions" :key="item.key" type="primary"
-                class="suggest-tag query-suggest truncate" v-tip="`${item.key}=${item.value}`"
-                @click="addQuerySuggestion(item)">
-                {{ item.key }}={{ item.value }}
-              </van-tag>
-            </van-row>
-          </van-collapse-item>
-        </van-collapse>
-      </div>
+      <ConditionTable v-model:expanded-sections="expandedSections" v-model:allow-extra="match.query.allowExtra"
+        :condition-rows="conditionRows" :inert-count="inertCount" :query-participate="queryParticipate"
+        :query-mode-hint="queryModeHint" :inert-hint-text="inertHintText" :query-suggestions="querySuggestions"
+        :location-options="locationOptions" :operator-options-full="operatorOptionsFull"
+        :operator-options-header="operatorOptionsHeader" :multi-value="match.query.multiValue"
+        :conditions-panel="CONDITIONS_PANEL" :condition-name="conditionName" :needs-value="needsValue"
+        :toggle-query-mode="toggleQueryMode" :on-multi-value-change="onMultiValueChange"
+        :on-add-condition="onAddCondition" :add-query-suggestion="addQuerySuggestion"
+        :on-location-change="onLocationChange" :on-row-name="onRowName" :remove-row="removeRow" :touch="touch"
+        @row-op="onConditionOpChange" @row-value="onConditionValueChange" />
     </div>
 
     <!-- Body 是可选第六维：开关关闭时条件行保留但置灰，重新打开即可继续编辑；
          方式切换会清空旧行（三种方式的行结构不同），有行时先确认再清；
          卡片只对 POST 规则展示，其余方法没有请求体可判 -->
     <div v-if="match?.method === 'POST'" ref="bodySection" class="section-card">
-      <van-row class="switch-row body-mode-row" align="center" justify="space-between" :wrap="false">
-        <span class="row-label">{{ $t('mock.match.bodyParticipate') }}</span>
-        <span class="body-hint hint truncate" v-tip="bodyHintText">{{ bodyHintText }}</span>
-        <van-switch :model-value="bodyMatch?.enabled === true" size="var(--app-switch-size)"
-          @update:model-value="toggleBody" />
-      </van-row>
-
-      <!-- 方式与重复键判定只在参与时出现，与 Query 的两行设置同构 -->
-      <div v-if="bodyMatch != null && bodyMatch.enabled" class="sub-block">
-        <van-row class="switch-row" align="center" :wrap="false">
-          <span class="row-label">{{ $t('mock.match.bodyLabel') }}</span>
-          <van-radio-group :model-value="bodyMatch.mode" direction="horizontal" class="inline-radio"
-            @update:model-value="onBodyModeChange">
-            <van-radio v-for="mode in BODY_MODES" :key="mode" :name="mode">{{ $t(`mock.match.bodyModes.${mode}`)
-              }}</van-radio>
-          </van-radio-group>
-        </van-row>
-        <van-row v-if="bodyMatch.mode === 'form'" class="switch-row" align="center" :wrap="false">
-          <span class="row-label">{{ $t('mock.match.multiValue') }}</span>
-          <van-radio-group :model-value="bodyMatch.multiValue" direction="horizontal" class="inline-radio"
-            @update:model-value="onBodyMultiValueChange">
-            <van-radio name="any">{{ $t('mock.match.multiAny') }}</van-radio>
-            <van-radio name="all">{{ $t('mock.match.multiAll') }}</van-radio>
-          </van-radio-group>
-        </van-row>
-      </div>
-
-      <div v-if="bodyMatch != null" class="sub-block">
-        <van-collapse v-model="expandedBodySections" :border="false" class="condition-collapse">
-          <van-collapse-item :name="BODY_CONDITIONS_PANEL" :border="false">
-            <template #title>
-              <van-row class="collapse-title" align="center" :wrap="false">
-                <span class="sub-title">{{ $t('mock.match.conditions') }}</span>
-                <van-tag round type="primary">{{ bodyMatch.conditions.length }}</van-tag>
-                <span v-if="!bodyMatch.enabled && bodyMatch.conditions.length > 0" class="inert-hint hint truncate"
-                  v-tip="bodyInertHintText">{{ bodyInertHintText }}</span>
-              </van-row>
-            </template>
-            <template #right-icon>
-              <van-icon name="plus" class="icon-action action-glyph action-glyph--primary"
-                v-tip="$t('mock.match.addCondition')" @click.stop="onAddBodyCondition" />
-            </template>
-            <div v-if="bodyMatch.conditions.length === 0" class="empty-tip hint">
-              {{ $t('mock.match.bodyConditionEmpty') }}
-            </div>
-            <van-row v-for="(condition, idx) in bodyMatch.conditions" :key="idx" class="condition-row"
-              :class="{ 'is-inert': !bodyMatch.enabled }" align="center" :wrap="false">
-              <van-field v-if="bodyMatch.mode !== 'text'" :model-value="bodyKeyOf(condition)"
-                class="control-field condition-key"
-                :placeholder="$t(bodyMatch.mode === 'json' ? 'mock.match.bodyJsonPath' : 'mock.match.bodyFormKey')"
-                @update:model-value="onBodyKeyChange(condition, $event)" />
-              <mini-select v-model="condition.op" class="match-select op-select" :options="bodyOperatorOptions"
-                font-size="md" @change="onBodyOpChange(condition)" />
-              <van-field v-model="condition.value" class="control-field condition-value"
-                :disabled="!bodyNeedsValue(condition)"
-                :placeholder="$t(bodyNeedsValue(condition) ? 'mock.match.conditionValue' : 'mock.match.conditionValueSkip')"
-                @update:model-value="touch" />
-              <van-icon name="cross" class="icon-action row-delete" @click="removeBodyRow(condition)" />
-            </van-row>
-          </van-collapse-item>
-        </van-collapse>
-      </div>
+      <BodyConditionPanel v-model:expanded-body-sections="expandedBodySections" :body-match="bodyMatch"
+        :body-modes="BODY_MODES" :body-conditions-panel="BODY_CONDITIONS_PANEL" :body-hint-text="bodyHintText"
+        :body-operator-options="bodyOperatorOptions" :body-inert-hint-text="bodyInertHintText"
+        :body-needs-value="bodyNeedsValue" :toggle-body="toggleBody" :on-body-mode-change="onBodyModeChange"
+        :on-body-multi-value-change="onBodyMultiValueChange" :on-add-body-condition="onAddBodyCondition"
+        :on-body-key-change="onBodyKeyChange" :on-body-op-change="onBodyOpChange"
+        :remove-body-row="removeBodyRow" :touch="touch" @body-op="onBodyOpInput"
+        @body-value="onBodyValueInput" />
     </div>
 
     <mock-stability-panel :record="record" />
 
-    <div class="section-card test-section">
-      <van-row class="section-title" align="center" justify="space-between" :wrap="false">
-        <span>{{ $t('mock.match.test') }}</span>
-      </van-row>
-      <van-row class="test-row" align="center">
-        <mini-select v-model="testMethod" class="match-select method-select" :options="methodOptions" font-size="md"
-          v-tip="$t('mock.match.method')" />
-        <van-field v-model="testUrl" class="control-field test-url"
-          :placeholder="$t('mock.match.testUrlPlaceholder')" />
-        <van-button size="mini" type="primary" class="match-mini-button" :loading="testing" @click="runTest">
-          {{ $t('mock.match.testRun') }}
-        </van-button>
-        <van-icon name="replay" class="icon-action action-glyph" v-tip="$t('mock.match.testSeed')" @click="seedTest" />
-      </van-row>
-      <!-- 只有 POST 才展示请求体：其余方法按空正文测试，隐藏的输入不会偷偷参与判定 -->
-      <van-field v-if="testMethod === 'POST'" v-model="testBody" type="textarea" rows="2" autosize
-        class="control-field test-body" :placeholder="$t('mock.match.testBody')" />
-      <div v-if="testError" class="test-error">{{ testError }}</div>
-      <div v-if="testHit != null" class="section-card is-success test-hit">
-        <div class="test-hit-title">
-          <span class="test-hit-url truncate" v-tip="testHitUrlText">{{ testHitUrlText }}</span>
-          <span class="test-hit-level">{{ testHitLevelText }}</span>
-        </div>
-        <div v-if="testHit.meta?.ignoredKeys?.length" class="test-hit-meta">
-          {{ $t('mock.match.testIgnored', { keys: testHit.meta.ignoredKeys.join(',') }) }}
-        </div>
-        <div class="test-hit-meta">
-          {{ $t('mock.match.testOrdering', {
-            value: $t(orderingLabelKey(testHit.meta?.ordering ?? 'updated-at'))
-          }) }}
-        </div>
-        <div v-if="testHit.explain?.conditions?.length" class="explain-list">
-          <van-row v-for="(condition, idx) in testHit.explain.conditions" :key="idx" class="explain-row"
-            :class="{ 'is-failed': !condition.passed, 'is-ignored': condition.ignored }" align="center" :wrap="false">
-            <van-tag plain :type="condition.passed ? 'success' : 'danger'" class="explain-tag">
-              {{ testHit.explain ? $t(`mock.miss.dim.${condition.dimension}`) : '' }}
-            </van-tag>
-            <span class="explain-key mono">{{ condition.key }}</span>
-            <span class="explain-value truncate">{{ condition.expected }}</span>
-            <span v-if="condition.ignored" class="explain-ignored">{{ $t('mock.match.ignored') }}</span>
-          </van-row>
-        </div>
-      </div>
-      <mock-miss-panel v-if="testMiss != null" :miss="testMiss" @ignore-key="onIgnoreMissKey" @loosen="onLoosen"
-        @edit="testMiss = null" />
-    </div>
+    <MatchTestPanel v-model:test-method="testMethod" v-model:test-url="testUrl" v-model:test-body="testBody"
+      :method-options="methodOptions" :testing="testing" :test-error="testError" :test-hit="testHit"
+      :test-miss="testMiss" :test-hit-url-text="testHitUrlText" :test-hit-level-text="testHitLevelText"
+      :ordering-label-key="orderingLabelKey" :seed-test="seedTest" :run-test="runTest"
+      :on-ignore-miss-key="onIgnoreMissKey" :on-loosen="onLoosen" @edit="testMiss = null" />
   </div>
 </template>
 
 <script lang="ts" setup>
-import { matchMockRecord, ProxyMock } from '@shared'
-import type {
-  MatchMockResponse, MockBodyCondition, MockBodyMode, MockMatchLevel, MockMissDiagnostic, MockMissFailure,
-  MockMultiValueMode,
-} from '@shared/mock.models'
-import { MOCK_MAX_BODY_MATCH_BYTES } from '@shared/mock.models'
-import { parseLooseUrl } from '@shared/url'
+import type { ProxyMock } from '@shared'
+import type { MockBodyCondition, MockQueryOperator } from '@shared/mock.models'
 import type { FieldInstance } from 'vant'
-import { showConfirmDialog, showNotify } from 'vant'
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
-import { useI18n } from 'vue-i18n'
+import { nextTick, onMounted, ref } from 'vue'
 import MiniSelect from '../../components/MiniSelect.vue'
-import MockMissPanel from './MockMissPanel.vue'
+import BodyConditionPanel from './BodyConditionPanel.vue'
+import ConditionTable from './ConditionTable.vue'
+import MatchLevelBar from './MatchLevelBar.vue'
+import MatchTestPanel from './MatchTestPanel.vue'
 import MockStabilityPanel from './MockStabilityPanel.vue'
-import type { ConditionLocation, ConditionRow, LevelPresetPreview, QuerySuggestion } from './match'
-import {
-  addBodyCondition,
-  addHeaderCondition,
-  addIgnoreRow,
-  addQueryCondition,
-  applyQuerySuggestion,
-  BODY_MODES,
-  bodyKeyOf,
-  bodyOperatorKeys,
-  bodyOperatorNeedsValue,
-  conditionName, conditionRowsOf, diffLinesOf,
-  ensureBodyMatch,
-  ensureRecordMatch,
-  MATCH_LEVELS, MATCH_METHODS,
-  operatorKeysFor, operatorNeedsValue, orderingLabelKey,
-  PATH_TYPES,
-  previewLevel,
-  querySuggestionsOf, relocateCondition, removeBodyCondition, removeCondition,
-  setBodyKey, setConditionName, switchBodyMode, testSeedOf,
-} from './match'
+import type { ConditionRow } from './match'
+import { useBodyConditions } from './useBodyConditions'
+import { useConditionRows } from './useConditionRows'
+import { useLevelPreset } from './useLevelPreset'
+import { useMatchIdentity } from './useMatchIdentity'
+import { useMatchRules } from './useMatchRules'
+import { useMatchTest } from './useMatchTest'
 
 const props = defineProps<{ record: ProxyMock.MockRecord }>()
-const { t } = useI18n()
 
-const CONDITION_LOCATIONS: ConditionLocation[] = ['query', 'header']
-
+// 编辑器实例与 DOM 引用只服务模板和 focusField，和组合逻辑无关，留在组件里
 const hostField = ref<FieldInstance>()
 const pathField = ref<FieldInstance>()
 const priorityField = ref<FieldInstance>()
 const conditionsSection = ref<HTMLElement>()
 const bodySection = ref<HTMLElement>()
-// 折叠面板名：模板的 :name 与点「+」时的自动展开取同一个值，写两处必然漂移
-const CONDITIONS_PANEL = 'matchConditions'
-// Body 条件表与 Query 条件表各自折叠，互不联动
-const BODY_CONDITIONS_PANEL = 'bodyConditions'
-// 「+」新行的归属：跟最近一次动过的条件位置走，没动过就默认 Query。
-// 记位置而不是记焦点——位置下拉本身已经把「用户刚才在哪一侧」说清楚了，再挂一层焦点监听只是换个来源读同一件事。
-const lastConditionLocation = ref<ConditionLocation>('query')
-// 默认折叠：折叠态也看得出条数与「几条不参与匹配」（说明已挪到标题行），面板只在选择档位后再点开
-const expandedSections = ref<string[]>([])
-const expandedBodySections = ref<string[]>([])
-const priorityText = ref('')
-const pending = ref<LevelPresetPreview>(null)
-const testing = ref(false)
-const testError = ref('')
-const testMethod = ref('ANY')
-const testUrl = ref('')
-const testBody = ref('')
-const testHit = ref<MatchMockResponse>(null)
-const testMiss = ref<MockMissDiagnostic>(null)
-// 命中行只让 URL 段单行省略，匹配等级固定可见
-const testHitUrlText = computed(() => {
-  const hit = testHit.value
-  if (hit == null) return ''
-  const record = hit.record?.name || hit.record?.url || hit.recordId
-  return t('mock.match.testHitUrl', { record })
-})
-const testHitLevelText = computed(() => t('mock.match.testHitLevel', {
-  level: testHit.value?.meta?.level ? t(`mock.match.level.${testHit.value.meta.level}`) : '-',
-}))
-let lastUrl = ''
 
-const match = computed(() => props.record?.match)
-const currentLevel = computed<MockMatchLevel>(() => match.value?.level ?? 'custom')
-
-const methodOptions = computed(() => MATCH_METHODS.map(value => ({ value, label: value })))
-const pathTypeOptions = computed(() => PATH_TYPES.map(value => ({
-  value, label: t(`mock.match.pathTypes.${value}`)
-})))
-const operatorOptions = (row: ConditionRow) => operatorKeysFor(row.location, row.condition.op).map(value => ({
-  value, label: t(`mock.match.op.${value}`)
-}))
-const locationOptions = computed(() => CONDITION_LOCATIONS.map(value => ({
-  value, label: t(`mock.match.location.${value}`)
-})))
-
-const conditionRows = computed(() => conditionRowsOf(match.value))
-const needsValue = (row: ConditionRow) => operatorNeedsValue(row.condition.op)
-const inertCount = computed(() => conditionRows.value.filter(row => row.inert).length)
-// Query 参数到底参不参与匹配，界面只认这一处：卡内第一行的开关、说明选句、条件行的置灰与折叠标题的置灰提示全读它
-const queryParticipate = computed(() => match.value?.query?.mode === 'match')
-const queryModeHint = computed(() => t(queryParticipate.value
-  ? 'mock.match.queryModeOn'
-  : 'mock.match.queryModeOff'))
-// 开关关掉时 testQuery 整段放行，置灰的是全部 Query 行，说「N 条」会被读成「其中几条」，两种成因各用一句
-const inertHintText = computed(() => t(queryParticipate.value
-  ? 'mock.match.conditionsInertHint'
-  : 'mock.match.conditionsInertAllHint', { count: inertCount.value }))
-const querySuggestions = computed(() => querySuggestionsOf(props.record, match.value))
-
-// Body 卡的状态全从这里读：开关、方式说明与条件行共用同一份模型
-const bodyMatch = computed(() => match.value?.body ?? null)
-const bodyHintText = computed(() => {
-  const body = bodyMatch.value
-  if (body == null) return ''
-  return body.enabled ? t(`mock.match.bodyModeHint.${body.mode}`) : t('mock.match.bodyDisabledHint')
-})
-const bodyOperatorOptions = computed(() => bodyOperatorKeys(bodyMatch.value?.mode ?? 'text')
-  .map(value => ({ value, label: t(`mock.match.bodyOp.${value}`) })))
-// 开关关掉时条件行仍在，标题行要自己说明这些行不参与，与 Query 同一句
-const bodyInertHintText = computed(() =>
-  t('mock.match.conditionsInertAllHint', { count: bodyMatch.value?.conditions.length ?? 0 }))
-const bodyNeedsValue = (condition: MockBodyCondition) => bodyOperatorNeedsValue(condition.op)
-
-// 首次渲染就要有可编辑对象，否则模板读取 match.method 会报空
-if (props.record != null) {
-  ensureRecordMatch(props.record)
-  ensureBodyMatch(props.record.match)
-  lastUrl = props.record.url ?? ''
-}
+const { match, ensureMatch, onRecordSwitch } = useMatchRules(props)
+const {
+  MATCH_LEVELS, pending, currentLevel, touch, toggleEnabled, onLevelClick, diffLines, applyPending,
+} = useLevelPreset(props, match)
+const {
+  methodOptions, pathTypeOptions, priorityText, togglePriority, priorityTip, restorePath,
+} = useMatchIdentity(match, touch)
+const {
+  CONDITIONS_PANEL, expandedSections, lastConditionLocation, locationOptions, operatorOptionsFull,
+  operatorOptionsHeader, conditionRows, needsValue, inertCount, queryParticipate, queryModeHint,
+  inertHintText, querySuggestions, conditionName, toggleQueryMode, onMultiValueChange, expandConditions,
+  onAddCondition, addQuerySuggestion, onLocationChange, onRowName, removeRow,
+} = useConditionRows(props, match, touch)
+const {
+  BODY_MODES, BODY_CONDITIONS_PANEL, expandedBodySections, bodyMatch, bodyHintText, bodyOperatorOptions,
+  bodyInertHintText, bodyNeedsValue, toggleBody, onBodyModeChange, onBodyMultiValueChange,
+  onAddBodyCondition, onBodyKeyChange, onBodyOpChange, removeBodyRow,
+} = useBodyConditions(match, touch)
+const {
+  testing, testError, testMethod, testUrl, testBody, testHit, testMiss, testHitUrlText, testHitLevelText,
+  orderingLabelKey, seedTest, runTest, onIgnoreMissKey, onLoosen,
+} = useMatchTest(props, match, touch, { expandConditions, lastConditionLocation })
 
 onMounted(() => {
   ensureMatch()
   seedTest()
 })
 
-watch(() => props.record?.id, () => {
-  ensureMatch()
+// 换记录后的清理：重铺测试种子，并清掉上一条留下的请求体、档位预览与测试结果。
+// 各份状态分属不同 composable，只有组合根知道它们要一起清，所以登记在这里。
+onRecordSwitch(() => {
   seedTest()
   testBody.value = ''
   pending.value = null
@@ -421,270 +158,21 @@ watch(() => props.record?.id, () => {
   testMiss.value = null
 })
 
-// 头部 URL 变化时同步派生 Path/Method，仅在新记录或路径仍跟随 URL 时生效
-watch(() => props.record?.url, (url) => {
-  const current = match.value
-  if (current == null) return
-  const nextPath = pathFromUrl(url)
-  const previousPath = pathFromUrl(lastUrl)
-  const follows = current.path === '' || current.path === previousPath
-  lastUrl = url ?? ''
-  if (!follows) return
-  current.path = nextPath
-  const method = props.record?.source?.method
-  if (method && current.method === 'ANY') current.method = method
-})
-
-function ensureMatch() {
-  ensureRecordMatch(props.record)
-  ensureBodyMatch(props.record?.match)
-  lastUrl = props.record?.url ?? ''
+// 条件行的运算符与值列由子组件回传，写回的是同一批条件对象；改动仍走 touch 打回自定义档位。
+function onConditionOpChange(row: ConditionRow, value: string) {
+  row.condition.op = value as MockQueryOperator
 }
 
-function pathFromUrl(url: string): string {
-  return parseLooseUrl(String(url ?? ''))?.pathname ?? ''
+function onConditionValueChange(row: ConditionRow, value: string) {
+  row.condition.value = value
 }
 
-function touch() {
-  if (match.value != null && match.value.level !== 'custom') match.value.level = 'custom'
-  pending.value = null
+function onBodyOpInput(condition: MockBodyCondition, value: string) {
+  (condition as { op: string }).op = value
 }
 
-/**
- * 启用这一动作刻意不走 `touch()`：`canonicalMatch` 不含 enabled（也不含 level），
- * 把它当成手动编辑会把档位无故改成「自定义」，还会让指纹看起来要重算。
- */
-function toggleEnabled(value: boolean) {
-  if (match.value == null) return
-  match.value.enabled = value === true
-}
-
-// Vant RadioGroup 在 modelValue 被程序替换时也会触发 change，分档应用会因此被误判为手动编辑；
-// 换成开关后同样只接用户交互那一路——开关只在 @update:model-value 上写值，档位套用不会走到这里。
-function toggleQueryMode(value: boolean) {
-  if (match.value == null) return
-  match.value.query.mode = value === true ? 'match' : 'ignore'
-  touch()
-}
-
-function onMultiValueChange(value: MockMultiValueMode) {
-  if (match.value == null) return
-  match.value.query.multiValue = value
-  touch()
-}
-
-// Body 卡：开关与方式都会影响指纹，按手动编辑处理；关闭只置灰、不清空条件行
-function toggleBody(value: boolean) {
-  const body = bodyMatch.value
-  if (body == null) return
-  body.enabled = value === true
-  touch()
-}
-
-function onBodyModeChange(value: string | number | boolean) {
-  const body = bodyMatch.value
-  if (match.value == null || body == null) return
-  const mode = String(value) as MockBodyMode
-  if (body.mode === mode) return
-  const apply = () => {
-    switchBodyMode(match.value!, mode)
-    touch()
-  }
-  // 结构不同的行留着只会读到上一个方式的字段，有行时先确认再清
-  if (body.conditions.length === 0) {
-    apply()
-    return
-  }
-  showConfirmDialog({ title: t('mock.match.bodyLabel'), message: t('mock.match.bodyModeSwitchConfirm') })
-    .then(apply)
-    .catch(() => { })
-}
-
-function onBodyMultiValueChange(value: string | number | boolean) {
-  if (bodyMatch.value == null) return
-  bodyMatch.value.multiValue = String(value) === 'all' ? 'all' : 'any'
-  touch()
-}
-
-function onAddBodyCondition() {
-  if (match.value == null) return
-  addBodyCondition(match.value)
-  // 折叠态下只改数据不出图，写条件前先把这一栏展开（与 Query 条件表同法）
-  if (expandedBodySections.value.indexOf(BODY_CONDITIONS_PANEL) === -1) {
-    expandedBodySections.value = [BODY_CONDITIONS_PANEL]
-  }
-  touch()
-}
-
-function onBodyKeyChange(condition: MockBodyCondition, value: string) {
-  const body = bodyMatch.value
-  if (body == null) return
-  setBodyKey(condition, body.mode, String(value ?? ''))
-  touch()
-}
-
-// 切到无值运算符时清掉旧值，避免保存时把的是「看不见的期望值」带进指纹
-function onBodyOpChange(condition: MockBodyCondition) {
-  if (!bodyOperatorNeedsValue(condition.op)) condition.value = ''
-  touch()
-}
-
-function removeBodyRow(condition: MockBodyCondition) {
-  if (match.value == null) return
-  removeBodyCondition(match.value, condition)
-  touch()
-}
-
-function onLevelClick(level: MockMatchLevel) {
-  if (match.value == null) return
-  const preview = previewLevel(level, props.record)
-  // 已在当前档位且条件无差异时不再弹预览
-  if (!preview.changed || (match.value.level === level && preview.diff.empty)) {
-    pending.value = null
-    return
-  }
-  pending.value = preview
-}
-
-const diffLines = computed(() => diffLinesOf(pending.value, t))
-
-function applyPending() {
-  if (pending.value == null || pending.value.reason === 'sourceMissing') return
-  props.record.match = pending.value.match
-  pending.value = null
-}
-
-function restorePath() {
-  if (match.value == null) return
-  match.value.path = match.value.pathOriginal ?? match.value.path
-  match.value.pathOriginal = undefined
-  match.value.parameterizedSegmentIndex = null
-  touch()
-}
-
-// 折叠态下只改数据不出图，写条件前先把这一栏展开
-function expandConditions() {
-  if (expandedSections.value.indexOf(CONDITIONS_PANEL) === -1) {
-    expandedSections.value = [CONDITIONS_PANEL]
-  }
-}
-
-function onAddCondition() {
-  if (match.value == null) return
-  expandConditions()
-  if (lastConditionLocation.value === 'header') addHeaderCondition(match.value)
-  else addQueryCondition(match.value)
-  touch()
-}
-
-function addQuerySuggestion(item: QuerySuggestion) {
-  if (match.value == null) return
-  if (match.value.query.conditions.some(it => it.key === item.key)) return
-  expandConditions()
-  applyQuerySuggestion(match.value, item)
-  lastConditionLocation.value = 'query'
-  touch()
-}
-
-// 切位置只换归属：条件本身跟着走，不顺手拨动 Query 的开关——用户刚把它关掉就该停在关掉
-function onLocationChange(row: ConditionRow, value: string) {
-  if (match.value == null) return
-  relocateCondition(match.value, row, value as ConditionLocation)
-  lastConditionLocation.value = value as ConditionLocation
-  touch()
-}
-
-function onRowName(row: ConditionRow, value: string) {
-  setConditionName(row, value)
-  touch()
-}
-
-function removeRow(row: ConditionRow) {
-  if (match.value == null) return
-  removeCondition(match.value, row)
-  touch()
-}
-
-function togglePriority(enabled: boolean) {
-  if (match.value == null) return
-  match.value.priority = enabled ? 0 : null
-  priorityText.value = enabled ? '0' : ''
-  touch()
-}
-
-// 优先级那一行的说明只有这一处出处：开着说方向（原先这串字挂在 placeholder 上，而开关一开就预填 0，
-// 等于从来没露过面），关着说这条规则改按什么排，与使用说明「排序」那条同序。
-const priorityTip = computed(() => match.value?.priority == null
-  ? t('mock.match.priorityAuto')
-  : t('mock.match.priorityHint'))
-
-watch(priorityText, (value) => {
-  if (match.value == null || match.value.priority == null) return
-  const num = Number.parseInt(value)
-  match.value.priority = Number.isFinite(num) ? num : 0
-  if (match.value.level !== 'custom') match.value.level = 'custom'
-})
-
-function seedTest() {
-  const seed = testSeedOf(props.record)
-  testMethod.value = seed.method || 'ANY'
-  testUrl.value = seed.url ?? ''
-}
-
-async function runTest() {
-  const url = testUrl.value.trim()
-  if (url === '') {
-    testError.value = t('mock.match.testUrlRequired')
-    return
-  }
-  // 非 POST 不展示请求体，切换方法后残留的文本也不能带进这次测试
-  const body = testMethod.value === 'POST' ? testBody.value ?? '' : ''
-  // 与运行时同一个上限：超了连判定入口都不进，避免测试给出与真实请求不一致的命中
-  if (new TextEncoder().encode(body).length > MOCK_MAX_BODY_MATCH_BYTES) {
-    testError.value = t('mock.match.testBodyTooLarge')
-    return
-  }
-  if (props.record?.ruleId == null || testing.value) return
-  testing.value = true
-  testError.value = ''
-  testHit.value = null
-  testMiss.value = null
-  try {
-    const result = await matchMockRecord({
-      ruleId: props.record.ruleId,
-      method: testMethod.value,
-      url,
-      headers: props.record.source?.headers,
-      body,
-    }, { silentError: true })
-    if (result?.matched) testHit.value = result
-    else testMiss.value = result?.meta?.miss ?? null
-    if (!result?.matched && testMiss.value == null) testError.value = t('mock.match.testNotEnabled')
-  } catch (err) {
-    testError.value = t('mock.match.testFailed')
-  } finally {
-    testing.value = false
-  }
-}
-
-// 测试面板中的「忽略该参数」写回当前草稿，保存后即可命中
-function onIgnoreMissKey(failure: MockMissFailure) {
-  if (match.value == null || failure?.key == null) return
-  addIgnoreRow(match.value, failure.key)
-  lastConditionLocation.value = 'query'
-  // 忽略行藏在折叠面板里，不展开就等于点完只有一句提示、看不出数据改了哪
-  expandConditions()
-  touch()
-  testMiss.value = null
-  showNotify({ message: t('mock.match.ignoreApplied', { key: failure.key }), type: 'success', duration: 800 })
-}
-
-function onLoosen() {
-  if (match.value == null) return
-  const preview = previewLevel('loose', props.record)
-  props.record.match = preview.match
-  testMiss.value = null
-  showNotify({ message: t('mock.match.loosenApplied'), type: 'success', duration: 800 })
+function onBodyValueInput(condition: MockBodyCondition, value: string) {
+  condition.value = value
 }
 
 // 条件行合并后 query/header 两类校验错误落在同一区块，只看 code 分不开：
@@ -761,84 +249,16 @@ defineExpose({ focusField })
   box-sizing: border-box;
 }
 
-/* 区块小标题与行标签共用同一档正文（text-2 + md），列宽由 .row-label 自己补 */
-.sub-title,
-.bar-label,
+/* 行标签的正文档（text-2 + md），列宽由 .row-label 自己补 */
 .row-label {
   color: var(--van-text-color-2);
   font-size: var(--van-font-size-md);
-}
-
-/* 两行同卡之后，档位行的上距从跨卡的 sp-lg 收到 sp-md：启用与档位读成一组「这条记录怎么用」，
-   留 sp-lg 会被读成两组（同卡内 .sub-block 那档间距是带分隔线的，这里没有线）。
-   列间距仍 sp-lg，与卡片外那几行的标签列同节奏。 */
-.level-bar {
-  gap: var(--app-sp-lg);
-  margin-top: var(--app-sp-md);
-}
-
-.level-chips {
-  display: flex;
-  gap: var(--app-sp-md);
-  flex-wrap: wrap;
-}
-
-.level-hint {
-  margin: var(--app-sp-sm) 0 0;
-}
-
-.level-preview {
-  gap: var(--app-sp-md);
-  /* 外框、圆角、底色读 global.css 的 .section-card + is-primary；这里只留这一块的密排内边距 */
-  padding: var(--app-sp-sm) var(--app-sp-md);
-}
-
-.preview-warn {
-  flex: 1;
-  color: var(--van-warning-color);
-  font-size: var(--van-font-size-sm);
-}
-
-.preview-empty {
-  flex: 1;
-}
-
-.preview-tags {
-  flex: 1;
-  gap: var(--app-sp-xs);
-}
-
-.preview-tag {
-  padding: var(--app-sp-xs) var(--app-sp-lg);
-  border-radius: var(--van-radius-sm);
-  background: color-mix(in srgb, var(--van-primary-color) 12%, transparent);
-  color: var(--van-text-color-2);
-  font-size: var(--van-font-size-xs);
-  line-height: 1.5;
-}
-
-.preview-actions {
-  gap: var(--app-sp-xs);
-  flex-shrink: 0;
 }
 
 .section-title {
   /* 颜色/字号/字重见 global.css 的 .section-title，这里只留这一行自己的排布 */
   gap: var(--app-sp-lg);
   margin-bottom: var(--app-sp-md);
-}
-
-/* 主开关行由「卡标题」降为卡内第一行：水平排法照卡标题那一排（标签靠左、开关顶到行尾），
-   与下方 allowExtra / multiValue 两行同竖线——见 `.sub-block .switch-row > .van-switch` 那条。 */
-.query-mode-row {
-  margin-bottom: var(--app-sp-md);
-}
-
-/* 说明合并到标题后：与标题同处一行，宽度不足时自行换行，不把开关挤出行外 */
-.query-hint {
-  flex: 1 1 auto;
-  min-width: 0;
-  margin: 0;
 }
 
 .field-row {
@@ -904,114 +324,6 @@ defineExpose({ focusField })
   white-space: nowrap;
 }
 
-/* 沟道只留在相邻两枚之间：末档那截右距算进单选组的盒宽，组顶到行尾后会把手柄从右缘往左推一档，
-   与上方两枚开关错开——右缘竖线要三行同源，就得多出来的那段不留。 */
-.inline-radio :deep(.van-radio:not(:last-child)) {
-  margin-right: var(--app-sp-xl);
-}
-
-.inline-radio :deep(.van-radio__label) {
-  font-size: var(--van-font-size-md);
-}
-
-/* 虚线只作为分组的上边界：留一档给上一组收尾、贴紧下一组，上下各留一档会把这一组推离标题 */
-.sub-block {
-  margin-top: var(--app-sp-lg);
-  padding-top: var(--app-sp-lg);
-  border-top: 1px dashed var(--van-border-color);
-}
-
-/* 小标题只负责说明，不参与让位：中文没有词边界，不锁收缩会被压成一字一行。
-   折叠面板的「匹配条件」标题同款，那一行的计数标签与右侧 + 按钮各自定尺寸，挤的时候先缩说明文字。 */
-.sub-title {
-  flex: none;
-}
-
-/* 匹配条件用折叠面板，标题行贴合区块样式，内容区不额外缩进 */
-/* 标题行按控件那一档定高：Vant 的 24px 单元格行高是死值，不随字号走，且右侧 + 按钮本来就把行撑到等高 */
-.condition-collapse :deep(.van-collapse-item > .van-cell) {
-  padding: 0;
-  line-height: var(--app-control-height);
-}
-
-.condition-collapse :deep(.van-collapse-item__content) {
-  padding: var(--app-sp-xs) 0 0;
-}
-
-.condition-collapse :deep(.van-collapse-item__title) {
-  min-width: 0;
-}
-
-/* 折叠态也要看得出条件数与置灰说明，标题里的计数标签紧跟文字、间距同档 */
-.collapse-title {
-  gap: var(--app-sp-md);
-}
-
-.empty-tip {
-  padding: var(--app-sp-xs) 0;
-}
-
-.condition-row {
-  gap: var(--app-sp-sm);
-  margin-bottom: var(--app-sp-sm);
-}
-
-.condition-key {
-  /* 多了一列位置，键名列要能让位：地板按「参数名」三个字留，压到地板由输入自身裁切 */
-  flex: 0 1 26%;
-  min-width: calc(var(--van-font-size-md) * 5);
-}
-
-/* 位置列只装 Query / Header 两个词，宽度按较长的那个留 */
-.location-select {
-  width: calc(var(--van-font-size-md) * 7.6);
-}
-
-/* 8.5 档是按英文留的，运算符里最长的「不存在 / Not exists」只要 6.2 档，多出来的宽度让给期望值。
-   并入忽略行后 Query 侧多出「忽略 / Ignore」一档，两侧都比现档短，Header 侧反而少一档，宽度不动 */
-.op-select {
-  width: calc(var(--van-font-size-md) * 6.2);
-}
-
-.condition-value {
-  /* basis 不能留 auto：Vant 的 .van-cell 自带 width:100%，auto 会让值列按整行宽参加收缩，
-     把同行的键名列（0 1 26%）压掉一半。0 基准＝只吃余量，键名列才拿得到设计里那 26%。 */
-  flex: 1 1 0;
-  min-width: 0;
-}
-
-/* 无值运算符（存在/不存在/忽略）下值列的下划线改虚线：Vant 的禁用只灰文本（--van-field-input-disabled-text-color），
-   线照旧会看着像待填。只改下边那一条——其余三边没画线，写 border-style 会把它们按默认 medium 长出 3px 虚框。
-   不用 opacity 收——.is-inert 行已经压了 0.55，再乘一次这格就没了。 */
-.condition-value.van-field--disabled {
-  border-bottom-style: dashed;
-}
-
-/* 删除格与同行控件等高：定边长留在站点，圆角与 hover 底色读 global.css 的 .icon-action。
-   Vant 图标自带 line-height:1，靠行高而不是内边距居中，所以这里把公共内边距压回 0，方格才不会被撑大。 */
-.row-delete {
-  padding: 0;
-  width: var(--app-control-height);
-  height: var(--app-control-height);
-  line-height: var(--app-control-height);
-  text-align: center;
-  color: var(--van-danger-color);
-}
-
-.is-inert {
-  /* 「写着但不生效」的条件行压这一档：成因两种——键上已有忽略行，或 Query 参数整段关掉。
-     留在原位才看得懂数据没丢，压暗才读得出它现在不比。 */
-  opacity: 0.55;
-}
-
-/* 标题行里紧跟计数 tag：单行不换行，宽度不够由说明自己省略，完整句子留在 title 上。
-   min-width:0 是让位链的关键——不写它，这条文字的 min-content 会顶着 Vant 单元格的标题列，
-   把右侧的 + 按钮挤出面板。 */
-.inert-hint {
-  flex: 0 1 auto;
-  min-width: 0;
-}
-
 .switch-row {
   gap: var(--app-sp-lg);
   padding: var(--app-sp-xs) 0;
@@ -1020,31 +332,11 @@ defineExpose({ focusField })
   min-height: var(--app-control-height);
 }
 
-/* 独立成卡的标签行（Body）不自己加上下沟道：卡片本身已有 .section-card 的 lg 内边距，
-   去掉后行高回到控件那一档，正好与折叠面板的标题行等高。区块内相邻的两行（允许多余参数 / 多值语义）
-   仍走上面的间距，否则两行会贴在一起。
-   优先级那行合进请求标识卡后带上了 .field-row，排除它才不会与同卡另两行的间距错开——那一档 padding
-   是它和 Method / Path 行同高的依据。 */
-.section-card>.switch-row:not(.field-row) {
-  padding: 0;
-}
-
 /* 说明与开关同行排，空间不够时折的是说明自己，不能把开关挤扁 */
 /* 三枚开关的盒高档位写在模板的 size 上，读 global.css 的 --app-switch-size（与 MockRuleMgr 头部开关、
    同排裸图标的字形同高，且随字号缩放）；原先这里写死 18px，既不跟字号也与图标不同档。这里只留不收缩。 */
 .switch-row .van-switch {
   flex: none;
-}
-
-/* 同一条右缘竖线：Query 那一块三行的控制件（主开关、允许额外参数、多值语义）与「启用此记录」行的开关。
-   两元素的行走模板上的 justify="space-between"，带说明的三元素行 space-between 会把说明推到正中、
-   开关停在行中间，所以那一类行连同单选组都由这里钉住（说明文字一律留在控制件左侧）。
-   选择器只列这两处、不放宽成 .section-card > .switch-row：请求标识卡的优先级开关同样挂 .switch-row，
-   但它裹在 .switch-col 里与 Method / Path 的下拉同列，被这条推到行尾就毁掉那三行的列对齐。 */
-.enabled-row>.van-switch,
-.sub-block .switch-row>.van-switch,
-.sub-block .switch-row .inline-radio {
-  margin-left: auto;
 }
 
 /* 优先级行的开关列：开关盒只有 1.8em + 4px，直接跟在标签后面会把数字框推到 Host / Path 输入框左缘之左。
@@ -1067,118 +359,5 @@ defineExpose({ focusField })
 .priority-input {
   flex: none;
   width: calc(var(--van-font-size-md) * 7.4);
-}
-
-.suggest-row {
-  gap: var(--app-sp-md);
-  margin-top: var(--app-sp-md);
-}
-
-.suggest-tag {
-  cursor: pointer;
-}
-
-/* 建议正文是 key=value，值常是长 token：Vant 的 tag 是 inline-flex，text-overflow 要落到 inline-block 上才出省略号，
-   全文由 title 给出 */
-.query-suggest {
-  display: inline-block;
-  max-width: calc(var(--van-font-size-md) * 13);
-  vertical-align: middle;
-}
-
-.test-row {
-  gap: var(--app-sp-md);
-}
-
-/* Body 卡与 Query 卡同一套排法：开关行 + 参与时的设置行 + 可折叠的条件表 */
-/* 说明紧跟标题、与开关同处一行；宽度不足时省略，全文走 tooltip */
-.body-hint {
-  flex: 1 1 auto;
-  min-width: 0;
-  margin: 0;
-}
-
-.test-body {
-  margin-top: var(--app-sp-md);
-}
-
-.test-url {
-  flex: 1 1 calc(var(--van-font-size-md) * 15.4);
-  min-width: 0;
-}
-
-.test-error {
-  margin-top: var(--app-sp-md);
-  color: var(--van-danger-color);
-  font-size: var(--van-font-size-sm);
-}
-
-.test-hit {
-  /* 描边、底色、内边距读 global.css 的 .section-card + is-success，这里只留它与上方表单的间距 */
-  margin-top: var(--app-sp-lg);
-}
-
-.test-hit-title {
-  display: flex;
-  align-items: baseline;
-  gap: var(--app-sp-xs);
-  color: var(--van-success-color);
-  font-size: var(--van-font-size-md);
-  font-weight: 500;
-}
-
-/* URL 段吃掉剩余宽度并省略，等级固定不缩，窄窗口下也始终可见 */
-.test-hit-url {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-.test-hit-level {
-  flex: none;
-}
-
-.test-hit-meta {
-  margin-top: var(--app-sp-xs);
-  color: var(--van-text-color-2);
-  font-size: var(--van-font-size-sm);
-  overflow-wrap: anywhere;
-}
-
-.explain-list {
-  margin-top: var(--app-sp-md);
-  display: flex;
-  flex-direction: column;
-  gap: var(--app-sp-xs);
-}
-
-.explain-row {
-  gap: var(--app-sp-md);
-  font-size: var(--van-font-size-sm);
-}
-
-.explain-tag {
-  flex: none;
-}
-
-.explain-key {
-  flex: none;
-}
-
-.explain-value {
-  min-width: 0;
-  color: var(--van-text-color-2);
-}
-
-.explain-ignored {
-  flex: none;
-  color: var(--van-text-color-3);
-}
-
-.is-failed .explain-value {
-  color: var(--van-danger-color);
-}
-
-.is-ignored {
-  opacity: 0.65;
 }
 </style>

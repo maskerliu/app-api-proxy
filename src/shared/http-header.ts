@@ -27,7 +27,13 @@ export function isHeaderName(name: string): boolean {
 
 /** Connection 头里显式声明的逐跳头同样要丢弃 */
 export function splitConnectionTokens(value: HeaderValue): string[] {
-  return String(value ?? '')
+  const raw = String(value ?? '')
+  // 单令牌（如 keep-alive、close）占绝大多数：直接归一化返回，省掉 split/map/filter 三次数组分配
+  if (raw.indexOf(',') < 0) {
+    const token = raw.trim().toLowerCase()
+    return token.length > 0 ? [token] : []
+  }
+  return raw
     .split(',')
     .map(it => it.trim().toLowerCase())
     .filter(it => it.length > 0)
@@ -45,8 +51,9 @@ export function headerFirst(value: HeaderValue): string | null {
 /** 值级取多值，逐项 trim；头缺失返回 null，用于区分缺失与空值 */
 export function headerValuesOf(value: HeaderValue): string[] | null {
   if (value == null) return null
-  const list = Array.isArray(value) ? value : [value]
-  return list.filter(it => it != null).map(it => String(it).trim())
+  // 单值头占绝大多数：直接返回单元素数组，省掉 filter/map 两次遍历与闭包
+  if (!Array.isArray(value)) return [String(value).trim()]
+  return value.filter(it => it != null).map(it => String(it).trim())
 }
 
 export function emptyToNull(value: string | null | undefined): string | null {

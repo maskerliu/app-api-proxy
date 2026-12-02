@@ -4,7 +4,7 @@ import { ProxyMock } from '@shared/proxy.models'
 import {
   levelTagType, recordRowOf, warningTagType,
 } from '@renderer/pages/proxy/mock/record.row'
-import { recordSnapshot } from '@renderer/pages/proxy/mock/record'
+import { recordSnapshot, sameSnapshot } from '@renderer/pages/proxy/mock/record'
 import { condition, makeMatch, makeRecord } from './fixtures'
 
 function matched(input = {}, recordInput = {}) {
@@ -116,13 +116,20 @@ describe('recordSnapshot · 脏检查快照', () => {
     const record = matched({ conditions: [condition('role', 'admin')] }, { url: '/v1/users' })
     const before = recordSnapshot(record)
     record.match.level = 'custom'
-    assert.equal(recordSnapshot(record), before)
+    assert.equal(sameSnapshot(recordSnapshot(record), before), true)
   })
 
   it('条件真的变了才会改变快照', () => {
     const record = matched({ conditions: [condition('role', 'admin')] }, { url: '/v1/users' })
     const before = recordSnapshot(record)
     record.match.query.conditions.push(condition('page', '1'))
-    assert.notEqual(recordSnapshot(record), before)
+    assert.equal(sameSnapshot(recordSnapshot(record), before), false)
+  })
+
+  it('只改响应正文也算变更：正文不进结构串，靠原文等值比较兜住', () => {
+    const record = matched({ conditions: [] }, { url: '/v1/users' })
+    const before = recordSnapshot(record)
+    record.response.body = '{"ok":true}'
+    assert.equal(sameSnapshot(recordSnapshot(record), before), false)
   })
 })

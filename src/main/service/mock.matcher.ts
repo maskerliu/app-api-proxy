@@ -14,7 +14,7 @@ import {
   decodeQueryPart, normalizePathname, pathSegments, PLACEHOLDER_BASE, queryParts, splitHostPort,
   stripTrailingSlash,
 } from '@shared/url'
-import { testBody } from './mock.body'
+import { testBody, testBodyPassed } from './mock.body'
 
 // Matcher：只做 CPU 计算，不读库、不写库、不抛业务异常。
 // 热路径（testMatch / compare）不构造字符串；只有最终命中与 top-1 诊断才物化文案。
@@ -327,6 +327,10 @@ function methodMatches(conditionMethod: string, request: NormalizedRequest): boo
   return conditionMethod === request.method
 }
 
+function matchesValue(value: string, expected: string, ignoreCase: boolean): boolean {
+  return ignoreCase ? value.toLowerCase() === expected.toLowerCase() : value === expected
+}
+
 function evaluateCondition(condition: PreparedCondition, entry: NormalizedQueryValue,
   multiValue: 'any' | 'all'): boolean {
   // 忽略行永不进判定：落到末尾的 regex 兜底分支会被当成非法正则，整条规则静默永不命中
@@ -335,22 +339,37 @@ function evaluateCondition(condition: PreparedCondition, entry: NormalizedQueryV
   if (condition.op === 'notExists') return entry == null
   if (entry == null) return false
 
+  const values = entry.values
   if (condition.op === 'equals') {
     const expected = condition.value
-    const test = (value: string) => {
-      if (expected === '' && !entry.hasEquals) return false
-      return condition.ignoreCase ? value.toLowerCase() === expected.toLowerCase() : value === expected
+    // 空期望值配「不带等号」的键不算匹配，多值与单值同一口径
+    if (expected === '' && !entry.hasEquals) return false
+    if (multiValue === 'all') {
+      if (values.length === 0) return false
+      for (const value of values) {
+        if (!matchesValue(value, expected, condition.ignoreCase)) return false
+      }
+      return true
     }
-    return multiValue === 'all'
-      ? entry.values.length > 0 && entry.values.every(test)
-      : entry.values.some(test)
+    for (const value of values) {
+      if (matchesValue(value, expected, condition.ignoreCase)) return true
+    }
+    return false
   }
 
   if (condition.regex == null) return false
-  const test = (value: string) => condition.regex.test(value)
-  return multiValue === 'all'
-    ? entry.values.length > 0 && entry.values.every(test)
-    : entry.values.some(test)
+  const regex = condition.regex
+  if (multiValue === 'all') {
+    if (values.length === 0) return false
+    for (const value of values) {
+      if (!regex.test(value)) return false
+    }
+    return true
+  }
+  for (const value of values) {
+    if (regex.test(value)) return true
+  }
+  return false
 }
 
 /**
@@ -408,19 +427,32 @@ function evaluateValues(condition: PreparedCondition, values: string[] | undefin
 
   if (condition.op === 'equals') {
     const expected = condition.value
-    const test = (value: string) => (condition.ignoreCase
-      ? value.toLowerCase() === expected.toLowerCase()
-      : value === expected)
-    return multiValue === 'all'
-      ? values.length > 0 && values.every(test)
-      : values.some(test)
+    if (multiValue === 'all') {
+      if (values.length === 0) return false
+      for (const value of values) {
+        if (!matchesValue(value, expected, condition.ignoreCase)) return false
+      }
+      return true
+    }
+    for (const value of values) {
+      if (matchesValue(value, expected, condition.ignoreCase)) return true
+    }
+    return false
   }
 
   if (condition.regex == null) return false
-  const test = (value: string) => condition.regex.test(value)
-  return multiValue === 'all'
-    ? values.length > 0 && values.every(test)
-    : values.some(test)
+  const regex = condition.regex
+  if (multiValue === 'all') {
+    if (values.length === 0) return false
+    for (const value of values) {
+      if (!regex.test(value)) return false
+    }
+    return true
+  }
+  for (const value of values) {
+    if (regex.test(value)) return true
+  }
+  return false
 }
 
 function testHeaders(compiled: CompiledMatchRecord, request: NormalizedRequest): boolean {
@@ -475,6 +507,19 @@ export function checkRecord(compiled: CompiledMatchRecord, request: NormalizedRe
   }
 }
 
+/**
+ * 命中扫描只需要真假：维度顺序与 `checkRecord` 完全一致，
+ * 但不为每个候选构造维度对象与 Body 逐条结果。
+ */
+export function passesRecord(compiled: CompiledMatchRecord, request: NormalizedRequest): boolean {
+  if (!methodMatches(compiled.method, request)) return false
+  if (!hostMatches(compiled.hostPattern, request)) return false
+  if (!compiled.testPath(request.path)) return false
+  if (!testQuery(compiled, request)) return false
+  if (!testHeaders(compiled, request)) return false
+  return testBodyPassed(compiled.match.body, request)
+}
+
 // ---------------- 排序 ----------------
 
 function compareCandidates(a: CompiledMatchRecord, b: CompiledMatchRecord): { order: number; ordering: MockMatchOrdering } {
@@ -505,7 +550,7 @@ export function findBestMatch(records: CompiledMatchRecord[], request: Normalize
   let ordering: MockMatchOrdering = 'record-id'
 
   for (const compiled of records) {
-    if (!checkRecord(compiled, request).passed) continue
+    if (!passesRecord(compiled, request)) continue
     if (best == null) {
       best = compiled
       ordering = 'record-id'
@@ -683,16 +728,44 @@ function sharedSegmentCount(a: string[], b: string[]): number {
   return shared
 }
 
-function pathSimilarity(a: string, b: string): number {
-  const sa = pathSegments(a)
-  const sb = pathSegments(b)
-  if (sa.length === 0 || sb.length === 0) return a === b ? 1 : 0
+/** 路径分段与其去重集合：诊断对每条候选都要用，请求侧一次算好，记录侧随编译结果缓存 */
+interface PathProfile {
+  segments: string[]
+  unique: Set<string>
+}
+
+const PATH_PROFILES = new WeakMap<MockMatchRule, PathProfile>()
+
+function pathProfileOf(path: string): PathProfile {
+  const segments = pathSegments(path)
+  return { segments, unique: new Set(segments) }
+}
+
+function recordPathProfile(match: MockMatchRule): PathProfile {
+  const cached = PATH_PROFILES.get(match)
+  if (cached != null) return cached
+  const profile = pathProfileOf(match.path)
+  PATH_PROFILES.set(match, profile)
+  return profile
+}
+
+function pathSimilarity(a: PathProfile, aPath: string, b: PathProfile, bPath: string): number {
+  const sa = a.segments
+  const sb = b.segments
+  if (sa.length === 0 || sb.length === 0) return aPath === bPath ? 1 : 0
 
   const shared = sharedSegmentCount(sa, sb)
   const prefixRatio = shared / Math.max(sa.length, sb.length)
-  const setB = new Set(sb)
-  const intersection = sa.filter(it => setB.has(it)).length
-  const union = new Set([...sa, ...sb]).size
+  // 与原实现同一口径：交集按 a 侧出现次数计（a 里重复的分段各算一次），并集按两侧去重后的总量
+  let intersection = 0
+  for (const segment of sa) {
+    if (b.unique.has(segment)) intersection++
+  }
+  let commonUnique = 0
+  for (const segment of a.unique) {
+    if (b.unique.has(segment)) commonUnique++
+  }
+  const union = a.unique.size + b.unique.size - commonUnique
   const jaccard = union === 0 ? 0 : intersection / union
   const first = sa[0] === sb[0] ? 1 : 0
   return 0.4 * first + 0.35 * prefixRatio + 0.25 * jaccard
@@ -847,7 +920,40 @@ function buildFailures(compiled: CompiledMatchRecord, request: NormalizedRequest
 interface ScoredCandidate {
   compiled: CompiledMatchRecord
   score: number
-  check: MatchCheck
+}
+
+// 诊断只取前 5 名，不必为整份候选集排序
+const DIAGNOSE_TOP_LIMIT = 5
+
+/** 按分数降序插入；同分时排在已有同分项之后，与稳定排序后截断的结果一致 */
+function pushTopCandidate(list: ScoredCandidate[], candidate: ScoredCandidate) {
+  let index = list.length
+  while (index > 0 && list[index - 1].score < candidate.score) index--
+  if (index >= DIAGNOSE_TOP_LIMIT) return
+  list.splice(index, 0, candidate)
+  if (list.length > DIAGNOSE_TOP_LIMIT) list.pop()
+}
+
+/**
+ * 廉价评分：维度标记必须复刻 `checkRecord` 的短路顺序，前序维度失败时后续维度一律按 false 记分。
+ * 评分只用 Path 相似度与前四个维度，因此这里不评估 Body——未命中诊断不必为每条候选解码请求体。
+ */
+function scoreCandidate(compiled: CompiledMatchRecord, request: NormalizedRequest,
+  requestProfile: PathProfile): number {
+  const method = methodMatches(compiled.method, request)
+  const host = method && hostMatches(compiled.hostPattern, request)
+  const path = host && compiled.testPath(request.path)
+  const query = path && testQuery(compiled, request)
+  const header = query && testHeaders(compiled, request)
+
+  const similarity = pathSimilarity(recordPathProfile(compiled.match), compiled.match.path,
+    requestProfile, request.path)
+  let score = similarity * 0.4
+  if (method) score += 0.2
+  if (host) score += 0.15
+  if (query) score += 0.15
+  if (header) score += 0.1
+  return Math.min(1, score)
 }
 
 /**
@@ -857,29 +963,22 @@ interface ScoredCandidate {
 export function diagnoseMiss(records: CompiledMatchRecord[], request: NormalizedRequest): MockMissDiagnostic | null {
   if (records.length === 0) return null
 
-  const scored: ScoredCandidate[] = []
+  const top: ScoredCandidate[] = []
+  // 请求路径只拆一次：每条候选的相似度都要用它，逐条重拆等于把同一份分段算了 N 遍
+  const requestProfile = pathProfileOf(request.path)
   for (const compiled of records) {
-    const check = checkRecord(compiled, request)
-    const similarity = pathSimilarity(compiled.match.path, request.path)
-    let score = similarity * 0.4
-    if (check.method) score += 0.2
-    if (check.host) score += 0.15
-    if (check.query) score += 0.15
-    if (check.header) score += 0.1
-    scored.push({ compiled, score: Math.min(1, score), check })
+    pushTopCandidate(top, { compiled, score: scoreCandidate(compiled, request, requestProfile) })
   }
-
-  scored.sort((a, b) => b.score - a.score)
-  const top = scored.slice(0, 5)
 
   let best: ScoredCandidate = null
   for (const candidate of top) {
-    const sourceSegments = pathSegments(candidate.compiled.match.path)
-    const requestSegments = pathSegments(request.path)
+    const sourceSegments = recordPathProfile(candidate.compiled.match).segments
+    const requestSegments = requestProfile.segments
     const shared = sharedSegmentCount(sourceSegments, requestSegments)
     const sharesFirstTwo = shared >= 2 || (sourceSegments.length < 2 && shared === sourceSegments.length)
-    const distance = normalizedEditDistance(candidate.compiled.match.path, request.path)
-    if (sharesFirstTwo || distance <= 0.35) {
+    // 前两段就对上时无需再算编辑距离，短路掉这段 O(512²) 的 DP
+    if (sharesFirstTwo
+      || normalizedEditDistance(candidate.compiled.match.path, request.path) <= 0.35) {
       best = candidate
       break
     }
@@ -887,7 +986,7 @@ export function diagnoseMiss(records: CompiledMatchRecord[], request: Normalized
 
   if (best == null) return null
 
-  const failures = buildFailures(best.compiled, request, best.check)
+  const failures = buildFailures(best.compiled, request, checkRecord(best.compiled, request))
   const suggestion = failures.find(it => it.dimension === 'query' || it.dimension === 'header')?.suggestion
     ?? 'edit-record'
 

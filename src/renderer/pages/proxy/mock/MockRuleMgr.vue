@@ -23,27 +23,8 @@
             </div>
           </template>
 
-          <OverlayScrollbarsComponent class="search-result"
-            :style="searchWidth > 0 ? { width: searchWidth + 'px' } : null" :options="scrollOptions" defer>
-            <van-list :error="rules?.length == 0" :error-text="$t('common.searchNoMatch')">
-              <van-cell center class="rule-snap-item" is-link v-for="(rule, idx) in rules" @click="onRuleSelect(rule)">
-                <template #title>
-                  <van-row class="result-title-row" align="center" :wrap="false">
-                    <span class="result-name truncate" v-tip="rule.name">{{ rule.name }}</span>
-                    <span class="result-desc truncate" v-tip="rule.desc">{{ rule.desc }}</span>
-                  </van-row>
-                </template>
-                <template #value>
-                  <div>
-                    <van-icon class="iconfont icon-edit icon-action action-glyph action-glyph--primary"
-                      @click.stop="onRuleEdit(rule)" />
-                    <van-icon class="iconfont icon-delete icon-action action-glyph action-glyph--danger"
-                      @click.stop="onRuleDelete(rule)" />
-                  </div>
-                </template>
-              </van-cell>
-            </van-list>
-          </OverlayScrollbarsComponent>
+          <RuleSearchPopover :rules="rules" :width="searchWidth" @select="onRuleSelect" @edit="onRuleEdit"
+            @delete="onRuleDelete" />
         </van-popover>
       </van-col>
       <van-col class="rule-head-col">
@@ -145,88 +126,13 @@
           :class="{ 'is-reject': curRule.limitState.reject }" :text="curRule.limitState.reject
             ? $t('mock.list.limitReject', { count: curRule.limitState.count, limit: MOCK_RECORD_REJECT_LIMIT })
             : $t('mock.list.limitWarn', { count: curRule.limitState.count })" />
-        <OverlayScrollbarsComponent ref="recordListRef" class="border-bg record-list" :options="scrollOptions" defer>
-          <van-empty v-if="curRule._id != null && recordTotal === 0 && !isNew && !recordLoading" image="search"
-            image-size="64" :description="$t('mock.recordsEmpty')" />
-          <van-empty v-else-if="recordTotal > 0 && recordList.length === 0" image="search" image-size="64"
-            :description="$t('mock.list.noMatch')">
-            <van-button size="mini" plain type="primary" @click="recordKeyword = ''">
-              {{ $t('mock.list.clearFilter') }}
-            </van-button>
-          </van-empty>
-          <van-list>
-            <van-cell v-if="isNew && draft != null" center clickable class="record-row record-draft-row"
-              @click="recordEditorRef?.focusField({ code: 'urlEmpty', field: 'url' })">
-              <template #title>
-                <div class="record-line">
-                  <span class="record-title truncate">{{ draft.name || $t('mock.editor.newRecord') }}</span>
-                  <van-tag plain type="warning" class="record-draft-tag">{{ $t('mock.editor.unsaved') }}</van-tag>
-                </div>
-              </template>
-              <!-- v-if 必须挂在插槽本身：挂在里面的 div 上时 Vant 仍会渲染空的 label 节点，
-                   那 5.6px 上边距会把 title 列撑高，居中后文字与右侧 × 就错开了 -->
-              <template v-if="draft.url" #label>
-                <div class="record-line record-line--meta">
-                  <span class="record-path mono truncate">{{ draft.url }}</span>
-                </div>
-              </template>
-              <template #right-icon>
-                <van-icon name="cross" class="icon-action record-action record-action--muted"
-                  @click.stop="clearEditorState" />
-              </template>
-            </van-cell>
-            <van-cell center clickable v-for="row in recordRows" :key="row.record.id"
-              @click="onRecordSelected(row.record)" :data-record-id="row.record.id" class="list-row record-row"
-              :class="{ 'is-selected': row.record.id === curRecordId, 'record-flash': row.record.id === flashRecordId }">
-              <template #title>
-                <div class="record-line">
-                  <van-tag v-if="row.summary" :type="methodTagType(row.summary.method)" class="method-square"
-                    v-tip="row.summary.method">
-                    {{ row.summary.method.charAt(0) }}
-                  </van-tag>
-                  <span class="record-title truncate" v-tip="row.titleHint">
-                    <span class="record-title-text truncate">{{ row.title }}</span>
-                  </span>
-                </div>
-              </template>
-              <template #label>
-                <div class="record-line record-line--meta">
-                  <span v-if="row.servesVariant" class="record-meta truncate"
-                    v-tip="$t('mock.editor.servesVariantHint', { name: row.servingVariantName || $t('mock.editor.variantName') })">
-                    {{ $t(row.servingLabelKey, { name: row.servingVariantName }) }}
-                  </span>
-                  <van-tag v-if="row.warning" plain :type="warningTagType(row.warning.type)" class="record-warn"
-                    v-tip="warningTitle(row.record)">
-                    <van-icon name="warning-o" />
-                    {{ $t(warningLabelKey(row.warning.type)) }}
-                    <template v-if="row.warningExtra > 0">+{{ row.warningExtra }}</template>
-                  </van-tag>
-                  <span class="record-status-group">
-                    <van-tag v-if="row.summary" plain :type="levelTagType(row.summary.level)" class="record-level"
-                      v-tip="$t(`mock.match.levelHint.${row.summary.level}`)">
-                      {{ $t(`mock.match.level.${row.summary.level}`) }}
-                    </van-tag>
-                    <van-tag plain :type="row.statusOk ? 'success' : 'danger'" class="record-status mono"
-                      v-tip="`HTTP ${row.statusCode}`">
-                      {{ row.statusCode }}
-                    </van-tag>
-                  </span>
-                </div>
-              </template>
-              <template #right-icon>
-                <van-icon class="iconfont icon-delete icon-action record-action record-action--danger"
-                  @click.stop="onRecordDelete(row.record.id)" />
-              </template>
-            </van-cell>
-            <van-cell v-if="recordHasMore" clickable center class="record-load-more-cell" @click="loadRecords()">
-              <template #title>
-                <span class="record-load-more">
-                  {{ recordLoading ? $t('common.loading') : $t('mock.loadMore') }}
-                </span>
-              </template>
-            </van-cell>
-          </van-list>
-        </OverlayScrollbarsComponent>
+        <RecordListPane ref="recordListRef" :rule-id="curRule._id" :record-rows="recordRows"
+          :record-total="recordTotal" :record-loading="recordLoading" :record-has-more="recordHasMore"
+          :is-new="isNew" :draft="draft" :cur-record-id="curRecordId" :flash-record-id="flashRecordId"
+          :warning-title="warningTitle" @select="onRecordSelected" @delete="onRecordDelete"
+          @load-more="loadRecords()" @clear-filter="recordKeyword = ''"
+          @focus-draft="recordEditorRef?.focusField({ code: 'urlEmpty', field: 'url' })"
+          @clear-draft="clearEditorState" />
       </van-col>
 
       <van-col class="rule-editor-col">
@@ -282,238 +188,28 @@
 </template>
 
 <script lang="ts" setup>
-import {
-  canonicalMatch, deleteMockRecord, deleteMockRule, getActiveMockRule,
-  getMockRecord, getMockRecords, getMockRuleDetail, MOCK_RECORD_REJECT_LIMIT, ProxyMock,
-  saveMockRecord, saveMockRule, searchMockRules, validateMockRecord
-} from '@shared'
-import { OverlayScrollbarsComponent } from 'overlayscrollbars-vue'
-import { showConfirmDialog, showNotify } from 'vant'
-import { computed, inject, nextTick, onBeforeUnmount, onMounted, Ref, ref, watch } from 'vue'
-import { useI18n } from 'vue-i18n'
-import { scrollOptions } from '../../../common/scroll'
-import { methodTagType } from '../../../common/tag'
+import { MOCK_RECORD_REJECT_LIMIT } from '@shared'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import MiniSelect from '../../components/MiniSelect.vue'
 import MockExportDialog from './MockExportDialog.vue'
 import MockImportDialog from './MockImportDialog.vue'
 import MockRecordEditor from './MockRecordEditor.vue'
-import { cloneRecord, emptyRecord, prettifyRecordJson, recordSnapshot } from './record'
-import {
-  levelTagType, matchesKeyword, recordRowOf, sortRecords, warningLabelKey, warningTagType,
-} from './record.row'
-import { findRecordByUrl, MockMgrTarget } from './recording'
-import { describeMockSaveError, normalizeErrorText } from './save-error'
+import RecordListPane from './RecordListPane.vue'
+import RuleSearchPopover from './RuleSearchPopover.vue'
+import { useRuleMgr } from './useRuleMgr'
 
-const { t } = useI18n()
+// 搜索框、记录列表与编辑器都是模板里的 DOM 引用，实例留在组件里；
+// 宽度测量与滚动定位这类直接读 DOM 的逻辑也一并留在这里。
 const searchBox = ref<HTMLElement>()
-const keyword = ref<string>('')
-const showSearchResult = ref<boolean>(false)
-const searchWidth = ref<number>(0)
-const rules = ref<Array<ProxyMock.MockRule>>(null)
-const curRecordId = ref<string>(null)
-const pendingDeleteId = ref<string>(null)
-const showRuleEdit = ref(false)
-const showRuleDelete = ref(false)
-const showRecordDelete = ref(false)
-const showConflict = ref(false)
-// 导出选项在打开对话框时按当前场景重置，那套状态与任务本身都住在 MockExportDialog 里
-const showExport = ref(false)
-// 导出弹窗停在哪一档：本机文件还是备份位置；浮标与菜单各自点名，不靠弹窗记上次
-const exportTarget = ref<'file' | 'backup'>('file')
-// 导入的整个流程（选来源→预览→写库→结果）都在 MockImportDialog 里，这一页只留开关与跳转
-const showImport = ref(false)
-const showHeadMenu = ref(false)
-// 导出与备份两套任务都住在导出弹窗里，这里各镜像一个在跑状态：菜单条目与标题行的浮标读它们
-const exportRunning = ref(false)
-const backupRunning = ref(false)
-// 「无规则时导出置灰」需要知道库里到底有没有场景，页面上没有常驻的场景总数可读
-const exportRuleTotal = ref<number>(null)
-const curRule = ref<ProxyMock.MockRule>(new ProxyMock.MockRule())
-const recordListWidth = ref<number>(0)
-let recordListObserver: ResizeObserver = null
-const draft = ref<ProxyMock.MockRecord>(null)
-const savedSnapshot = ref<string>('')
-const saving = ref(false)
-const isNew = ref(false)
-const recordOffset = ref(0)
-const recordHasMore = ref(false)
-const recordLoading = ref(false)
-const recordListRef = ref<InstanceType<typeof OverlayScrollbarsComponent>>()
-const flashRecordId = ref<string>(null)
+const recordListRef = ref<InstanceType<typeof RecordListPane>>()
 const recordEditorRef = ref<InstanceType<typeof MockRecordEditor>>()
-const recordKeyword = ref('')
-type RecordSort = 'updated' | 'created' | 'priority'
-const recordSort = ref<RecordSort>('updated')
-
-// 新建草稿的初始快照同样参与比较，填入内容后才会进入未保存状态
-const dirty = computed(() => draft.value != null && recordSnapshot(draft.value) !== savedSnapshot.value)
-
-const recordCount = computed(() => curRule.value?.requests?.size ?? 0)
-const recordTotal = computed(() => curRule.value?.limitState?.count ?? recordCount.value)
-// 列表筛选与排序都在已加载页内完成，翻页后同样生效
-const recordList = computed(() => sortRecords(
-  [...(curRule.value?.requests?.values() ?? [])].filter(it => matchesKeyword(it, recordKeyword.value)),
-  recordSort.value))
-
-// 行内容一次性算好：标题取名称/Path，副标题只在能补充信息时展示，避免与标题重复
-const recordRows = computed(() => recordList.value.map(recordRowOf))
-
-const sortOptions = computed(() => [
-  { value: 'updated', label: t('mock.list.sortUpdated') },
-  { value: 'created', label: t('mock.list.sortCreated') },
-  { value: 'priority', label: t('mock.list.sortPriority') },
-])
-
-function onSortChange(value: string) {
-  recordSort.value = value as RecordSort
-}
-
-function warningTitle(record: ProxyMock.MockRecord): string {
-  return (record.matchWarnings ?? []).map(it => t(warningLabelKey(it.type))).join(' / ')
-}
-
-// 开关与状态标签共用同一提示，避免两处文案不一致
-const mockStateTip = computed(() => {
-  if (curRule.value?._id == null) return t('mock.editor.selectRuleFirst')
-  // 超过上限只阻止开启；已开启时仍允许关闭
-  if (curRule.value.limitState?.reject === true && !curRule.value.isMock) {
-    return t('mock.list.limitReject', {
-      count: curRule.value.limitState.count, limit: MOCK_RECORD_REJECT_LIMIT
-    })
-  }
-  return curRule.value.isMock ? t('mock.rule.enabledTip') : t('mock.rule.disabledTip')
-})
-
-// 顶部搜索框与左侧记录列表同宽：列表宽度受窗口宽度影响，测量后回写给搜索列，再让出搜索列那条注释里算的
-// 那点 inset，两颗「+」才对得齐。
-// 必须用 min() 封顶：主体在 @container mgr (max-width: 60em) 以下改成上下堆叠，列表变成满宽，
-// 测量值照抄过来会把规则信息列压成 0，右侧操作按钮整组溢出被 .mgr-content 裁掉。
-// 封顶就用 --app-record-pane-width 这把现成的尺子，堆叠时搜索列维持并排档的宽度，不再另立第二个上限。
-// 上限取的是「列表卡片宽」而不是原先随手减的 sp-xl：那两条在 md 13 起就互相错开 0.4~1.2px，
-// 谁生效取决于字号，收 inset 时这点差会原样留在其中一条上（量得末两档各差 0.41 / 1.21px），
-// 同一把尺子重写后四个字号都归零。
-const searchColStyle = computed(() => recordListWidth.value > 0
-  ? {
-    width: `min(calc(${recordListWidth.value}px - var(--rule-search-plus-inset)), calc(var(--app-record-pane-width) - var(--app-card-gutter) * 2 - var(--rule-search-plus-inset)))`
-  }
-  : null)
-
-const RECORD_PAGE_SIZE = 100
-
-let detailTask: Promise<void> = null
-let recordLoadSeq = 0
+const recordListWidth = ref<number>(0)
+const searchWidth = ref<number>(0)
+const flashRecordId = ref<string>(null)
+let recordListObserver: ResizeObserver = null
 let flashTimer: ReturnType<typeof setTimeout> = null
 
-const mockMgrTarget = inject<Ref<MockMgrTarget>>('mockMgrTarget', null)
-
 const isWeb = window.isWeb
-
-onMounted(() => {
-  window.addEventListener('resize', updateSearchWidth)
-  updateSearchWidth()
-
-  // 记录列表宽度随窗口/媒体查询变化，直接测量后回写给搜索列
-  const listHost = recordListRef.value?.$el as HTMLElement
-  if (listHost != null) {
-    recordListObserver = new ResizeObserver(() => {
-      recordListWidth.value = listHost.offsetWidth
-    })
-    recordListObserver.observe(listHost)
-  }
-
-  curRule.value = new ProxyMock.MockRule()
-  const target = mockMgrTarget?.value
-  if (target?.ruleId != null) {
-    void openTargetRule(target)
-  } else {
-    selectActiveMockRule()
-  }
-})
-
-// 面板打开期间再次录制并点击「查看」时，直接切换定位
-watch(() => mockMgrTarget?.value, (target) => {
-  if (target?.ruleId != null) void openTargetRule(target)
-})
-
-onBeforeUnmount(() => {
-  window.removeEventListener('resize', updateSearchWidth)
-  recordListObserver?.disconnect()
-  recordListObserver = null
-  if (flashTimer != null) clearTimeout(flashTimer)
-})
-
-watch(showSearchResult, (show) => {
-  if (show) updateSearchWidth()
-})
-
-// 搜索列宽度变化后，结果面板宽度需要按新的输入框宽度重算
-watch(recordListWidth, () => nextTick(updateSearchWidth))
-
-function updateSearchWidth() {
-  searchWidth.value = searchBox.value?.offsetWidth ?? 0
-}
-
-function onSearchBoxClick() {
-  if (keyword.value != '' && rules.value?.length > 0) showSearchResult.value = true
-}
-
-watch(keyword, async () => {
-  if (keyword.value == '') {
-    showSearchResult.value = false
-    rules.value = null
-    return
-  }
-
-  const kw = keyword.value
-  try {
-    const result = await searchMockRules(kw)
-    if (keyword.value !== kw) return
-    rules.value = result ?? []
-  } catch (err) {
-    if (keyword.value !== kw) return
-    rules.value = []
-    showNotify({ message: t('common.searchNoMatch'), type: 'danger', duration: 800 })
-  }
-  showSearchResult.value = true
-})
-
-function startNewRecord() {
-  if (curRule.value?._id == null) return
-  draft.value = emptyRecord(curRule.value._id)
-  savedSnapshot.value = recordSnapshot(draft.value)
-  isNew.value = true
-  curRecordId.value = null
-  nextTick(() => recordEditorRef.value?.focusField({ code: 'urlEmpty', field: 'url' }))
-}
-
-// 深链 / 重复 URL / 冲突恢复共用：把一条记录装入列表并进入编辑态
-function openRecord(record: ProxyMock.MockRecord) {
-  if (record == null) return
-  if (curRule.value.requests == null) curRule.value.requests = new Map()
-  curRule.value.requests.set(record.id, record)
-  curRecordId.value = record.id
-  draft.value = prettifyRecordJson(cloneRecord(record))
-  savedSnapshot.value = recordSnapshot(draft.value)
-  isNew.value = false
-}
-
-// 草稿、快照、脏标记与列表选中项必须一起归零，漏一行就会出现「编辑器空了但列表仍高亮」
-function clearEditorState() {
-  draft.value = null
-  savedSnapshot.value = ''
-  isNew.value = false
-  curRecordId.value = null
-}
-
-// 保存成功后的回显：本地草稿换成服务端生成的 id 与最新 updatedAt，再落到列表并闪一下
-function applySavedRecord(result: ProxyMock.MockRecordSaveResult) {
-  const saved = cloneRecord(draft.value)
-  saved.id = result.id
-  saved.updatedAt = result.updatedAt
-  openRecord(saved)
-  locateRecord(saved.id, true)
-  showNotify({ message: t('mock.editor.saveSuccess'), type: 'success', duration: 1000 })
-}
 
 function locateRecord(id: string, flash: boolean = false) {
   if (id == null) return
@@ -531,439 +227,68 @@ function locateRecord(id: string, flash: boolean = false) {
   })
 }
 
-async function openTargetRule(target: MockMgrTarget) {
-  if (target.record != null && target.record.ruleId != null && target.record.ruleId !== target.ruleId) return
-  curRule.value = { _id: target.ruleId } as ProxyMock.MockRule
-  detailTask = fetchMockRuleDetail()
-  await detailTask
-  if (target.record != null && curRule.value?._id === target.ruleId) {
-    openRecord(target.record)
-    locateRecord(target.record.id)
+const {
+  curRule, keyword, showSearchResult, rules, onSearchBoxClick, onRuleSelect,
+  draft, dirty, saving, isNew, curRecordId,
+  recordKeyword, recordSort, sortOptions, onSortChange, warningTitle,
+  recordRows, recordTotal, recordLoading, recordHasMore, loadRecords,
+  onRecordSelected, onRecordSave, showConflict, onConflictReload, onConflictOverwrite,
+  clearEditorState, showRecordDelete, onRecordDelete, onRecordDeleteConfirm,
+  mockStateTip, showRuleEdit, showRuleDelete, onRuleEdit, onRuleEditClose,
+  onRuleDelete, onRuleDeleteConfirm, onMockSwitchChanged, addRecord,
+  showHeadMenu, headMenuActions, onHeadMenuSelect,
+  exportRunning, backupRunning, showExport, exportTarget, showImport,
+  openExport, onImportGoto, onImported,
+} = useRuleMgr({
+  focusField: (issue) => recordEditorRef.value?.focusField(issue),
+  locateRecord,
+})
+
+// 顶部搜索框与左侧记录列表同宽：列表宽度受窗口宽度影响，测量后回写给搜索列，再让出搜索列那条注释里算的
+// 那点 inset，两颗「+」才对得齐。
+// 必须用 min() 封顶：主体在 @container mgr (max-width: 60em) 以下改成上下堆叠，列表变成满宽，
+// 测量值照抄过来会把规则信息列压成 0，右侧操作按钮整组溢出被 .mgr-content 裁掉。
+// 封顶就用 --app-record-pane-width 这把现成的尺子，堆叠时搜索列维持并排档的宽度，不再另立第二个上限。
+// 上限取的是「列表卡片宽」而不是原先随手减的 sp-xl：那两条在 md 13 起就互相错开 0.4~1.2px，
+// 谁生效取决于字号，收 inset 时这点差会原样留在其中一条上（量得末两档各差 0.41 / 1.21px），
+// 同一把尺子重写后四个字号都归零。
+const searchColStyle = computed(() => recordListWidth.value > 0
+  ? {
+    width: `min(calc(${recordListWidth.value}px - var(--rule-search-plus-inset)), calc(var(--app-record-pane-width) - var(--app-card-gutter) * 2 - var(--rule-search-plus-inset)))`
   }
+  : null)
+
+function updateSearchWidth() {
+  searchWidth.value = searchBox.value?.offsetWidth ?? 0
 }
 
-async function addRecord() {
-  if (curRule.value?._id == null) {
-    showNotify({ message: t('mock.editor.selectRuleFirst'), type: 'warning', duration: 800 })
-    return
-  }
-  if (!await confirmDiscard()) return
-  if (detailTask != null) await detailTask
-  startNewRecord()
-}
+onMounted(() => {
+  window.addEventListener('resize', updateSearchWidth)
+  updateSearchWidth()
 
-async function onRecordSave() {
-  // 重入保护：保存中重复点击不再发请求，否则新建可能落两条同 url 记录
-  if (saving.value) return
-  if (curRule.value?._id == null) {
-    showNotify({ message: t('mock.editor.selectRuleFirst'), type: 'warning', duration: 800 })
-    return
-  }
-  if (draft.value == null) return
-  // 无改动时重复保存会推进 updatedAt，让其他窗口的锁提前失效
-  if (!dirty.value && !isNew.value) return
-
-  const issues = validateMockRecord(draft.value)
-  if (issues.length > 0) {
-    const issue = issues[0]
-    showNotify({ message: t(`mock.editor.validation.${issue.code}`), type: 'warning', duration: 1500 })
-    recordEditorRef.value?.focusField(issue)
-    return
-  }
-
-  if (detailTask != null) await detailTask
-  saving.value = true
-  try {
-    // 保存前先查重，避免拿服务端错误去提示；唯一性以匹配条件为准
-    const duplicate = await findRecordByUrl(curRule.value._id, draft.value.url)
-    if (duplicate != null && duplicate.id !== draft.value.id && isSameMatch(duplicate, draft.value)) {
-      if (await confirmOpenExisting()) openRecord(duplicate)
-      return
-    }
-
-    const expectedUpdatedAt = isNew.value ? undefined : draft.value.updatedAt
-    const result = await saveMockRecord(draft.value, expectedUpdatedAt, { silentError: true })
-    applySavedRecord(result)
-  } catch (err) {
-    const info = describeMockSaveError(err)
-    if (info.kind === 'conflict') {
-      // 冲突时保留本地内容，由用户选择覆盖保存或加载最新版本
-      showConflict.value = true
-      return
-    }
-    if (info.kind === 'duplicateUrl') {
-      const existing = info.existingRecordId != null
-        ? await getMockRecord(info.existingRecordId, { silentError: true })
-        : await findRecordByUrl(curRule.value._id, draft.value.url)
-      if (existing != null && existing.id !== draft.value.id && await confirmOpenExisting()) {
-        openRecord(existing)
-        return
-      }
-      showNotify({ message: t('mock.recordPanel.duplicateMessage'), type: 'warning', duration: 1500 })
-      return
-    }
-    if (info.kind === 'validation' && info.code) {
-      showNotify({ message: t(`mock.editor.validation.${info.code}`), type: 'warning', duration: 1500 })
-      return
-    }
-    showNotify({ message: t('mock.editor.saveFailed'), type: 'danger', duration: 1500 })
-  } finally {
-    saving.value = false
-  }
-}
-
-/** 双方都有 match 时按匹配条件判断重复；旧记录无 match 时退回 url 比较 */
-function isSameMatch(left: ProxyMock.MockRecord, right: ProxyMock.MockRecord): boolean {
-  if (left?.match == null || right?.match == null) return true
-  return canonicalMatch(left.match) === canonicalMatch(right.match)
-}
-
-async function confirmOpenExisting(): Promise<boolean> {
-  try {
-    await showConfirmDialog({
-      title: t('mock.record.openExistingTitle'),
-      message: t('mock.record.openExistingMessage', { rule: curRule.value?.name ?? '' }),
-      confirmButtonText: t('mock.record.openExisting'),
-      cancelButtonText: t('mock.record.keepEditing')
+  // 记录列表宽度随窗口/媒体查询变化，直接测量后回写给搜索列
+  const listHost = recordListRef.value?.$el as HTMLElement
+  if (listHost != null) {
+    recordListObserver = new ResizeObserver(() => {
+      recordListWidth.value = listHost.offsetWidth
     })
-    return true
-  } catch (err) {
-    return false
-  }
-}
-
-async function onConflictReload() {
-  showConflict.value = false
-  await reloadLatest()
-}
-
-// 覆盖保存：以服务端最新 updatedAt 作为期望值重试，保留本地内容
-async function onConflictOverwrite() {
-  showConflict.value = false
-  const recordId = draft.value?.id
-  if (recordId == null || saving.value) return
-  saving.value = true
-  try {
-    const latest = await getMockRecord(recordId, { silentError: true })
-    if (latest == null) {
-      showNotify({ message: t('mock.record.missing'), type: 'warning', duration: 1500 })
-      return
-    }
-    const result = await saveMockRecord(draft.value, latest.updatedAt, { silentError: true })
-    applySavedRecord(result)
-  } catch (err) {
-    const info = describeMockSaveError(err)
-    if (info.kind === 'conflict') {
-      showConflict.value = true
-      return
-    }
-    if (info.kind === 'duplicateUrl') {
-      showNotify({ message: t('mock.recordPanel.duplicateMessage'), type: 'warning', duration: 1500 })
-      return
-    }
-    showNotify({ message: t('mock.editor.saveFailed'), type: 'danger', duration: 1500 })
-  } finally {
-    saving.value = false
-  }
-}
-
-async function reloadLatest() {
-  const recordId = draft.value?.id
-  if (recordId == null) return
-  try {
-    const latest = await getMockRecord(recordId, { silentError: true })
-    if (latest == null) {
-      showNotify({ message: t('mock.record.missing'), type: 'warning', duration: 1500 })
-      return
-    }
-    openRecord(latest)
-    showNotify({ message: t('mock.record.latestLoaded'), type: 'success', duration: 800 })
-  } catch (err) {
-    showNotify({ message: t('mock.record.latestLoadFailed'), type: 'danger', duration: 1200 })
-  }
-}
-
-async function confirmDiscard(): Promise<boolean> {
-  if (!dirty.value) return true
-  try {
-    await showConfirmDialog({
-      title: t('mock.editor.unsavedTitle'),
-      message: t('mock.editor.unsavedConfirm'),
-      confirmButtonText: t('common.done'),
-      cancelButtonText: t('common.cancel')
-    })
-    return true
-  } catch (err) {
-    return false
-  }
-}
-
-async function onRuleSelect(rule: ProxyMock.MockRule) {
-  // 未选中规则时取消按钮置灰不可用
-  if (rule == null && curRule.value?._id == null) return
-  if (!await confirmDiscard()) return
-
-  if (rule != null) {
-    curRule.value = rule
-    curRule.value.requests = new Map()
-    detailTask = fetchMockRuleDetail()
-  } else {
-    curRule.value = new ProxyMock.MockRule()
-    detailTask = null
-  }
-  clearEditorState()
-  recordOffset.value = 0
-  recordHasMore.value = false
-  keyword.value = ''
-  showSearchResult.value = false
-}
-
-async function selectActiveMockRule() {
-  try {
-    const ruleId = await getActiveMockRule()
-    // 用户已手动选择了规则时不再覆盖
-    if (ruleId && curRule.value._id == null) onRuleSelect({ _id: ruleId } as ProxyMock.MockRule)
-  } catch (err) {
-    // 当前没有开启的规则时保持默认空规则
-  }
-}
-
-async function fetchMockRuleDetail() {
-  if (curRule.value.name == null && curRule.value._id == null) return
-
-  const ruleId = curRule.value._id
-  try {
-    const detail = await getMockRuleDetail(ruleId)
-    // 快速切换规则时丢弃过期响应，避免覆盖后选中的规则
-    if (curRule.value?._id !== ruleId) return
-    curRule.value = detail
-    curRule.value.requests = new Map()
-    clearEditorState()
-    await loadRecords(true)
-  } catch (err) {
-    if (curRule.value?._id !== ruleId) return
-    showNotify({ message: t('mock.ruleNotFound'), type: 'warning', duration: 1000 })
-  }
-}
-
-// 记录按 createdAt 分页加载，避免大规则一次性读全量
-async function loadRecords(reset: boolean = false) {
-  const rule = curRule.value
-  if (rule?._id == null) return
-  if (!reset && (recordLoading.value || !recordHasMore.value)) return
-
-  const seq = ++recordLoadSeq
-  if (reset) {
-    recordOffset.value = 0
-    recordHasMore.value = false
-    if (rule.requests == null) rule.requests = new Map()
-    else rule.requests.clear()
-  }
-
-  recordLoading.value = true
-  try {
-    const page = await getMockRecords(rule._id, recordOffset.value, RECORD_PAGE_SIZE)
-    if (seq !== recordLoadSeq || curRule.value?._id !== rule._id) return
-    if (rule.requests == null) rule.requests = new Map()
-    for (const record of page?.items ?? []) rule.requests.set(record.id, record)
-    recordOffset.value += page?.items?.length ?? 0
-    recordHasMore.value = page?.hasMore === true
-  } catch (err) {
-    if (seq === recordLoadSeq) showNotify({ message: t('mock.recordLoadFailed'), type: 'danger', duration: 1200 })
-  } finally {
-    if (seq === recordLoadSeq) recordLoading.value = false
-  }
-}
-
-// 弹窗直接绑定 curRule，取消或保存失败时回滚，避免标题栏显示未保存的名称
-const ruleEditBackup = ref<{ name: string, desc: string }>(null)
-
-function onRuleEdit(rule?: ProxyMock.MockRule) {
-  curRule.value = rule == null ? new ProxyMock.MockRule() : rule
-  ruleEditBackup.value = { name: curRule.value.name ?? '', desc: curRule.value.desc ?? '' }
-  showSearchResult.value = false
-  showRuleEdit.value = true
-}
-
-function onRuleEditClose(action: string): Promise<boolean> | boolean {
-  if (action === 'confirm') return saveRule(true)
-  if (ruleEditBackup.value != null && curRule.value != null) {
-    curRule.value.name = ruleEditBackup.value.name
-    curRule.value.desc = ruleEditBackup.value.desc
-  }
-  ruleEditBackup.value = null
-  return true
-}
-
-function onRuleDelete(rule: ProxyMock.MockRule) {
-  if (rule == null || rule._id == null) return
-  curRule.value = rule
-  showSearchResult.value = false
-  showRuleDelete.value = true
-}
-
-async function onRuleDeleteConfirm() {
-  try {
-    await deleteMockRule(curRule.value._id)
-    curRule.value = new ProxyMock.MockRule()
-    detailTask = null
-    clearEditorState()
-    recordOffset.value = 0
-    recordHasMore.value = false
-    showRuleDelete.value = false
-  } catch (err) {
-    showNotify({ message: t('mock.deleteFailed'), type: 'warning', duration: 1000 })
-  }
-}
-
-async function onMockSwitchChanged(rule: ProxyMock.MockRule) {
-  curRule.value = rule
-  const next = rule.isMock
-  // 状态切换用专用提示，保存失败必须回退开关，避免界面与实际生效状态不一致
-  if (!await saveRule(false)) {
-    rule.isMock = !next
-    return
-  }
-  showNotify({
-    message: next ? t('mock.rule.enabledToast') : t('mock.rule.disabledToast'),
-    type: next ? 'success' : 'warning',
-    duration: 800
-  })
-}
-
-async function saveRule(notifySuccess: boolean): Promise<boolean> {
-  if (curRule.value == null) return false
-
-  const name = (curRule.value.name ?? '').trim()
-  if (name === '') {
-    showNotify({ message: t('mock.rule.nameRequired'), type: 'warning', duration: 1000 })
-    return false
-  }
-  curRule.value.name = name
-
-  const isNewRule = curRule.value._id == null
-  let saved = false
-  try {
-    // 只保存规则元信息，请求记录由 onRecordSave 单独落盘
-    curRule.value._id = await saveMockRule(curRule.value)
-    // 已有规则无需重载记录，避免切换开关/改名时丢掉已加载的分页
-    if (isNewRule) await fetchMockRuleDetail()
-    saved = true
-    if (notifySuccess) showNotify({ message: t('mock.ruleSaveSuccess'), type: 'success', duration: 500 })
-    // 搜索结果带名称缓存，改名后不刷新会继续显示旧名字
-    await refreshRuleSearch()
-  } catch (err) {
-    // 规则在别处被删除时服务端只会返回“不存在”，提示重新选择比笼统失败更明确
-    const message = normalizeErrorText(err).includes('不存在')
-      ? t('mock.ruleNotFound')
-      : t('mock.ruleSaveFailed')
-    showNotify({ message, type: 'danger', duration: 1200 })
-  }
-  // 保存失败时保留弹窗，避免用户丢失刚输入的名称
-  if (saved) {
-    ruleEditBackup.value = null
-    showRuleEdit.value = false
-  }
-  return saved
-}
-
-async function refreshRuleSearch() {
-  const kw = keyword.value
-  if (kw === '') return
-  try {
-    const result = await searchMockRules(kw)
-    if (keyword.value !== kw) return
-    rules.value = result ?? []
-  } catch (err) {
-    // 刷新失败不影响已保存结果
-  }
-}
-
-async function onRecordSelected(record: ProxyMock.MockRecord) {
-  if (record.id === curRecordId.value && !isNew.value) return
-  if (!await confirmDiscard()) return
-  curRecordId.value = record.id
-  draft.value = prettifyRecordJson(cloneRecord(record))
-  // 快照取自格式化后的草稿，仅改变展示时不会出现“未保存”
-  savedSnapshot.value = recordSnapshot(draft.value)
-  isNew.value = false
-}
-
-function onRecordDelete(id: string) {
-  pendingDeleteId.value = id
-  showRecordDelete.value = true
-}
-
-async function onRecordDeleteConfirm() {
-  const id = pendingDeleteId.value
-  pendingDeleteId.value = null
-  showRecordDelete.value = false
-  if (curRule.value?._id == null || id == null) return
-
-  try {
-    await deleteMockRecord(id)
-    curRule.value.requests?.delete(id)
-    // 删除的是已加载区间内的记录，游标同步回退一位，避免下次翻页漏读
-    recordOffset.value = Math.max(0, recordOffset.value - 1)
-    if (curRecordId.value === id) {
-      clearEditorState()
-    }
-  } catch (err) {
-    showNotify({ message: t('mock.deleteFailed'), type: 'warning', duration: 1000 })
-  }
-}
-
-// 数据搬运只留两个入口：导入（文件 / URL / 备份位置）与导出（本机文件 / 备份位置）。
-// 备份不再是独立入口——它只是导出的一种目标，恢复则是导入的一种来源。
-const headMenuActions = computed(() => [
-  { key: 'import', text: t('mock.import.menuTitle'), icon: 'icon-import' },
-  {
-    key: 'export',
-    text: t('mock.export.menuTitle'),
-    icon: 'icon-export',
-    // 进行中不再发起第二份（文件导出与备份共用这一项），空库也不给导一个空包；原因写在条目第二行
-    disabled: exportRunning.value || backupRunning.value || exportRuleTotal.value === 0,
-    hint: exportRunning.value || backupRunning.value
-      ? t('mock.export.menuBusy')
-      : exportRuleTotal.value === 0 ? t('mock.export.menuEmpty') : undefined
-  },
-])
-
-function onHeadMenuSelect(action: { key?: string }) {
-  showHeadMenu.value = false
-  if (action.key === 'export') openExport('file')
-  if (action.key === 'import') showImport.value = true
-}
-
-/** 打开导出弹窗并点名停在哪一档：菜单走本机文件，标题行的备份浮标走备份位置 */
-function openExport(target: 'file' | 'backup') {
-  exportTarget.value = target
-  showExport.value = true
-}
-
-/** 「查看场景」跳的就是导入结果里那几个场景之一，走的是与列表选中同一条路径（含未保存改动的确认） */
-function onImportGoto(ruleId: string) {
-  showImport.value = false
-  onRuleSelect({ _id: ruleId } as ProxyMock.MockRule)
-}
-
-// 合并到当前场景会把库内记录改掉，而这一页的记录列表是进场景时读的一次；不重读用户看到的就是旧的一半
-function onImported(ruleIds: string[]) {
-  if (ruleIds.includes(curRule.value?._id)) detailTask = fetchMockRuleDetail()
-}
-
-// 「无规则时导出置灰」要的是库内场景总数，而这一页只在搜索时读规则，没有别的常驻读数可用，
-// 只能在菜单展开的当口取一次。判据只认明确数出来的 0：查询失败或返回空体都记成未知并放行，
-// 置灰错了会把导出彻底锁死，比晚一格置灰贵得多
-watch(showHeadMenu, async (open) => {
-  if (!open) return
-  try {
-    const result = await searchMockRules('')
-    exportRuleTotal.value = result?.length ?? null
-  } catch (err) {
-    exportRuleTotal.value = null
+    recordListObserver.observe(listHost)
   }
 })
+
+onBeforeUnmount(() => {
+  window.removeEventListener('resize', updateSearchWidth)
+  recordListObserver?.disconnect()
+  recordListObserver = null
+  if (flashTimer != null) clearTimeout(flashTimer)
+})
+
+watch(showSearchResult, (show) => {
+  if (show) updateSearchWidth()
+})
+
+// 搜索列宽度变化后，结果面板宽度需要按新的输入框宽度重算
+watch(recordListWidth, () => nextTick(updateSearchWidth))
 
 </script>
 
@@ -1097,129 +422,6 @@ watch(showHeadMenu, async (open) => {
   --van-notice-bar-background: color-mix(in srgb, var(--van-danger-color) 8%, transparent);
 }
 
-/* 记录行：两行固定结构（标识行 + 元信息行），行高收住，长文本统一尾部省略 */
-.record-row {
-  /* 行内尺寸随全局字号缩放：正文 md 为基准，配色块按 md 的 0.77 倍跟随 */
-  --record-line-font: var(--van-font-size-md);
-  --record-chip-font: calc(var(--record-line-font) * 0.8);
-  font-size: var(--record-line-font);
-  padding: calc(var(--record-line-font) * 0.5) calc(var(--record-line-font) * 0.8);
-  min-height: calc(var(--record-line-font) * 3.7);
-}
-
-.record-row :deep(.van-cell__title) {
-  min-width: 0;
-}
-
-.record-row :deep(.van-cell__label) {
-  margin-top: calc(var(--record-line-font) * 0.4);
-  min-width: 0;
-}
-
-.record-line {
-  display: flex;
-  align-items: center;
-  gap: calc(var(--record-line-font) * 0.4);
-  min-width: 0;
-  overflow: hidden;
-}
-
-.record-line--meta {
-  gap: calc(var(--record-line-font) * 0.5);
-  color: var(--van-text-color-3);
-  font-size: var(--van-font-size-xs);
-  line-height: 1.78;
-  min-width: 0;
-}
-
-.record-status-group {
-  display: inline-flex;
-  align-items: center;
-  gap: calc(var(--record-line-font) * 0.3);
-  margin-left: auto;
-  flex-shrink: 0;
-}
-
-.record-level {
-  flex: none;
-  cursor: default;
-}
-
-.record-status {
-  flex: none;
-  font-weight: 600;
-}
-
-.record-title {
-  flex: 1 1 auto;
-  min-width: 0;
-  color: var(--van-text-color);
-  font-size: var(--van-font-size-md);
-  font-weight: 600;
-  line-height: 1.54;
-}
-
-.record-title-text {
-  display: inline-block;
-  max-width: 100%;
-  vertical-align: bottom;
-}
-
-.record-path {
-  flex: 1 1 auto;
-  min-width: 0;
-  color: var(--van-text-color-3);
-}
-
-/* 徽标带变体名，允许收缩截断（nowrap/ellipsis 走全局 .truncate），上限用 em 跟着本行字号缩放。
-   变体应答是「返回哪份响应」的属性而不是开关状态，所以不跟规则的启用一样用绿色，
-   否则同一行里绿字既表示启用又表示选过变体，读不出区别。 */
-.record-meta {
-  flex: 0 1 auto;
-  min-width: 0;
-  max-width: 10em;
-  color: var(--van-text-color-2);
-}
-
-/* 告警只显示第一条，其余折叠成 +N，完整说明放在 title 里 */
-.record-warn {
-  flex: none;
-}
-
-.record-warn :deep(.van-icon) {
-  /* 文本行内图标跟随所在行的字号 */
-  font-size: 1em;
-}
-
-/* 行内操作：内边距、圆角、hover 底色读 global.css 的 .icon-action，这里只留字号与颜色语义 */
-.record-action {
-  margin-left: .4em;
-  color: var(--van-text-color-3);
-  font-size: var(--van-font-size-lg);
-}
-
-.record-action--danger:hover {
-  color: var(--van-danger-color);
-}
-
-.record-action--muted:hover {
-  color: var(--van-text-color);
-}
-
-.record-load-more-cell {
-  padding: .46em .77em;
-}
-
-.record-list {
-  flex: 1 1 auto;
-  min-height: 0;
-}
-
-.record-load-more {
-  color: var(--van-primary-color);
-  font-size: var(--van-font-size-sm);
-}
-
 .rule-editor-col {
   display: flex;
   flex-direction: column;
@@ -1275,25 +477,6 @@ watch(showHeadMenu, async (open) => {
 .rule-mock-switch-label {
   color: var(--van-text-color-2);
   font-size: var(--van-font-size-sm);
-}
-
-/* 草稿行：与正式记录区分，避免用户以为已落盘 */
-.record-draft-row {
-  background: color-mix(in srgb, var(--van-warning-color) 12%, transparent);
-}
-
-.record-flash {
-  animation: record-flash 1.2s ease-out;
-}
-
-@keyframes record-flash {
-  0% {
-    background: color-mix(in srgb, var(--van-primary-color) 24%, transparent);
-  }
-
-  100% {
-    background: transparent;
-  }
 }
 
 /* 保存冲突走的是自定义内容 + 自定义动作区，不经过 van-dialog 的 message/footer，
@@ -1364,45 +547,6 @@ watch(showHeadMenu, async (open) => {
 :global(.rule-search-popover.van-popover-zoom-enter-from),
 :global(.rule-search-popover.van-popover-zoom-leave-active) {
   transform: none;
-}
-
-.search-result {
-  max-height: 50vh;
-}
-
-.rule-snap-item {
-  width: 100%;
-}
-
-/* Vant 把 __title 与 __value 都设成 flex:1（均分），__title 的 min-width 默认 auto 又按内容撑开，
-   名称+描述一长就把放编辑/删除图标的 __value 顶出可见区。这里让标题可缩、值只占自身宽：
-   截断交还给标题里的 .result-desc，按钮恒在右侧。 */
-.rule-snap-item :deep(.van-cell__title) {
-  flex: 1 1 0;
-  min-width: 0;
-}
-
-.rule-snap-item :deep(.van-cell__value) {
-  flex: none;
-}
-
-/* 名称与描述单行并排（与顶部规则头部同款口径）：名称封顶一档、可缩，描述吃剩余并截断。 */
-.result-title-row {
-  gap: var(--app-sp-md);
-  min-width: 0;
-}
-
-.result-name {
-  flex: 0 1 auto;
-  max-width: calc(var(--van-font-size-md) * 12);
-  min-width: 0;
-}
-
-.result-desc {
-  flex: 1 1 auto;
-  min-width: 0;
-  color: var(--van-text-color-2);
-  font-size: var(--van-font-size-sm);
 }
 
 /* 阈值由右侧编辑区最宽的那一行反推，不是拍的。今天这一行是响应表单的响应体头部：

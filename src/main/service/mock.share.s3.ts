@@ -178,12 +178,12 @@ export function judgeShareS3Status(status: number, ctx: MockShareS3JudgeContext)
   if (status >= 200 && status < 300) return null
   let code: MockShareCode
   let evidence: string
-  const errorCode = parseShareS3ErrorCode(ctx.body ?? '')
   if (status === 403) {
     code = 'remoteForbidden'
     evidence = 'auth=sigv4'
   } else if (status === 404) {
-    if (errorCode === 'NoSuchBucket') {
+    // 只有 404 需要区分「桶不存在」与「键不存在」：403 的正文常是网关登录页，不必整篇扫一遍
+    if (parseShareS3ErrorCode(ctx.body ?? '') === 'NoSuchBucket') {
       code = 'remotePathMissing'
       evidence = 'status=404 bucket'
     } else {
@@ -270,6 +270,8 @@ export function createShareS3Client(config: MockShareS3Config, credential: MockS
       const maxBytes = options.maxBytes ?? MOCK_SHARE_MAX_FILE_BYTES
       const body = options.body
       const url = new URL(urlOf(name))
+      // URL 在重试之间不变，序列化一次即可，不必每轮回调都重算
+      const urlText = url.toString()
       const signed = signShareS3Request({
         method, url, region: config.region, credential, amzDate: s3AmzDateOf(now()), payload: body ?? '',
       })
@@ -280,7 +282,7 @@ export function createShareS3Client(config: MockShareS3Config, credential: MockS
         let res: MockShareS3Response = null
         let failure: MockError = null
         try {
-          res = await transport({ method, url: url.toString(), headers, body }, { signal, maxBytes })
+          res = await transport({ method, url: urlText, headers, body }, { signal, maxBytes })
           if (options.allow?.includes(res.status)) return res
           failure = judgeShareS3Status(res.status,
             { method, stage, headers: res.headers, body: res.text, listed: options.listed, name })

@@ -387,16 +387,24 @@ export function ignoreRowsOf(keys?: Array<string | null | undefined>, existing?:
     .map(key => ({ key, op: 'ignore', value: '', ignoreCase: false, source }))
 }
 
+// 条件表在规范化后不再变化；同一份数组被命中链路、解释与派生反复查询，按数组对象缓存一次结果
+const IGNORED_KEYS_CACHE = new WeakMap<ReadonlyArray<{ key?: string; op?: string } | null | undefined>, string[]>()
+
 /**
  * 忽略行的键：与 `ignoreRowsOf` 是一对（那颗写、这颗读），并表后「哪些键被忽略」只从条件表派生。
  * 取值行与忽略行同键并存时这里仍返回该键——忽略优先，见技术设计 D2。
  */
 export function ignoredKeysOf(rows?: ReadonlyArray<{ key?: string; op?: string } | null | undefined>): string[] {
+  if (rows == null) return []
+  const cached = IGNORED_KEYS_CACHE.get(rows)
+  if (cached != null) return cached
   const keys: string[] = []
-  for (const row of rows ?? []) {
+  for (const row of rows) {
     if (row?.op === 'ignore') keys.push(row.key)
   }
-  return uniqueStrings(keys)
+  const ignored = uniqueStrings(keys)
+  IGNORED_KEYS_CACHE.set(rows, ignored)
+  return ignored
 }
 
 export function normalizeMethod(method?: string): string {

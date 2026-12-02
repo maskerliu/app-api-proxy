@@ -8,7 +8,7 @@ import os from 'os'
 import path from 'path'
 import { MAIN_API_CMD } from '@shared/ipc.api'
 import './ipc-handlers'
-import { APP_NAME, IS_DEV, USER_DATA_DIR } from './constants'
+import { APP_NAME, IS_DEV, TITLE_BAR_LIGHT, USER_DATA_DIR } from './constants'
 import { MainServer } from './MainServer'
 
 const BUILD_CONFIG = JSON.parse(process.env.BUILD_CONFIG)
@@ -144,7 +144,9 @@ export default class MainApp {
       resizable: true,
       show: false,
       titleBarStyle: os.platform() === 'darwin' ? 'hidden' : 'hidden',
-      titleBarOverlay: { color: "#f8f8f800", symbolColor: isDark ? "white" : "black" },
+      // 先按应用默认主题（浅色）给，真实主题由渲染层的 SetAppTheme 盖回来；不能按系统主题给，
+      // 否则系统深色 + 应用浅色时会先画出一条深色按钮条。
+      titleBarOverlay: TITLE_BAR_LIGHT,
       trafficLightPosition: { x: os.platform() == 'darwin' ? 1030 : 10, y: 10 },
       webPreferences: {
         offscreen: false,

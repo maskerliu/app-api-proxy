@@ -83,7 +83,10 @@ export function queryParts(rawUrl: string): string[] {
 
 /** 表单式 query：'+' 是空格。解码失败返回已替换 '+' 的原文。 */
 export function decodeQueryPart(value: string): string {
-  const plus = String(value ?? '').replace(/\+/g, ' ')
+  const raw = String(value ?? '')
+  // 不含 % 与 + 时解码是恒等变换：直接返回原文，省掉 replace 与 decodeURIComponent 两遍扫描
+  if (raw.indexOf('%') < 0 && raw.indexOf('+') < 0) return raw
+  const plus = raw.replace(/\+/g, ' ')
   try {
     return decodeURIComponent(plus)
   } catch (err) {
@@ -93,10 +96,13 @@ export function decodeQueryPart(value: string): string {
 
 /** 转发链路式 query：'+' 原样保留，只在解码失败时返回原文。 */
 export function decodeRawToken(value: string): string {
+  const raw = String(value ?? '')
+  // decodeURIComponent 对不含 % 的串是恒等变换，且不会抛异常
+  if (raw.indexOf('%') < 0) return raw
   try {
-    return decodeURIComponent(String(value ?? ''))
+    return decodeURIComponent(raw)
   } catch (err) {
-    return String(value ?? '')
+    return raw
   }
 }
 

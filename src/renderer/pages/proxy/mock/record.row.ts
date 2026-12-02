@@ -92,13 +92,34 @@ export function matchesKeyword(record: ProxyMock.MockRecord, keyword: string): b
   const text = String(keyword ?? '').trim().toLowerCase()
   if (text === '') return true
   const summary = summaryOf(record)
-  const fields = [
+  return fieldsMatchKeyword([
     record.name,
     record.url,
     summary?.method,
     summary?.host,
     summary?.path,
     summary?.ignoredKeys?.join(','),
-  ]
-  return fields.some(it => String(it ?? '').toLowerCase().includes(text))
+  ], text)
+}
+
+/** 已有行模型时直接筛行：摘要已经在行里，不再为同一条记录重算一遍 */
+export function matchesKeywordRow(row: RecordRow, keyword: string): boolean {
+  const text = String(keyword ?? '').trim().toLowerCase()
+  if (text === '') return true
+  const summary = row.summary
+  return fieldsMatchKeyword([
+    row.record.name,
+    row.record.url,
+    summary?.method,
+    summary?.host,
+    summary?.path,
+    summary?.ignoredKeys?.join(','),
+  ], text)
+}
+
+function fieldsMatchKeyword(fields: unknown[], text: string): boolean {
+  for (const it of fields) {
+    if (String(it ?? '').toLowerCase().includes(text)) return true
+  }
+  return false
 }

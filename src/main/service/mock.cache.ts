@@ -176,32 +176,61 @@ export interface CandidateQuery {
 }
 
 function lookupKeys(path: string): string[] {
-  const values = new Set<string>([path, stripTrailingSlash(path, true)])
-  for (const value of [...values]) values.add(value.toLowerCase())
-  return [...values]
+  const stripped = stripTrailingSlash(path, true)
+  const values = stripped === path ? [path] : [path, stripped]
+  // 只对补小写前已存在的键加小写版本，去重与顺序与原实现一致
+  const size = values.length
+  for (let i = 0; i < size; i++) {
+    const lower = values[i].toLowerCase()
+    if (!values.includes(lower)) values.push(lower)
+  }
+  return values
+}
+
+function pushUnique(list: string[], value: string): void {
+  if (!list.includes(value)) list.push(value)
+}
+
+function collectCandidates(list: CompiledMatchRecord[] | undefined,
+  result: CompiledMatchRecord[], seen: Set<string>): void {
+  for (const compiled of list ?? []) {
+    if (seen.has(compiled.recordId)) continue
+    seen.add(compiled.recordId)
+    result.push(compiled)
+  }
 }
 
 export function queryCandidates(index: CandidateIndex, exactPathMap: Map<string, CompiledMatchRecord[]>,
   request: CandidateQuery): CompiledMatchRecord[] {
   const result: CompiledMatchRecord[] = []
   const seen = new Set<string>()
-  const push = (list: CompiledMatchRecord[]) => {
-    for (const compiled of list ?? []) {
-      if (seen.has(compiled.recordId)) continue
-      seen.add(compiled.recordId)
-      result.push(compiled)
-    }
-  }
 
-  for (const key of lookupKeys(request.path)) push(exactPathMap.get(key))
+  for (const key of lookupKeys(request.path)) collectCandidates(exactPathMap.get(key), result, seen)
 
+  // 规则全部是 exact 时没有非精确桶，不必再拼一遍通配键做十几次空查表
+  if (index.buckets.size === 0) return result
+
+  // 各维度先去重再遍历：同一请求里这些键最多出现一次，避免每个请求新建一串临时 Set
   const segment = firstSegmentOf(request.path).toLowerCase()
+  const segments: string[] = []
+  pushUnique(segments, segment === '' ? ANY_SEGMENT : segment)
+  pushUnique(segments, ANY_SEGMENT)
+
+  const hosts: string[] = []
+  pushUnique(hosts, `h:${request.host}:${request.port ?? ''}`)
+  pushUnique(hosts, `h:${request.host}`)
+  pushUnique(hosts, ANY_HOST)
+  pushUnique(hosts, WILDCARD_HOST)
+
+  const methods: string[] = []
+  pushUnique(methods, request.method)
+  pushUnique(methods, MOCK_ANY_METHOD)
+
   // 带端口与不带端口各占一桶；再补「任意 Host」「通配 Host」两个兜底桶
-  const hosts = [`h:${request.host}:${request.port ?? ''}`, `h:${request.host}`, ANY_HOST, WILDCARD_HOST]
-  for (const method of new Set([request.method, MOCK_ANY_METHOD])) {
-    for (const host of new Set(hosts)) {
-      for (const seg of new Set([segment === '' ? ANY_SEGMENT : segment, ANY_SEGMENT])) {
-        push(index.buckets.get(`${method}|${host}|${seg}`))
+  for (const method of methods) {
+    for (const host of hosts) {
+      for (const seg of segments) {
+        collectCandidates(index.buckets.get(`${method}|${host}|${seg}`), result, seen)
       }
     }
   }
@@ -597,9 +626,9 @@ export class MockCache {
       query.push(`${key}=${entry.hasEquals ? 1 : 0}:${entry.values.join(',')}`)
     }
     const headers: string[] = []
-    for (const name of snapshot.headerNames) {
-      const values = request.headers.get(name)
-      if (values != null) headers.push(`${name}:${values.join(',')}`)
+    // 按请求实有头部反查：请求头数量远小于「全规则声明过的头名」，大规则集下不必逐个声明名做查表
+    for (const [name, values] of request.headers) {
+      if (snapshot.headerNames.has(name)) headers.push(`${name}:${values.join(',')}`)
     }
     const base = `${request.method}|${request.host}|${request.port ?? ''}|${request.path}?${query.join('&')}#${headers.sort().join('&')}`
     // 没有 Body 条件的场景沿用旧键，历史 memo 行为完全不变

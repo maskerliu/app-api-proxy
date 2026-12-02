@@ -42,7 +42,11 @@ export class DiagnosticService {
   }
 
   public unknownUidRequests(): Diagnostic.RecentRequest[] {
-    return this.recentRequests().filter(it => !it.uidKnown)
+    const result: Diagnostic.RecentRequest[] = []
+    for (let i = this.requests.length - 1; i >= 0; i--) {
+      if (!this.requests[i].uidKnown) result.push(this.requests[i])
+    }
+    return result
   }
 
   public recentErrors(): Diagnostic.RecentError[] {

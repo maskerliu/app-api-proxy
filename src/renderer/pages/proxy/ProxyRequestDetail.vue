@@ -7,6 +7,7 @@
             <div class="van-ellipsis" v-tip="record.url">{{ record.url }}</div>
           </template>
           <template #right-icon>
+            <mock-status-button :record="record" />
             <van-button class="btn-icon-only" style="margin: 0 10px;" plain size="small" type="success"
               @click="copyLink">
               <template #icon>
@@ -18,45 +19,6 @@
         </van-cell>
       </van-cell-group>
     </div>
-
-    <section v-if="mockMeta?.hit" class="section-card is-success mock-hit">
-      <van-row tag="header" class="hit-head" align="center" :wrap="false">
-        <van-icon name="passed" class="hit-icon" />
-        <span class="hit-title">{{ $t('mock.hit.title') }}</span>
-        <van-tag v-if="mockMeta.level" plain type="primary">
-          {{ $t(`mock.match.level.${mockMeta.level}`) }}
-        </van-tag>
-        <van-tag v-if="mockMeta.variantId" plain type="success">{{ $t('mock.hit.variant') }}</van-tag>
-      </van-row>
-      <van-row class="hit-line" align="center" :wrap="false">
-        <span class="hit-label">{{ $t('mock.hit.record') }}</span>
-        <span class="hit-value truncate" v-tip="hitRecord?.name || hitRecord?.url || mockMeta.recordId">{{
-          hitRecord?.name
-          || hitRecord?.url || mockMeta.recordId }}</span>
-        <van-button size="mini" plain type="primary" @click="openHitRecord">{{ $t('mock.hit.open') }}</van-button>
-      </van-row>
-      <van-row v-if="hitRecord" class="hit-line" align="center" :wrap="false">
-        <span class="hit-label">{{ $t('mock.hit.conditions') }}</span>
-        <span class="hit-value truncate" v-tip="summaryText(hitRecord, $t)">{{ summaryText(hitRecord, $t) }}</span>
-      </van-row>
-      <van-row v-if="mockMeta.ignoredKeys?.length" class="hit-line" align="center" :wrap="false">
-        <span class="hit-label">{{ $t('mock.hit.ignored', { count: mockMeta.ignoredKeys.length }) }}</span>
-        <span class="hit-value mono truncate" v-tip="mockMeta.ignoredKeys.join(',')">{{ mockMeta.ignoredKeys.join(',')
-          }}</span>
-        <van-button size="mini" plain type="warning" @click="openHitRecord">{{ $t('mock.hit.tighten') }}</van-button>
-      </van-row>
-      <van-row class="hit-line hit-meta" align="center" :wrap="false">
-        <span v-if="mockMeta.ordering">{{ $t('mock.hit.orderingValue', {
-          value: $t(orderingLabelKey(mockMeta.ordering))
-        })
-        }}</span>
-        <span v-if="mockMeta.elapsedMs != null">{{ $t('mock.hit.elapsed', { ms: mockMeta.elapsedMs }) }}</span>
-      </van-row>
-      <div v-if="mockMeta.degraded" class="hit-degraded">{{ $t('mock.hit.degraded') }}</div>
-    </section>
-
-    <mock-miss-panel v-else-if="mockMeta?.miss" :miss="mockMeta.miss" :degraded="mockMeta.degraded" class="detail-miss"
-      @ignore-key="onMissIgnore" @loosen="onMissLoosen" @edit="openMissRecord" />
 
     <section v-if="timingView" class="section-card timing-card">
       <van-row tag="header" class="timing-head" align="center" :wrap="false">
@@ -130,7 +92,7 @@
       <van-cell style="padding: 0;">
         <template #value>
           <vue-ace-editor ref="responseEditor" :fold="false" :fill="true" :fill-max-inset="stickyInset" searchable
-            :data="record.responseData == null ? '{}' : JSON.stringify(record.responseData, null, '\t')" />
+            :data="responseText" />
         </template>
       </van-cell>
     </van-cell-group>
@@ -138,27 +100,42 @@
 </template>
 
 <script lang="ts" setup>
-import {
-  getMockRecord, ProxyMock, saveMockRecord
-} from '@shared'
-import type { MockHitMeta, MockMissFailure } from '@shared/mock.models'
-import { showNotify, showToast } from 'vant'
-import { computed, inject, nextTick, onMounted, onUnmounted, PropType, ref, watch } from 'vue'
+import { ProxyMock } from '@shared'
+import { showToast } from 'vant'
+import { computed, nextTick, onMounted, onUnmounted, PropType, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { copyToClipboard } from '../../common/clipboard'
 import { toKeyValueEntries } from '../../common/headerUtil'
 import VueAceEditor from '../components/VueAceEditor.vue'
-import { addIgnoreRow, ensureRecordMatch, orderingLabelKey, previewLevel, summaryText } from './mock/match'
-import MockMissPanel from './mock/MockMissPanel.vue'
 import MockRecordPanel from './mock/MockRecordPanel.vue'
-import { MockMgrTarget } from './mock/recording'
-import { describeMockSaveError } from './mock/save-error'
+import MockStatusButton from './mock/MockStatusButton.vue'
 import ProxyRequestBody from './ProxyRequestBody.vue'
 
-// 吸顶位置相对右侧滚动容器计算：electron 标题栏拖拽区 32px，容器顶部距窗口 5px，
-// 留 25px 使卡片上沿稳定停在拖拽区下方。margin-top 同步加同样距离，
-// 让卡片原位就等于吸顶位置，否则吸顶后会压住下方请求头，破坏与其它区块一致的间距
-const stickyTop = window.isWeb ? 0 : 25
+// 窗口控制件（titleBarOverlay）压在页面顶部，高度由系统和窗口状态决定：实测普通 29px、最大化 23px，
+// 并不等于 App.vue 拖拽条的 32px。只要 Window Controls Overlay 可见（桌面窗口，含无边框浏览器窗口），
+// 就按真实标题栏高度让位，卡片上沿才不会压在最小化/最大化/关闭按钮上；容器顶部距窗口 5px，
+// 偏移取标题栏高度正好留出这一档沟道。没有控制件（普通浏览器页签）时偏移为 0。
+// margin-top 与吸顶位置同步，让卡片原位就等于吸顶位置，否则吸顶后会压住下方请求头，破坏与其它区块一致的间距。
+type WindowControlsOverlayLike = {
+  visible: boolean
+  getTitlebarAreaRect(): DOMRect
+  addEventListener?: (type: 'geometrychange', listener: () => void) => void
+  removeEventListener?: (type: 'geometrychange', listener: () => void) => void
+}
+
+function windowControlsOverlay(): WindowControlsOverlayLike | undefined {
+  return (navigator as Navigator & { windowControlsOverlay?: WindowControlsOverlayLike }).windowControlsOverlay
+}
+
+function titleBarInset(): number {
+  const overlay = windowControlsOverlay()
+  const height = overlay?.visible ? overlay.getTitlebarAreaRect().height : 0
+  // 拖拽条本体也有 32px，量到的高度更小时以拖拽条为准，避免卡片顶进拖拽区
+  if (height > 0) return Math.max(32, Math.ceil(height))
+  return window.isWeb ? 0 : 32
+}
+
+const stickyTop = ref(titleBarInset())
 
 const props = defineProps({
   record: { type: Object as PropType<ProxyMock.ProxyRequestRecord | ProxyMock.ProxyStatRecord> },
@@ -170,11 +147,7 @@ const detailResp = ref()
 const urlBar = ref<HTMLElement>()
 const responseEditor = ref<InstanceType<typeof VueAceEditor>>()
 // 吸顶区块占据的高度：响应体编辑器的最大高度 = 父容器高度 - 该值
-const stickyInset = ref(stickyTop)
-const openMockRuleMgr = inject<(target?: MockMgrTarget) => void>('openMockRuleMgr')
-
-const hitRecord = ref<ProxyMock.MockRecord>(null)
-const mockMeta = computed<MockHitMeta>(() => (props.record as ProxyMock.ProxyRequestRecord)?.mock ?? null)
+const stickyInset = ref(stickyTop.value)
 
 const expandedHeaders = ref<string[]>([])
 // 明细默认收起，堆叠条与归因先给出结论，需要逐段核对时再展开
@@ -183,6 +156,11 @@ const timingExpanded = ref<string[]>([])
 const requestHeaders = computed(() => toKeyValueEntries(props.record?.headers))
 const responseHeaders = computed(() => toKeyValueEntries(props.record?.responseHeaders))
 const requestParams = computed(() => toKeyValueEntries(props.record?.requestData))
+// 响应体最多 1MB：放进 computed，避免每次重渲染（切换记录、滚动、计时）都重新序列化一遍
+const responseText = computed(() => {
+  const data = props.record?.responseData
+  return data == null ? '{}' : JSON.stringify(data, null, '\t')
+})
 
 type TimingBarKey = 'connection' | 'send' | 'wait' | 'download' | 'overhead'
 
@@ -267,98 +245,29 @@ function syncResponseFill() {
 // 请求体区块随记录有没有而增减，responseBody 的顶部位置会变，需要重新贴合父容器底部
 watch(() => props.record, () => nextTick(() => responseEditor.value?.syncFillHeight()))
 
-// 命中元数据只带 recordId，详情区按 id 补名称并支持跳转编辑
-watch(() => mockMeta.value?.recordId, async (recordId) => {
-  hitRecord.value = null
-  if (recordId == null) return
-  try {
-    hitRecord.value = await getMockRecord(recordId, { silentError: true })
-  } catch (err) {
-    // 记录可能已被删除，保留 id 展示即可
-  }
-}, { immediate: true })
-
-function openHitRecord() {
-  const record = hitRecord.value
-  if (record?.ruleId != null) {
-    openMockRuleMgr?.({ ruleId: record.ruleId, record })
-    return
-  }
-  showToast(t('mock.record.missing'))
-}
-
-async function openMissRecord() {
-  const miss = mockMeta.value?.miss
-  if (miss == null) return
-  try {
-    const record = await getMockRecord(miss.recordId, { silentError: true })
-    if (record?.ruleId == null) {
-      showToast(t('mock.record.missing'))
-      return
-    }
-    openMockRuleMgr?.({ ruleId: record.ruleId, record })
-  } catch (err) {
-    showToast(t('mock.record.missing'))
-  }
-}
-
-// 未命中动作直接写回记录：先取最新版本，避免覆盖其他窗口的修改
-async function saveMatch(recordId: string, mutate: (record: ProxyMock.MockRecord) => void): Promise<boolean> {
-  if (recordId == null) return false
-  try {
-    const latest = await getMockRecord(recordId, { silentError: true })
-    if (latest == null) {
-      showNotify({ message: t('mock.record.missing'), type: 'warning', duration: 1200 })
-      return false
-    }
-    ensureRecordMatch(latest)
-    mutate(latest)
-    await saveMockRecord(latest, latest.updatedAt, { silentError: true })
-    return true
-  } catch (err) {
-    const info = describeMockSaveError(err)
-    const message = info.kind === 'conflict'
-      ? t('mock.recordPanel.conflictMessage')
-      : t('mock.miss.applyFailed')
-    showNotify({ message, type: 'warning', duration: 1500 })
-    return false
-  }
-}
-
-async function onMissIgnore(failure: MockMissFailure) {
-  const recordId = mockMeta.value?.miss?.recordId
-  if (recordId == null || failure?.key == null) return
-  const saved = await saveMatch(recordId, (record) => {
-    if (record.match == null) return
-    addIgnoreRow(record.match, failure.key)
-    if (record.match.level !== 'custom') record.match.level = 'custom'
-  })
-  if (saved) showNotify({ message: t('mock.miss.ignoreSaved', { key: failure.key }), type: 'success', duration: 1200 })
-}
-
-async function onMissLoosen() {
-  const recordId = mockMeta.value?.miss?.recordId
-  if (recordId == null) return
-  const saved = await saveMatch(recordId, (record) => {
-    record.match = previewLevel('loose', record).match
-  })
-  if (saved) showNotify({ message: t('mock.miss.loosenSaved'), type: 'success', duration: 1200 })
-}
-
 function measureStickyInset() {
-  stickyInset.value = stickyTop + (urlBar.value?.offsetHeight ?? 0)
+  stickyInset.value = stickyTop.value + (urlBar.value?.offsetHeight ?? 0)
 }
 
 // 吸顶卡片高度随内容/主题变化，同步更新响应体可用的最大高度
 let urlBarObserver: ResizeObserver
+const titleBarOverlay = windowControlsOverlay()
+
+// 最大化/还原会改变标题栏高度（29/23px），跟着重算吸顶偏移
+function syncTitleBarInset() {
+  stickyTop.value = titleBarInset()
+  measureStickyInset()
+}
 
 onMounted(() => {
-  measureStickyInset()
+  syncTitleBarInset()
+  titleBarOverlay?.addEventListener?.('geometrychange', syncTitleBarInset)
   urlBarObserver = new ResizeObserver(measureStickyInset)
   if (urlBar.value) urlBarObserver.observe(urlBar.value)
 })
 
 onUnmounted(() => {
+  titleBarOverlay?.removeEventListener?.('geometrychange', syncTitleBarInset)
   urlBarObserver?.disconnect()
 })
 
@@ -405,62 +314,6 @@ async function copyLink() {
 :deep(.van-cell-group__title--inset) {
   margin-top: calc(var(--van-padding-md));
   padding-left: var(--van-padding-md);
-}
-
-/* 命中解释：命中记录、忽略键、排序依据与耗时同属一个区块 */
-.mock-hit {
-  /* 描边与底色读 global.css 的 .section-card + is-success；横向沟道跟同页的 .header-collapse 对齐，
-     纵向内边距比分区卡片宽一档，是因为这一块里是整段命中说明文字 */
-  margin: var(--van-padding-md) var(--van-padding-md) 0;
-  padding: var(--app-sp-lg) var(--app-sp-2xl);
-}
-
-.hit-head {
-  gap: var(--app-sp-md);
-}
-
-.hit-icon {
-  color: var(--van-success-color);
-}
-
-.hit-title {
-  flex: 1 1 auto;
-  min-width: 0;
-  font-size: var(--van-font-size-md);
-  font-weight: 600;
-}
-
-.hit-line {
-  gap: var(--app-sp-lg);
-  margin-top: var(--app-sp-md);
-}
-
-.hit-label {
-  flex: none;
-  color: var(--van-text-color-2);
-  font-size: var(--van-font-size-sm);
-}
-
-.hit-value {
-  flex: 1 1 auto;
-  min-width: 0;
-  font-size: var(--van-font-size-sm);
-}
-
-.hit-meta {
-  gap: var(--app-sp-3xl);
-  color: var(--van-text-color-3);
-  font-size: var(--van-font-size-xs);
-}
-
-.hit-degraded {
-  margin-top: var(--app-sp-md);
-  color: var(--van-warning-color);
-  font-size: var(--van-font-size-xs);
-}
-
-.detail-miss {
-  margin: var(--van-padding-md) var(--van-padding-md) 0;
 }
 
 /* 耗时分解：与命中解释同属详情页的分区卡片，内边距沿用那一套 */

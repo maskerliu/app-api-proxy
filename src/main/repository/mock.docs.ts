@@ -3,7 +3,7 @@ import { ProxyMock } from '@shared/proxy.models'
 import { pickHeader } from '@shared/http-header'
 import type { MigrationReport, MockMatchRule } from '@shared/mock.models'
 import {
-  canonicalMatch, inferBodyType, normalizeMatchRule, normalizeMockRecord, sanitizeResponseHeaders
+  canonicalMatch, inferBodyType, normalizeMockRecord, sanitizeResponseHeaders
 } from '@shared/mock.validation'
 import { MockError } from '@shared/mock.errors'
 
@@ -253,8 +253,9 @@ export interface MockRecordFields {
 export function recordFieldsOf(record: ProxyMock.MockRecord): MockRecordFields {
   const normalized = normalizeMockRecord(record)
   const url = normalized.url || normalized.source?.url || ''
-  // 只存 url 的记录由服务层写入前派生 match，这里只做规范化与指纹计算
-  const match = normalized.match == null ? null : normalizeMatchRule(normalized.match)
+  // 只存 url 的记录由服务层写入前派生 match；normalizeMockRecord 已规范过 match，
+  // 这里直接复用，不再对同一份条件重复建对象
+  const match = normalized.match ?? null
   if (match == null && url === '') throw new MockError('matchMissing')
   return {
     normalized,

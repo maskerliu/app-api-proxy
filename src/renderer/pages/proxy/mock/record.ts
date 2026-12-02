@@ -86,12 +86,41 @@ export function toRawJson(record: ProxyMock.MockRecord): string {
   return JSON.stringify(record, null, 2)
 }
 
+export interface RecordSnapshot {
+  /** 除各 body 之外的字段序列化结果 */
+  structure: string
+  base: string
+  variants: Array<[string, string]>
+}
+
 /**
  * 脏检查快照：档位会被交互临时标成 custom，比较前按结构重新识别，
  * 否则「添加条件后又删除」这类回到原状的操作会一直算作未保存。
+ * 正文可能到 1MB，不参与序列化，单独保存原文用等值比较——逐键输入时不必整份重新序列化。
  */
-export function recordSnapshot(record: ProxyMock.MockRecord): string {
-  const copy = cloneRecord(record)
-  if (copy?.match != null) copy.match.level = levelOf(copy.match)
-  return JSON.stringify(copy)
+export function recordSnapshot(record: ProxyMock.MockRecord): RecordSnapshot {
+  if (record == null) return { structure: 'null', base: '', variants: [] }
+
+  const variants = record.variants
+  const bodies: Array<[string, string]> = []
+  for (const variant of variants ?? []) bodies.push([String(variant?.id ?? ''), variant?.body ?? ''])
+
+  const copy = {
+    ...record,
+    response: record.response == null ? record.response : { ...record.response, body: '' },
+    variants: variants == null ? variants : variants.map(it => (it == null ? it : { ...it, body: '' })),
+    match: record.match == null ? record.match : { ...record.match, level: levelOf(record.match) },
+  }
+  return { structure: JSON.stringify(copy), base: record.response?.body ?? '', variants: bodies }
+}
+
+/** 与对整份记录做 JSON 比较等价：结构相同且各正文逐字相同 */
+export function sameSnapshot(a: RecordSnapshot | null, b: RecordSnapshot | null): boolean {
+  if (a == null || b == null) return a === b
+  if (a.structure !== b.structure || a.base !== b.base) return false
+  if (a.variants.length !== b.variants.length) return false
+  for (let i = 0; i < a.variants.length; i++) {
+    if (a.variants[i][0] !== b.variants[i][0] || a.variants[i][1] !== b.variants[i][1]) return false
+  }
+  return true
 }

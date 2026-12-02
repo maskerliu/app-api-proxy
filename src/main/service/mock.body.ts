@@ -23,6 +23,8 @@ export interface NormalizedBodyView {
   jsonParsed?: boolean
   jsonError?: boolean
   form?: Map<string, NormalizedQueryValue>
+  /** 忽略大小写判定用的小写正文，按视图懒计算一次 */
+  lowerText?: string
 }
 
 /** `NormalizedRequest` 结构上满足它；单独声明避免与 matcher 形成类型环 */
@@ -52,6 +54,8 @@ export interface BodyTestResult {
 const BODY_REGEX_CACHE = new Map<string, RegExp | null>()
 const BODY_REGEX_LIMIT = 512
 const VIEW_CACHE = new WeakMap<BodyRequestView, NormalizedBodyView>()
+// 字符集声明解析在每个请求体上都会走到，正则只编译一次
+const CHARSET_REG = /charset\s*=\s*"?([^;"\s]+)/i
 
 function headerOf(headers: Map<string, string[]> | undefined, name: string): string {
   return headers?.get(name)?.[0] ?? ''
@@ -91,7 +95,7 @@ function decodeBody(body: Buffer, encoding: string): Buffer {
 }
 
 function decodeText(body: Buffer, contentType: string): string | null {
-  const charset = /charset\s*=\s*"?([^;"\s]+)/i.exec(String(contentType ?? ''))?.[1]?.trim().toLowerCase()
+  const charset = CHARSET_REG.exec(String(contentType ?? ''))?.[1]?.trim().toLowerCase()
   try {
     const decoder = new TextDecoder(charset && charset !== 'utf8' ? charset : 'utf-8', { fatal: true })
     return decoder.decode(body)
@@ -278,20 +282,41 @@ function conditionKeyOf(condition: MockBodyCondition, mode: MockBodyMode, index:
   return `#${index + 1}`
 }
 
-function testText(condition: MockBodyCondition, view: NormalizedBodyView, index: number): BodyConditionResult {
-  const item = condition as { op: string; value: string; ignoreCase?: boolean }
+/** 正文最长 1MB，忽略大小写时按视图只小写一次，供多条条件与多个候选复用 */
+function lowerTextOf(view: NormalizedBodyView): string {
+  if (view.lowerText == null) view.lowerText = (view.text ?? '').toLowerCase()
+  return view.lowerText
+}
+
+function textPassed(item: { op: string; value?: string; ignoreCase?: boolean },
+  view: NormalizedBodyView): boolean {
   const text = view.text ?? ''
   const value = item.value ?? ''
-  let passed: boolean
-  if (item.op === 'equals') passed = compareText(text, value, !!item.ignoreCase)
-  else if (item.op === 'contains') {
-    passed = item.ignoreCase ? text.toLowerCase().includes(value.toLowerCase()) : text.includes(value)
-  } else {
-    const reg = compileBodyRegex(value, !!item.ignoreCase)
-    passed = reg != null && reg.test(text)
+  if (item.op === 'equals') {
+    return item.ignoreCase ? lowerTextOf(view) === value.toLowerCase() : text === value
   }
+  if (item.op === 'contains') {
+    return item.ignoreCase ? lowerTextOf(view).includes(value.toLowerCase()) : text.includes(value)
+  }
+  const reg = compileBodyRegex(value, !!item.ignoreCase)
+  return reg != null && reg.test(text)
+}
+
+function testText(condition: MockBodyCondition, view: NormalizedBodyView, index: number): BodyConditionResult {
+  const item = condition as { op: string; value: string; ignoreCase?: boolean }
+  const passed = textPassed(item, view)
   // 文本方式一律不回显正文，仅保留期望值
   return { index, key: conditionKeyOf(condition, 'text', index), op: item.op, passed }
+}
+
+function jsonPassed(item: { path: string; op: string; value?: string; ignoreCase?: boolean },
+  resolution: JsonPathResolution): boolean {
+  if (item.op === 'exists') return resolution.found
+  if (item.op === 'notExists') return !resolution.found
+  if (resolution.kind !== 'scalar') return false
+  if (item.op === 'equals') return compareText(resolution.literal ?? '', item.value ?? '', !!item.ignoreCase)
+  const reg = compileBodyRegex(item.value ?? '', !!item.ignoreCase)
+  return reg != null && reg.test(resolution.literal ?? '')
 }
 
 function testJson(condition: MockBodyCondition, view: NormalizedBodyView, index: number): BodyConditionResult {
@@ -299,16 +324,48 @@ function testJson(condition: MockBodyCondition, view: NormalizedBodyView, index:
   const resolution = resolveJsonPath(view.json, item.path)
   const actual = !resolution.found ? '(缺失)'
     : resolution.kind === 'container' ? '(容器)' : (resolution.literal ?? '')
-  let passed: boolean
-  if (item.op === 'exists') passed = resolution.found
-  else if (item.op === 'notExists') passed = !resolution.found
-  else if (resolution.kind !== 'scalar') passed = false
-  else if (item.op === 'equals') passed = compareText(resolution.literal ?? '', item.value ?? '', !!item.ignoreCase)
-  else {
-    const reg = compileBodyRegex(item.value ?? '', !!item.ignoreCase)
-    passed = reg != null && reg.test(resolution.literal ?? '')
-  }
+  const passed = jsonPassed(item, resolution)
   return { index, key: conditionKeyOf(condition, 'json', index), op: item.op, passed, actual }
+}
+
+function formPassed(item: { key: string; op: string; value?: string; ignoreCase?: boolean },
+  body: MockBodyMatch, entry: NormalizedQueryValue | undefined): boolean {
+  if (item.op === 'exists') return entry != null
+  if (item.op === 'notExists') return entry == null
+  if (entry == null) return false
+  const expected = item.value ?? ''
+  const ignoreCase = !!item.ignoreCase
+  if (item.op === 'equals') {
+    const values = entry.values
+    // 空期望值配「不带等号」的键不算匹配，与 Query 条件同一口径
+    if (expected === '' && !entry.hasEquals) return false
+    if (body.multiValue === 'all') {
+      if (values.length === 0) return false
+      for (const value of values) {
+        if (!compareText(value, expected, ignoreCase)) return false
+      }
+      return true
+    }
+    for (const value of values) {
+      if (compareText(value, expected, ignoreCase)) return true
+    }
+    return false
+  }
+
+  const regex = compileBodyRegex(expected, ignoreCase)
+  if (regex == null) return false
+  const values = entry.values
+  if (body.multiValue === 'all') {
+    if (values.length === 0) return false
+    for (const value of values) {
+      if (!regex.test(value)) return false
+    }
+    return true
+  }
+  for (const value of values) {
+    if (regex.test(value)) return true
+  }
+  return false
 }
 
 function testForm(condition: MockBodyCondition, body: MockBodyMatch, view: NormalizedBodyView,
@@ -316,20 +373,22 @@ function testForm(condition: MockBodyCondition, body: MockBodyMatch, view: Norma
   const item = condition as { key: string; op: string; value: string; ignoreCase?: boolean }
   const entry = formOf(view).get(item.key)
   const actual = entry == null ? '(缺失)' : entry.values.join(', ')
-  let passed: boolean
-  if (item.op === 'exists') passed = entry != null
-  else if (item.op === 'notExists') passed = entry == null
-  else if (entry == null) passed = false
-  else {
-    const expected = item.value ?? ''
-    const test = (value: string) => item.op === 'equals'
-      ? (expected === '' && !entry.hasEquals ? false : compareText(value, expected, !!item.ignoreCase))
-      : (compileBodyRegex(expected, !!item.ignoreCase)?.test(value) ?? false)
-    passed = body.multiValue === 'all'
-      ? entry.values.length > 0 && entry.values.every(test)
-      : entry.values.some(test)
-  }
+  const passed = formPassed(item, body, entry)
   return { index, key: conditionKeyOf(condition, 'form', index), op: item.op, passed, actual }
+}
+
+/** 单条件只判真假：命中扫描不看逐条结果，省掉 `actual` 与结果对象 */
+function conditionPassed(condition: MockBodyCondition, body: MockBodyMatch,
+  view: NormalizedBodyView): boolean {
+  if (body.mode === 'json') {
+    const item = condition as { path: string; op: string; value?: string; ignoreCase?: boolean }
+    return jsonPassed(item, resolveJsonPath(view.json, item.path))
+  }
+  if (body.mode === 'form') {
+    const item = condition as { key: string; op: string; value?: string; ignoreCase?: boolean }
+    return formPassed(item, body, formOf(view).get(item.key))
+  }
+  return textPassed(condition as { op: string; value?: string; ignoreCase?: boolean }, view)
 }
 
 interface BodyConditionPlan {
@@ -392,4 +451,27 @@ export function testBody(body: MockBodyMatch, request: BodyRequestView): BodyTes
     bytes: view.bytes,
     results,
   }
+}
+
+/**
+ * 只回答「是否通过」，与 `testBody` 同一判定顺序和口径，但不构造逐条结果。
+ * 命中扫描对每个候选都要判一次，逐条结果只有命中解释与未命中诊断才需要。
+ */
+export function testBodyPassed(body: MockBodyMatch, request: BodyRequestView): boolean {
+  const plan = bodyPlanOf(body)
+  if (plan.count === 0) return true
+
+  const view = bodyViewOf(request)
+  if (view.status === 'tooLarge' || view.status === 'unreadable') return false
+
+  if (body.mode === 'json') {
+    ensureJson(view)
+    if (view.jsonError === true) return false
+  }
+  if (body.mode === 'form') formOf(view)
+
+  for (const condition of plan.conditions) {
+    if (!conditionPassed(condition, body, view)) return false
+  }
+  return true
 }

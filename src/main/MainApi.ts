@@ -125,6 +125,10 @@ const mainApi: IMainAPI = {
     ipcRenderer.invoke(MAIN_API_CMD.SetAppTheme, theme)
   },
 
+  setTitleBarMask(masked: boolean) {
+    ipcRenderer.invoke(MAIN_API_CMD.SetTitleBarMask, masked)
+  },
+
   onOpenMockRuleMgr(callback: any): () => void {
     return onOpenCommand(MAIN_API_CMD.OpenMockRuleMgr, callback)
   },

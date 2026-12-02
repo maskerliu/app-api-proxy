@@ -34,6 +34,17 @@ export interface MockAttemptResult {
 
 const NO_MATCH_META: MockHitMeta = { hit: false }
 
+/** 命中后要交给 Express 与推送的响应派生数据：同一响应定义在多次命中间共享 */
+interface PreparedResponse {
+  statusCode: number
+  headers: ProxyMock.MockResponseHeaders
+  data: any
+  bytes: number
+}
+
+// 以响应定义为键：记录被替换或淘汰后随对象一起回收，不额外持有旧响应体
+const PREPARED_RESPONSE_CACHE = new WeakMap<object, PreparedResponse>()
+
 
 @injectable()
 export class MockService {
@@ -84,11 +95,7 @@ export class MockService {
 
     this.diagnosticService.markMockHit(sessionId)
     const response = ProxyMock.effectiveResponse(record)
-    // 失败请求的 statusCode 可能是 -100 或空值，非法状态码会让 Express 直接抛 RangeError
-    const rawStatus = Number(response.statusCode)
-    const statusCode = Number.isInteger(rawStatus) && rawStatus >= 100 && rawStatus <= 599 ? rawStatus : 200
-    const responseHeaders = sanitizeResponseHeaders(response.headers)
-    const data = this.resolveBody(response)
+    const prepared = this.prepareResponse(response)
     const effectiveDelay = response.delayMs > 0 ? response.delayMs : delay
     const meta = this.hitMeta(record, result)
 
@@ -96,15 +103,19 @@ export class MockService {
       sessionId,
       url: request.url,
       elapsed: new Date().getTime() - startTime,
-      statusCode: statusCode,
-      responseHeaders: responseHeaders,
-      responseData: this.toDisplayBody(response, data),
-      responseBodySize: this.bodyBytes(data),
+      statusCode: prepared.statusCode,
+      responseHeaders: prepared.headers,
+      responseData: this.toDisplayBody(response, prepared.data),
+      responseBodySize: prepared.bytes,
       isMock: true,
       mock: meta,
     })
     this.pushService.sendProxyMessage(uid, pushed)
-    return { matched: true, response: { statusCode, headers: responseHeaders, data, delay: effectiveDelay }, meta }
+    return {
+      matched: true,
+      response: { statusCode: prepared.statusCode, headers: prepared.headers, data: prepared.data, delay: effectiveDelay },
+      meta,
+    }
   }
 
   /** 当前生效规则：本会话显式选择优先，尚未选择过时回退到上次持久化的启用规则 */
@@ -138,27 +149,53 @@ export class MockService {
     }
   }
 
-  /** 变体/基础响应里的 body 转为 Express send 可用的值 */
-  private resolveBody(response: ProxyMock.MockResponseDef): any {
-    if (response.body == null || response.body === '') return null
+  /**
+   * 命中后需要的状态码、响应头、响应体与字节数都只随响应定义变化。同一条记录会被反复命中，
+   * 按响应定义缓存一次：JSON 只解析一次、二进制只解码一次、响应头只清洗一次，
+   * 大响应体上省掉每次命中都要重做的整段开销。
+   */
+  private prepareResponse(response: ProxyMock.MockResponseDef): PreparedResponse {
+    const cached = PREPARED_RESPONSE_CACHE.get(response)
+    if (cached != null) return cached
+
+    const prepared: PreparedResponse = {
+      statusCode: this.statusCodeOf(response.statusCode),
+      headers: sanitizeResponseHeaders(response.headers),
+      ...this.resolveBody(response),
+    }
+    PREPARED_RESPONSE_CACHE.set(response, prepared)
+    return prepared
+  }
+
+  /** 失败请求的 statusCode 可能是 -100 或空值，非法状态码会让 Express 直接抛 RangeError */
+  private statusCodeOf(value: any): number {
+    const raw = Number(value)
+    return Number.isInteger(raw) && raw >= 100 && raw <= 599 ? raw : 200
+  }
+
+  /** 变体/基础响应里的 body 转为 Express send 可用的值，并给出与 `JSON.stringify` 一致的字节数 */
+  private resolveBody(response: ProxyMock.MockResponseDef): { data: any, bytes: number } {
+    const body = response.body
+    if (body == null || body === '') return { data: null, bytes: 0 }
     if (response.bodyEncoding === 'base64' || response.bodyType === 'binary') {
-      return Buffer.from(response.body, 'base64')
+      const data = Buffer.from(body, 'base64')
+      return { data, bytes: data.length }
     }
     if (response.bodyType === 'json') {
       try {
-        return JSON.parse(response.body)
+        const data = JSON.parse(body)
+        return { data, bytes: this.serializedBytes(data) }
       } catch (err) {
         // 非法 JSON 允许保存（用于测试异常解析），按原文返回
-        return response.body
+        return { data: body, bytes: Buffer.byteLength(body) }
       }
     }
-    return response.body
+    return { data: body, bytes: Buffer.byteLength(body) }
   }
 
-  /** 响应体的实际字节数：与 Express send 的序列化口径一致 */
-  private bodyBytes(data: any): number {
+  /** 与 Express send 对对象的序列化口径一致 */
+  private serializedBytes(data: any): number {
     if (data == null) return 0
-    if (Buffer.isBuffer(data)) return data.length
     return Buffer.byteLength(typeof data === 'string' ? data : JSON.stringify(data))
   }
 

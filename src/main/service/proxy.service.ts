@@ -27,6 +27,54 @@ function nowMono(): number {
   return performance.now()
 }
 
+// 逐跳头判定在每条请求与响应上都会走到，集合只建一次，转发与回写两侧共用
+const HOP_BY_HOP_SET = new Set(HOP_BY_HOP_HEADERS)
+// 发往上游时固定丢弃的头：逐跳头 + 主机、长度与 Mock 控制头
+const UPSTREAM_SKIP_BASE = new Set([
+  ...HOP_BY_HOP_HEADERS, 'host', 'content-length', MOCK_HOST_HEADER, MOCK_UID_HEADER,
+])
+
+// 字符集声明解析在每条响应上都会走到，正则只编译一次
+const CHARSET_REG = /charset\s*=\s*"?([^;"\s]+)/i
+
+/** 大多数请求/响应只有一块数据：单块直接沿用，省掉一次整段拷贝 */
+function concatChunks(chunks: Buffer[]): Buffer {
+  if (chunks.length === 0) return Buffer.alloc(0)
+  return chunks.length === 1 ? chunks[0] : Buffer.concat(chunks as unknown as Uint8Array[])
+}
+
+interface ResolvedBase {
+  protocol: string
+  hostname: string
+  port: string | number
+  host: string
+  basePath: string
+}
+
+const TARGET_CACHE_LIMIT = 64
+// 目标基址在同一个数据源上会被每条请求反复使用：按基址串缓存解析结果，省掉每次 `new URL`
+const TARGET_CACHE = new Map<string, ResolvedBase>()
+
+function resolveBase(base: string): ResolvedBase {
+  const cached = TARGET_CACHE.get(base)
+  if (cached != null) return cached
+
+  const url = toAbsoluteTarget(base, ['http:', 'https:'])
+  const resolved: ResolvedBase = {
+    protocol: url.protocol,
+    hostname: url.hostname.replace(/^\[(.*)\]$/, '$1'),
+    port: url.port || (url.protocol === 'https:' ? 443 : 80),
+    host: url.host,
+    basePath: stripTrailingSlash(url.pathname),
+  }
+  if (TARGET_CACHE.size >= TARGET_CACHE_LIMIT) {
+    const oldest = TARGET_CACHE.keys().next().value
+    if (oldest != null) TARGET_CACHE.delete(oldest)
+  }
+  TARGET_CACHE.set(base, resolved)
+  return resolved
+}
+
 interface TimingState {
   reused: boolean
   tUp: number // 调用 transport.request 的时刻
@@ -157,7 +205,7 @@ export class ProxyService {
     }
 
     let requestData = null
-    if (req.method.toLocaleLowerCase() === 'get' && Object.keys(req.query).length > 0) {
+    if (req.method.toLowerCase() === 'get' && Object.keys(req.query).length > 0) {
       requestData = req.query
     }
 
@@ -208,7 +256,7 @@ export class ProxyService {
       for (const name of Object.keys(headers)) {
         const key = name.toLowerCase()
         if (!isHeaderName(key)) continue
-        if (HOP_BY_HOP_HEADERS.includes(key)) continue
+        if (HOP_BY_HOP_SET.has(key)) continue
         // mock 数据已解码，不能再透传压缩/长度相关头
         if (key === 'content-length' || key === 'content-encoding') continue
         const value = headers[name]
@@ -370,11 +418,11 @@ export class ProxyService {
         url: req.url,
         method: req.method,
         headers: req.headers,
-        requestData: req.method.toLocaleLowerCase() === 'get' && Object.keys(req.query).length > 0
+        requestData: req.method.toLowerCase() === 'get' && Object.keys(req.query).length > 0
           ? req.query : null,
         requestBodySize: size,
         data: collected > 0
-          ? this.recordBodyPreview(req, Buffer.concat(chunks as unknown as Uint8Array[]), size)
+          ? this.recordBodyPreview(req, concatChunks(chunks), size)
           : null,
       }))
     })
@@ -436,7 +484,7 @@ export class ProxyService {
         elapsed: Math.round(endMono - startMono),
         statusCode: status,
         responseHeaders: headers ?? null,
-        responseData: this.formatRecordData(Buffer.concat(chunks as unknown as Uint8Array[]), headers, truncated, received),
+        responseData: this.formatRecordData(concatChunks(chunks), headers, truncated, received),
         responseBodySize: received,
         isMock: false,
         mock: this.missMeta(miss),
@@ -488,7 +536,8 @@ export class ProxyService {
       if (req.httpVersionMajor < 2 && upstreamResp.statusMessage) resp.statusMessage = upstreamResp.statusMessage
       resp.statusCode = status
       for (const name in headers) {
-        if (skip.has(name.toLowerCase())) continue
+        // Node 已把上游响应头名统一转成小写，skip 里的名字同样是小写，无需再转换一次
+        if (skip.has(name)) continue
         const value = headers[name]
         if (value != null) resp.setHeader(name, value as any)
       }
@@ -557,22 +606,19 @@ export class ProxyService {
     // 不能用代理自身的 host 兜底，否则会转发给自己，客户端只能拿到代理页面 404
     if (base == null || base.length === 0) throw new Error('missing x-mock-host header')
     // 裸 host（无协议）按原始逻辑走 http，不能沿用代理侧的 https
-    const url = toAbsoluteTarget(base, ['http:', 'https:'])
-    const basePath = stripTrailingSlash(url.pathname)
+    const target = resolveBase(base)
     return {
-      protocol: url.protocol,
-      hostname: url.hostname.replace(/^\[(.*)\]$/, '$1'),
-      port: url.port || (url.protocol === 'https:' ? 443 : 80),
-      path: basePath + (req.url.startsWith('/') ? req.url : `/${req.url}`),
-      host: url.host,
+      protocol: target.protocol,
+      hostname: target.hostname,
+      port: target.port,
+      path: target.basePath + (req.url.startsWith('/') ? req.url : `/${req.url}`),
+      host: target.host,
     }
   }
 
   private buildUpstreamHeaders(req: Request, rawBody: Buffer | undefined, host: string): http.OutgoingHttpHeaders {
-    const skip = new Set([
-      ...HOP_BY_HOP_HEADERS, ...splitConnectionTokens(req.headers['connection']),
-      'host', 'content-length', MOCK_HOST_HEADER, MOCK_UID_HEADER,
-    ])
+    // Connection 里显式声明的逐跳头通常不超过一个，用列表判等即可，不必为此重建一份 Set
+    const connectionTokens = splitConnectionTokens(req.headers['connection'])
 
     const headers: http.OutgoingHttpHeaders = {}
     for (let i = 0; i < req.rawHeaders.length; i += 2) {
@@ -580,7 +626,7 @@ export class ProxyService {
       const key = name.toLowerCase()
       // http2 伪头（:method/:path/:scheme/:authority）不是合法 HTTP/1.1 头，必须丢弃
       if (key.startsWith(':') || !isHeaderName(key)) continue
-      if (skip.has(key)) continue
+      if (UPSTREAM_SKIP_BASE.has(key) || connectionTokens.includes(key)) continue
       const value = req.rawHeaders[i + 1]
       const existing = headers[key]
       if (existing == null) headers[key] = value
@@ -602,7 +648,12 @@ export class ProxyService {
   }
 
   private skipResponseHeaders(headers: http.IncomingHttpHeaders): Set<string> {
-    return new Set([...HOP_BY_HOP_HEADERS, ...splitConnectionTokens(headers['connection'])])
+    const connectionTokens = splitConnectionTokens(headers['connection'])
+    // 没有额外逐跳头时直接用共享集合，避免每条响应都新建一份
+    if (connectionTokens.length === 0) return HOP_BY_HOP_SET
+    const skip = new Set(HOP_BY_HOP_SET)
+    for (const token of connectionTokens) skip.add(token)
+    return skip
   }
 
   private formatRecordData(data: any, headers: any, truncated = false, totalBytes?: number): string {
@@ -675,7 +726,7 @@ export class ProxyService {
   }
 
   private decodeText(body: Buffer, contentType: string): string {
-    const charset = /charset\s*=\s*"?([^;"\s]+)/i.exec(contentType)?.[1]?.trim().toLowerCase()
+    const charset = CHARSET_REG.exec(contentType)?.[1]?.trim().toLowerCase()
     if (charset && charset !== 'utf-8' && charset !== 'utf8') {
       try {
         return new TextDecoder(charset).decode(body)
@@ -737,7 +788,7 @@ export class ProxyService {
       })
       req.on('end', () => {
         if (tooLarge) return
-        resolve(size > 0 ? Buffer.concat(chunks as unknown as Uint8Array[]) : undefined)
+        resolve(size > 0 ? concatChunks(chunks) : undefined)
       })
       req.on('error', reject)
     })

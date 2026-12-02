@@ -15,27 +15,8 @@ function isLiveSocket(record: RecordItem): boolean {
   return isSocket(record) && record.wsPhase !== 'close'
 }
 
-function isFiltered(record: RecordItem, types: string[], keyword: string): boolean {
-  if (record.type == ProxyMock.ProxyType.REQUEST_START ||
-    record.type == ProxyMock.ProxyType.REQUEST_END) {
-    return types.indexOf(String(ProxyMock.ProxyType.REQUEST)) == -1 ||
-      String((record as ProxyMock.ProxyRequestRecord).url ?? '').indexOf(keyword) == -1
-  }
-
-  if (isSocket(record)) {
-    return types.indexOf(String(record.type)) == -1 ||
-      (keyword.length > 0 && String(record.url ?? '').indexOf(keyword) == -1)
-  }
-
-  if (record.type == ProxyMock.ProxyType.STATISTICS) {
-    return types.indexOf(String(record.type)) == -1
-  }
-
-  if (record.type !== ProxyMock.ProxyType.STATISTICS && keyword.length > 0) {
-    return String((record as ProxyMock.ProxyRequestRecord).url ?? '').indexOf(keyword) == -1
-  }
-
-  return false
+function urlMatches(url: unknown, keyword: string): boolean {
+  return String(url ?? '').indexOf(keyword) != -1
 }
 
 export const ProxyRecordStore = defineStore('ProxyRecords', {
@@ -52,12 +33,31 @@ export const ProxyRecordStore = defineStore('ProxyRecords', {
   getters: {
     // 过滤只影响展示，原始记录保留，清空关键字后可以恢复
     visibleRecords(state): RecordItem[] {
-      const types = state.proxyTypes.map(it => String(it))
+      const types = state.proxyTypes
       const keyword = String(state.filterKeyword ?? '')
+      const hasKeyword = keyword.length > 0
+      // 勾选项在每次重算里先折算成布尔标记：记录条数 × 每条多次 indexOf 变成每条一次判空
+      const showRequest = types.indexOf(String(ProxyMock.ProxyType.REQUEST)) != -1
+      const showSocket = types.indexOf(String(ProxyMock.ProxyType.SOCKET)) != -1
+      const showStatistics = types.indexOf(String(ProxyMock.ProxyType.STATISTICS)) != -1
+
       const result: RecordItem[] = []
       for (let i = state.order.length - 1; i >= 0; i--) {
         const record = state.records.get(state.order[i])
-        if (record == null || isFiltered(record, types, keyword)) continue
+        if (record == null) continue
+
+        if (record.type == ProxyMock.ProxyType.REQUEST_START
+          || record.type == ProxyMock.ProxyType.REQUEST_END) {
+          // 请求记录的关键字为空时 indexOf('') 恒为 0，与原先只判勾选一致
+          if (!showRequest || !urlMatches((record as ProxyMock.ProxyRequestRecord).url, keyword)) continue
+        } else if (isSocket(record)) {
+          if (!showSocket || (hasKeyword && !urlMatches(record.url, keyword))) continue
+        } else if (record.type == ProxyMock.ProxyType.STATISTICS) {
+          if (!showStatistics) continue
+        } else if (hasKeyword && !urlMatches((record as ProxyMock.ProxyRequestRecord).url, keyword)) {
+          continue
+        }
+
         result.push(record)
       }
       // Socket 连接始终排在最前

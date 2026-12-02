@@ -1,7 +1,7 @@
 <template>
   <van-config-provider :theme="commonStore.theme" :theme-vars="commonStore.themeVars" theme-vars-scope="global"
     class="full-row">
-    <div class="drag-bar" v-if="!isWeb"></div>
+    <div class="drag-bar" v-if="!isWeb" :class="{ 'drag-bar-raised': titleBarMasked }"></div>
 
     <router-view class="biz-content" v-slot="{ Component, route }">
       <transition name="fade" mode="out-in" v-if="canRender">
@@ -23,7 +23,7 @@
 <script lang="ts" setup>
 import { LocalServerConfig } from '@shared'
 import { showLoadingToast, type ToastWrapperInstance } from 'vant'
-import { defineAsyncComponent, onMounted, ref } from 'vue'
+import { defineAsyncComponent, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import GlobalTooltip from './pages/components/GlobalTooltip.vue'
@@ -49,6 +49,37 @@ const offset = ref({
   y: window.innerHeight - 150
 })
 
+// Windows 的窗口控制按钮由系统绘制在网页之上，弹框遮罩盖不住右上角那块原生区域，
+// 只能把这层状态告诉主进程，让覆盖层一起压暗。Vant 的遮罩统一是 .van-overlay。
+let maskObserver: MutationObserver | null = null
+let maskRaf = 0
+const titleBarMasked = ref(false)
+
+function hasVisibleOverlay() {
+  const overlays = document.querySelectorAll('.van-overlay')
+  for (const el of Array.from(overlays)) {
+    const style = getComputedStyle(el)
+    if (style.display === 'none' || style.visibility === 'hidden') continue
+    // 元素自身 display 不是 none，但祖先可能是 display:none（关掉的 popup），
+    // 此时 getClientRects 为空；只看 display 会把关闭的弹框也算成有遮罩。
+    // 不看 opacity：淡入首帧、淡出尾帧的 opacity 会是 0，但这两段正是遮罩应该算数的时候。
+    if (el.getClientRects().length === 0) continue
+    return true
+  }
+  return false
+}
+
+function syncTitleBarMask() {
+  if (maskRaf) return
+  maskRaf = requestAnimationFrame(() => {
+    maskRaf = 0
+    const masked = hasVisibleOverlay()
+    if (masked === titleBarMasked.value) return
+    titleBarMasked.value = masked
+    window.mainApi?.setTitleBarMask(masked)
+  })
+}
+
 async function onConfigReady(config?: LocalServerConfig) {
   await commonStore.init(config)
   i18n.locale.value = commonStore.lang
@@ -73,10 +104,24 @@ onMounted(async () => {
   window.mainApi?.onOpenOnboarding(() => router.push('/onboarding'))
 
   if (window.mainApi) {
+    maskObserver = new MutationObserver(syncTitleBarMask)
+    maskObserver.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['style', 'class']
+    })
+    syncTitleBarMask()
     window.mainApi.getBizConfig(onConfigReady)
   } else {
     await onConfigReady()
   }
+})
+
+onBeforeUnmount(() => {
+  if (maskRaf) cancelAnimationFrame(maskRaf)
+  maskObserver?.disconnect()
+  maskObserver = null
 })
 
 function onOpenDebugPanel() {
@@ -167,6 +212,13 @@ function onOpenDebugPanel() {
   pointer-events: auto;
   -webkit-app-region: drag;
   z-index: 1;
+}
+
+/* 弹框遮罩（.van-overlay，z-index 2000）铺上来后会盖住拖拽条，窗口在弹框期间动不了：
+   把这一条提到遮罩之上，拖拽照旧。顶部这 32px 本来就不承载页面交互，代价只是
+   它不再算作遮罩区域，点这里不会关闭弹框。 */
+.drag-bar-raised {
+  z-index: 9999;
 }
 
 .rule-mgr-cell-value {

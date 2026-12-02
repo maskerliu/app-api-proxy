@@ -617,6 +617,7 @@ export default {
       ignoreKey: '忽略该参数',
       loosen: '放宽为宽松',
       editRecord: '编辑该记录',
+      viewDetail: '查看诊断',
       copy: '复制诊断',
       copied: '诊断信息已复制',
       copyFailed: '复制失败，请稍后重试',
@@ -647,17 +648,11 @@ export default {
       toggleFailed: '切换Mock状态失败',
       ruleMissing: '启用的场景不存在，请重新选择'
     },
-    hit: {
-      title: 'Mock 命中',
-      variant: '变体',
-      record: '命中记录',
-      conditions: '匹配条件',
-      open: '查看',
-      tighten: '收紧匹配',
-      ignored: '已忽略 {count} 个动态参数',
-      orderingValue: '排序依据：{value}',
-      elapsed: '耗时 {ms}ms',
-      degraded: '该记录尚未完成匹配迁移，解释可能不完整'
+    status: {
+      hit: '命中',
+      miss: '未命中',
+      hitTip: 'Mock 命中，点击打开对应记录',
+      missTip: 'Mock 未命中，点击查看诊断'
     }
   },
   settings: {

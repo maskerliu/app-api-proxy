@@ -59,20 +59,8 @@
 
       <van-row :wrap="false" class="msg-body">
         <OverlayScrollbarsComponent class="msg-list" :options="scrollOptions" :events="msgListEvents" defer>
-          <div v-for="frame in filteredFrames" :key="frame.seq" class="list-row msg-row mono"
-            :class="{ 'is-selected': frame.seq === selectedSeq }" @click="selectedSeq = frame.seq">
-            <span class="msg-time num" v-tip="`${frame.at} ms`">{{ formatFrameOffset(frame.at) }}</span>
-            <span class="msg-dir"><i class="iconfont dir-icon" :class="dirIcon(frame.dir)"></i></span>
-            <span class="msg-opcode num">{{ frame.opcode }}</span>
-            <span class="msg-preview truncate" v-tip="framePreview(frame)">{{ framePreview(frame) }}</span>
-            <van-tag v-if="frame.truncated" plain type="warning" class="msg-tag">
-              {{ $t('proxy.socket.truncated') }}
-            </van-tag>
-            <span class="msg-size num">{{ formatBytes(frame.size) }}</span>
-          </div>
-          <div v-if="filteredFrames.length === 0" class="msg-empty hint">
-            {{ $t(frames.length === 0 ? 'proxy.socket.noFrames' : 'proxy.socket.noMatch') }}
-          </div>
+          <socket-frame-list :rows="frameRows" :selected-seq="selectedSeq" :empty-text="framesEmptyText"
+            :scroll-top="viewportScrollTop" :viewport-height="viewportHeight" @select="onSelectFrame" />
         </OverlayScrollbarsComponent>
 
         <div class="msg-detail">
@@ -127,6 +115,7 @@ import { toKeyValueEntries } from '../../common/headerUtil'
 import { scrollOptions } from '../../common/scroll'
 import MiniSelect from '../components/MiniSelect.vue'
 import VueAceEditor from '../components/VueAceEditor.vue'
+import SocketFrameList from './SocketFrameList.vue'
 import { dirIcon, frameCategory, frameContent, framePreview, socketStatsOf, socketStatusOf } from './socket'
 
 const props = defineProps({
@@ -149,6 +138,9 @@ const now = ref(Date.now())
 // 真正滚得动的是 OverlayScrollbars 自己的 viewport 节点，且 defer 初始化之前不存在，
 // 只能从实例事件里取；组件重建时 destroyed/initialized 会成对走一遍，不会留下过期节点
 let listViewport: HTMLElement | null = null
+// 帧列表按可视窗口渲染，滚动位置与视口高度由 OverlayScrollbars 实例回传
+const viewportScrollTop = ref(0)
+const viewportHeight = ref(0)
 let tickTimer: ReturnType<typeof setInterval>
 
 const socket = computed(() => props.record as ProxyMock.SocketRecord)
@@ -207,6 +199,26 @@ const filteredFrames = computed(() => {
 const selectedFrame = computed(() =>
   selectedSeq.value == null ? null : frames.value.find(it => it.seq === selectedSeq.value) ?? null)
 
+// 行文案只为筛选结果算一次：每秒计时触发的重渲染不再逐行调用格式化函数，
+// 列表本身抽成子组件后也不会跟着重渲染
+const frameRows = computed(() => filteredFrames.value.map(frame => ({
+  seq: frame.seq,
+  atTip: `${frame.at} ms`,
+  timeText: formatFrameOffset(frame.at),
+  dirClass: dirIcon(frame.dir),
+  opcode: frame.opcode,
+  preview: framePreview(frame),
+  truncated: frame.truncated === true,
+  sizeText: formatBytes(frame.size),
+})))
+
+const framesEmptyText = computed(() =>
+  t(frames.value.length === 0 ? 'proxy.socket.noFrames' : 'proxy.socket.noMatch'))
+
+function onSelectFrame(seq: number) {
+  selectedSeq.value = seq
+}
+
 const frameText = computed(() => {
   const frame = selectedFrame.value
   if (frame == null) return ''
@@ -254,6 +266,8 @@ function scrollToBottom() {
   void nextTick(() => {
     if (listViewport == null) return
     listViewport.scrollTop = listViewport.scrollHeight
+    viewportScrollTop.value = listViewport.scrollTop
+    viewportHeight.value = listViewport.clientHeight
     atBottom.value = true
     seenSeq.value = lastSeq.value
   })
@@ -264,10 +278,16 @@ function scrollToBottom() {
 const msgListEvents: EventListeners = {
   initialized: (instance) => {
     listViewport = instance.elements().viewport
+    viewportHeight.value = listViewport.clientHeight
     // 挂载时那次 scrollToBottom 面对的是尚未初始化的列表，这里补一次才贴得住
     if (atBottom.value) void scrollToBottom()
   },
-  scroll: (instance) => syncBottom(instance.elements().viewport),
+  scroll: (instance) => {
+    const viewport = instance.elements().viewport
+    viewportScrollTop.value = viewport.scrollTop
+    viewportHeight.value = viewport.clientHeight
+    syncBottom(viewport)
+  },
   destroyed: () => { listViewport = null },
 }
 
@@ -465,66 +485,6 @@ onUnmounted(() => {
   min-height: 200px;
   border-right: 1px solid var(--van-border-color);
   background: var(--van-background);
-}
-
-.msg-row {
-  display: flex;
-  align-items: center;
-  gap: var(--app-sp-tight);
-  height: calc(var(--van-font-size-sm) * 2.2);
-  padding: 0 var(--app-sp-md);
-  font-size: var(--van-font-size-sm);
-  color: var(--van-text-color-2);
-}
-
-/* 选中态与 hover 读 global.css 的 .list-row：原先这里是实心主色 + 整行反白，
-   要逐个点子元素的颜色才能压住，方向图标也跟着失色；换成淡底后这些覆盖一条都不需要。 */
-
-/* 时间/类型/字节三列是次要信息，宽度按字号比例给足等宽字符数，既列对齐又跟随字号缩放 */
-.msg-time,
-.msg-opcode,
-.msg-size {
-  flex: none;
-  color: var(--van-text-color-2);
-}
-
-.msg-time {
-  width: calc(var(--van-font-size-sm) * 4.6);
-  text-align: right;
-}
-
-.msg-opcode {
-  /* 最长 opcode 是 "binary"（6 字 × 0.55em = 3.3em），3.7em 留到 6.7 字，不让末字压出列宽 */
-  width: calc(var(--van-font-size-sm) * 3.7);
-}
-
-.msg-size {
-  width: calc(var(--van-font-size-sm) * 5);
-  text-align: right;
-}
-
-.msg-dir {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-  /* 图标 1em（.dir-icon 走 font-size:inherit，不再是 iconfont 写死的 16px），1.2em 刚好包住 */
-  width: calc(var(--van-font-size-sm) * 1.2);
-}
-
-.msg-preview {
-  flex: 1 1 auto;
-  min-width: 0;
-  color: var(--van-text-color);
-}
-
-.msg-tag {
-  flex: none;
-}
-
-.msg-empty {
-  padding: 24px 12px;
-  text-align: center;
 }
 
 .msg-detail {

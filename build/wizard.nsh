@@ -1350,7 +1350,17 @@ FunctionEnd
 Function WizFinishPre
   ; 进最后一页时 NSIS 又显示一遍原生 chrome；皮肤那几枚句柄还立着，扫一遍把它们藏回去
   Call WizSweepNative
-  !insertmacro StartApp
+  # 不能 !insertmacro StartApp：common.nsh 的 StartApp 宏体第一行是 Var /GLOBAL startAppArgs，
+  # 而单 pass 里 installSection.nsh 的静默/强制启动分支已经展开过一次 doStartApp→StartApp，
+  # 宏再展开一次就是变量重复声明，makensis 直接报 variable "startAppArgs" already declared。
+  # 模板的交互式完成页同样不插这个宏，它自带的 Function StartApp 把这四行平展开
+  # （见 assistedInstaller.nsh），这里照抄；$1 只在 Quit 前用，不占安装页的寄存器。
+  ${if} ${isUpdated}
+    StrCpy $1 "--updated"
+  ${else}
+    StrCpy $1 ""
+  ${endif}
+  ${StdUtils.ExecShellAsUser} $0 "$launchLink" "open" "$1"
   Quit
 FunctionEnd
 
