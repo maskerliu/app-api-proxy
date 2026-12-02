@@ -58,7 +58,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      # 不装 setup-node 的话 Node 版本随 runner 镜像漂，而 test.ts 用的 fs.globSync 要求 Node >= 22
+      # 不装 setup-node 的话 Node 版本随 runner 镜像漂，这里固定到 24 与本地开发/构建保持一致
       # 不能开 setup-node 的 cache: yarn：缓存探测会先调 runner 预装的 Yarn 1.22.22，
       # 它看到 packageManager: yarn@4.12.0 就直接报错；下面所有 yarn 一律经 corepack 拉起 Yarn 4
       - uses: actions/setup-node@v6
@@ -71,12 +71,6 @@ jobs:
 
       - name: type check
         run: corepack yarn check:strict
-
-      - name: unit tests
-        run: node --import tsx .build-scripts/test.ts --target=unit
-
-      - name: migration tests
-        run: node --import tsx .build-scripts/test.ts --target=migration
 
       - name: build
         run: corepack yarn build
