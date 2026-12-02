@@ -321,7 +321,7 @@
     {
       "id": "rule_seed0000-0000-4000-8000-000000000003",
       "name": "Header 条件全档",
-      "desc": "Header 条件五种运算符各一条，另含 host 参与匹配的固定域名记录",
+      "desc": "Header 条件 equals/regex/exists/notExists 各一条、多条件并存与 host 参与匹配（ignore 仅 Query 侧支持）",
       "createdAt": 1795990200000,
       "updatedAt": 1795990200000,
       "records": [
@@ -395,15 +395,18 @@
         },
         {
           "id": "rec_seed0003-0000-4000-8000-000000000005",
-          "name": "Header ignore 行",
+          "name": "Header 多条件并存",
           "match": {
             "version": 1, "level": "custom", "method": "GET", "host": "",
-            "pathType": "exact", "path": "/seed/header/ignore", "pathIgnoreCase": false, "ignoreTrailingSlash": true,
+            "pathType": "exact", "path": "/seed/header/multi", "pathIgnoreCase": false, "ignoreTrailingSlash": true,
             "query": { "mode": "ignore", "conditions": [], "allowExtra": true, "multiValue": "any" },
-            "headers": { "conditions": [ { "name": "x-request-id", "op": "ignore", "value": "", "ignoreCase": false, "source": "migration" } ] },
+            "headers": { "conditions": [
+              { "name": "x-tenant", "op": "equals", "value": "acme", "ignoreCase": false, "source": "migration" },
+              { "name": "x-trace", "op": "exists", "value": "", "ignoreCase": false, "source": "migration" }
+            ] },
             "body": { "mode": "ignore" },
             "priority": null, "enabled": true,
-            "derivation": { "source": "migration", "autoIgnoredKeys": ["x-request-id"], "suggestions": [], "pathParameterized": false, "analyzedAt": 1795990250000 },
+            "derivation": { "source": "migration", "autoIgnoredKeys": [], "suggestions": [], "pathParameterized": false, "analyzedAt": 1795990250000 },
             "parameterizedSegmentIndex": null
           },
           "response": { "statusCode": 200, "headers": { "content-type": "application/json;charset=UTF-8" }, "body": "{\"code\":0,\"data\":{\"ignoreHeader\":true}}", "bodyType": "json", "delayMs": 0 },
