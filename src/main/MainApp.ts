@@ -1,7 +1,7 @@
 import { exec } from 'child_process'
 import {
   app, BrowserWindow, BrowserWindowConstructorOptions,
-  globalShortcut, ipcMain, Menu, nativeTheme, session, Tray
+  globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, session, Tray
 } from 'electron'
 import fs from 'original-fs'
 import os from 'os'
@@ -17,6 +17,7 @@ const VUE_PLUGIN = os.platform() == 'darwin' ? '/Users/chris/Downloads/vue-devto
 
 export default class MainApp {
   private mainWindow: BrowserWindow = null
+  private devToolsWin: BrowserWindow = null
   private tray: Tray = null
   private winURL: string = IS_DEV ? `${BUILD_CONFIG.protocol}://localhost:9080` : `file://${__dirname}/index.html`
   private staticDir: string
@@ -68,6 +69,12 @@ export default class MainApp {
     })
 
     app.on('ready', async () => {
+      // dev 下跑的是裸 Electron.app，BrowserWindow 的 icon 在 mac 上被忽略，Dock 只能运行时覆盖。
+      // 用 icon-mac.png（tools/gen-mac-icon.cjs 按 Apple 网格留边重排版）；nativeImage 不解 icns，喂了是空图
+      if (IS_DEV && os.platform() === 'darwin') {
+        app.dock.setIcon(nativeImage.createFromPath(path.join(this.staticDir, 'icon-mac.png')))
+      }
+
       globalShortcut.register('CommandOrControl+q', () => {
         app.quit()
       })
@@ -188,8 +195,37 @@ export default class MainApp {
     this.mainWindow.on('ready-to-show', () => {
       this.mainWindow.show()
       this.mainWindow.focus()
-      if (IS_DEV) this.mainWindow.webContents.openDevTools({ mode: 'detach', activate: false })
+      if (IS_DEV) this.openDevTools()
     })
+  }
+
+  // detach 的 devtools 是 Chromium 原生窗口，不在 BrowserWindow.getAllWindows() 里也没有尺寸入口；
+  // 用 setDevToolsWebContents 把它装进自建的固定大小窗口托管
+  private openDevTools() {
+    const wc = this.mainWindow.webContents
+    if (this.devToolsWin == null || this.devToolsWin.isDestroyed()) {
+      this.devToolsWin = new BrowserWindow({
+        width: 980,
+        height: 620,
+        show: false,
+        title: `DevTools - ${APP_NAME}`,
+        webPreferences: { sandbox: true }
+      })
+      wc.setDevToolsWebContents(this.devToolsWin.webContents)
+      // 快捷键手动重开 devtools 时也走这对事件，把托管窗口带回来/收下去
+      wc.on('devtools-opened', () => {
+        if (this.devToolsWin != null && !this.devToolsWin.isDestroyed()) this.devToolsWin.show()
+      })
+      wc.on('devtools-closed', () => {
+        if (this.devToolsWin != null && !this.devToolsWin.isDestroyed()) this.devToolsWin.hide()
+      })
+      this.devToolsWin.on('closed', () => {
+        this.devToolsWin = null
+        if (!wc.isDestroyed()) wc.closeDevTools()
+      })
+    }
+    this.devToolsWin.show()
+    wc.openDevTools({ mode: 'detach', activate: false })
   }
 
   private createTrayMenu() {
