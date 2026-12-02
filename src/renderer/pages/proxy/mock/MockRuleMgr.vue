@@ -105,9 +105,9 @@
       </van-col>
     </van-row>
     <van-row class="mgr-body">
-      <van-col class="record-pane">
-        <van-row class="record-pane-head" align="center" justify="space-between" :wrap="false">
-          <span class="record-pane-title">{{ $t('mock.records') }}</span>
+      <van-col class="record-panel">
+        <van-row class="record-panel-head" align="center" justify="space-between" :wrap="false">
+          <span class="record-panel-title">{{ $t('mock.records') }}</span>
           <van-icon name="plus" class="icon-action action-glyph"
             :class="curRule._id == null ? 'action-glyph--disabled' : 'action-glyph--primary'"
             @click="curRule._id != null && addRecord()" />
@@ -126,7 +126,7 @@
           :class="{ 'is-reject': curRule.limitState.reject }" :text="curRule.limitState.reject
             ? $t('mock.list.limitReject', { count: curRule.limitState.count, limit: MOCK_RECORD_REJECT_LIMIT })
             : $t('mock.list.limitWarn', { count: curRule.limitState.count })" />
-        <RecordListPane ref="recordListRef" :rule-id="curRule._id" :record-rows="recordRows"
+        <RecordListPanel ref="recordListRef" :rule-id="curRule._id" :record-rows="recordRows"
           :record-total="recordTotal" :record-loading="recordLoading" :record-has-more="recordHasMore"
           :is-new="isNew" :draft="draft" :cur-record-id="curRecordId" :flash-record-id="flashRecordId"
           :warning-title="warningTitle" @select="onRecordSelected" @delete="onRecordDelete"
@@ -194,14 +194,14 @@ import MiniSelect from '../../components/MiniSelect.vue'
 import MockExportDialog from './MockExportDialog.vue'
 import MockImportDialog from './MockImportDialog.vue'
 import MockRecordEditor from './MockRecordEditor.vue'
-import RecordListPane from './RecordListPane.vue'
+import RecordListPanel from './RecordListPanel.vue'
 import RuleSearchPopover from './RuleSearchPopover.vue'
 import { useRuleMgr } from './useRuleMgr'
 
 // 搜索框、记录列表与编辑器都是模板里的 DOM 引用，实例留在组件里；
 // 宽度测量与滚动定位这类直接读 DOM 的逻辑也一并留在这里。
 const searchBox = ref<HTMLElement>()
-const recordListRef = ref<InstanceType<typeof RecordListPane>>()
+const recordListRef = ref<InstanceType<typeof RecordListPanel>>()
 const recordEditorRef = ref<InstanceType<typeof MockRecordEditor>>()
 const recordListWidth = ref<number>(0)
 const searchWidth = ref<number>(0)
@@ -321,13 +321,13 @@ watch(recordListWidth, () => nextTick(updateSearchWidth))
 }
 
 .rule-search-col {
-  /* 两颗「+」要落在同一条竖线上。记录标题行那枚的字形离 pane 右缘「标题行 padding(1.5md) + 热区(sp-tight)」，
-     输入框里这枚离列右缘「输入框 padding(sp-lg) + 热区(sp-tight)」，而列左缘又比 pane 左缘先让出 1 个沟道；
+  /* 两颗「+」要落在同一条竖线上。记录标题行那枚的字形离面板右缘「标题行 padding(1.5md) + 热区(sp-tight)」，
+     输入框里这枚离列右缘「输入框 padding(sp-lg) + 热区(sp-tight)」，而列左缘又比面板左缘先让出 1 个沟道；
      两头相等解出的差就是下面这条 inset（离线量得 md11 收 4.91px、md14 收 7.61px，随字号缩放，所以不是常数）。
      热区那半对两边都是 sp-tight，自己抵掉了，留在算式里的只有 padding 与沟道。 */
   --rule-search-plus-inset: calc(var(--van-font-size-md) * 1.5 - var(--app-sp-lg) - var(--app-card-gutter));
   flex: none;
-  /* 宽度由记录列表实测值内联覆盖，这里只作首帧兜底：列表卡片宽（pane 宽减左右外边距）再让出上面那点 inset */
+  /* 宽度由记录列表实测值内联覆盖，这里只作首帧兜底：列表卡片宽（面板宽减左右外边距）再让出上面那点 inset */
   width: calc(var(--app-record-pane-width) - var(--app-card-gutter) * 2 - var(--rule-search-plus-inset));
   /* 与右侧两行高度的规则信息居中对齐 */
   display: flex;
@@ -355,7 +355,7 @@ watch(recordListWidth, () => nextTick(updateSearchWidth))
   flex-wrap: nowrap;
 }
 
-.record-pane {
+.record-panel {
   display: flex;
   flex-direction: column;
   width: var(--app-record-pane-width);
@@ -364,14 +364,14 @@ watch(recordListWidth, () => nextTick(updateSearchWidth))
   min-height: 0;
 }
 
-.record-pane-head {
+.record-panel-head {
   flex: none;
   gap: var(--app-sp-lg);
   /* 左侧与筛选行搜索图标对齐：筛选 10px + 输入框 8px；右侧与单元格内边距对齐 */
   padding: calc(var(--van-font-size-md) * 0.3) calc(var(--van-font-size-md) * 1.5) calc(var(--van-font-size-md) * 0.3) calc(var(--van-font-size-md) * 1.4);
 }
 
-.record-pane-title {
+.record-panel-title {
   font-size: var(--van-font-size-md);
   font-weight: 500;
   color: var(--van-text-color);
@@ -576,7 +576,7 @@ watch(recordListWidth, () => nextTick(updateSearchWidth))
     flex-direction: column;
   }
 
-  .record-pane {
+  .record-panel {
     width: 100%;
     /* 堆叠时上下两段抢同一份高度。列表 32% 是常规档（670px 高的窗口给列表卡片约 3 行）；
        30md 是编辑器地板：编辑器列扣掉两行表头、tab 标签栏和响应区上方 11md 的固定开销后，
