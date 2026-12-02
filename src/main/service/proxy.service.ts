@@ -267,8 +267,8 @@ export class ProxyService {
           method: req.method,
           path: target.path,
           headers,
-          timeout: ProxyService.PROXY_DEF_TIMEOUT,
         }, (upstreamResp) => {
+          clearResponseTimer()
           state.responded = true
           timing.response = nowMono()
           this.relayResponse(uid, sessionId, req, resp, startTime, startMono, delay, upstreamResp,
@@ -279,6 +279,11 @@ export class ProxyService {
         return
       }
 
+      // 只约束「等到响应头」这一段。收到响应后必须解除，否则 SSE / 长轮询会在静默 15s 时被误杀
+      const responseTimer = setTimeout(() => upstreamReq.destroy(new Error('proxy timeout')),
+        ProxyService.PROXY_DEF_TIMEOUT)
+      const clearResponseTimer = () => clearTimeout(responseTimer)
+
       // socket.connecting 为假说明拿的是连接池里的旧连接，此时不会有 lookup/connect/secureConnect
       upstreamReq.on('socket', (socket: Socket) => {
         timing.reused = !socket.connecting
@@ -288,12 +293,15 @@ export class ProxyService {
         if (secure) socket.once('secureConnect', () => { timing.secure = nowMono() })
       })
       upstreamReq.on('finish', () => { timing.finish = nowMono() })
-      upstreamReq.on('timeout', () => upstreamReq.destroy(new Error('proxy timeout')))
-      upstreamReq.on('error', (err) => fail(err))
+      upstreamReq.on('error', (err) => {
+        clearResponseTimer()
+        fail(err)
+      })
 
       resp.on('close', () => {
         if (resp.writableEnded) return
         state.clientGone = true
+        clearResponseTimer()
         upstreamReq.destroy()
       })
 

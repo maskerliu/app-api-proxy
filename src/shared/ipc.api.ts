@@ -163,11 +163,11 @@ export interface IMainAPI {
 
   cancelUpdate(): void
 
-  onOpenMockRuleMgr(callback: any): void
+  onOpenMockRuleMgr(callback: any): () => void
 
-  onOpenSettings(callback: any): void
+  onOpenSettings(callback: any): () => void
 
-  onOpenOnboarding(callback: any): void
+  onOpenOnboarding(callback: any): () => void
 
   getBizConfig(callback: (result: LocalServerConfig) => void): void
 

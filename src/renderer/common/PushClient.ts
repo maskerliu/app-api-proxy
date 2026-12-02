@@ -5,10 +5,14 @@ import { $t } from '../../lang'
 import { CommonStore, ProxyRecordStore } from '../store'
 
 export class PushClient {
+  private static MAX_PENDING = 20
   // 由服务端在注册成功后分配，每次注册都会变化
   private uid: string
   private host: string
-  private sockjs: WebSocket
+  private sockjs: WebSocket | null = null
+  private reconnectTimer: NodeJS.Timeout | null = null
+  private reconnectAttempt = 0
+  private pending: string[] = []
 
   private commonStore: any
   private proxyRecordStore: any
@@ -22,17 +26,82 @@ export class PushClient {
     // 地址没变时复用现有连接，避免保存配置时无谓地重新注册换 uid
     if (this.sockjs != null && this.host === host) return
     this.host = host
-    try {
-      this.sockjs?.close()
-    } catch (err) { }
-    this.sockjs = new SockJS(`${host}/echo`, { transports: 'websocket' })
-    this.sockjs.onopen = () => { this.register() }
-    this.sockjs.onmessage = (e: any) => { this.handleMsg(e.data) }
+    this.reconnectAttempt = 0
+    this.teardown()
+    this.connect()
   }
 
   public send(data: ProxyMock.PushMsg<any>): void {
     data.from = this.uid
-    this.sockjs.send(JSON.stringify(data))
+    const payload = JSON.stringify(data)
+    if (this.sockjs?.readyState === WebSocket.OPEN) {
+      this.sockjs.send(payload)
+      return
+    }
+    // 断线期间先入队，注册成功后补发；超过上限丢最旧的，避免无限堆积
+    this.pending.push(payload)
+    if (this.pending.length > PushClient.MAX_PENDING) this.pending.shift()
+  }
+
+  private connect(): void {
+    let ws: WebSocket
+    try {
+      ws = new SockJS(`${this.host}/echo`, { transports: 'websocket' })
+    } catch (err) {
+      this.scheduleReconnect()
+      return
+    }
+    this.sockjs = ws
+    ws.onopen = () => {
+      if (this.sockjs !== ws) return
+      this.reconnectAttempt = 0
+      this.register()
+      this.flush()
+    }
+    ws.onmessage = (e: any) => { this.handleMsg(e.data) }
+    ws.onclose = () => {
+      // 旧连接的关闭事件不能触发新一轮重连，否则切地址时会连出两条
+      if (this.sockjs !== ws) return
+      this.sockjs = null
+      this.scheduleReconnect()
+    }
+    ws.onerror = () => {
+      try { ws.close() } catch (err) { }
+    }
+  }
+
+  private scheduleReconnect(): void {
+    if (this.host == null || this.reconnectTimer != null) return
+    const delay = Math.min(1000 * Math.pow(2, this.reconnectAttempt), 15000)
+    this.reconnectAttempt++
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null
+      this.connect()
+    }, delay)
+  }
+
+  private teardown(): void {
+    if (this.reconnectTimer != null) {
+      clearTimeout(this.reconnectTimer)
+      this.reconnectTimer = null
+    }
+    const ws = this.sockjs
+    this.sockjs = null
+    if (ws == null) return
+    ws.onopen = ws.onmessage = ws.onclose = ws.onerror = null
+    try { ws.close() } catch (err) { }
+  }
+
+  private flush(): void {
+    if (this.pending.length === 0) return
+    const queued = this.pending.splice(0)
+    for (const payload of queued) {
+      if (this.sockjs?.readyState !== WebSocket.OPEN) {
+        this.pending.push(payload)
+        return
+      }
+      this.sockjs.send(payload)
+    }
   }
 
   private register(): void {

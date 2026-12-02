@@ -22,6 +22,7 @@ export default class MainApp {
   private staticDir: string
   private trayIconPath: string
   private mainServer: MainServer = new MainServer()
+  private shutdownStarted = false
 
   constructor() {
     this.staticDir = path.join(__dirname, IS_DEV ? '../../icons' : './static')
@@ -93,9 +94,17 @@ export default class MainApp {
       this.mainWindow?.focus()
     })
 
-    app.on('before-quit', () => {
-      app.releaseSingleInstanceLock()
-      this.mainServer.stop().catch(err => console.error(err))
+    // 退出前必须先等服务真正收完连接，否则重启/更新时旧端口还没释放，新实例直接撞 EADDRINUSE
+    app.on('will-quit', (event) => {
+      if (this.shutdownStarted) return
+      event.preventDefault()
+      this.shutdownStarted = true
+      this.mainServer.stop()
+        .catch(err => console.error(err))
+        .finally(() => {
+          app.releaseSingleInstanceLock()
+          app.quit()
+        })
     })
 
     app.on('window-all-closed', () => {
@@ -221,7 +230,7 @@ export default class MainApp {
       {
         icon: path.join(iconDir, 'ic-exit.png'),
         label: '退出', click: () => {
-          this.mainServer.stop()
+          // 统一交给 will-quit 收尾，避免这里与 will-quit 并发调用 stop()
           app.quit()
         }
       }

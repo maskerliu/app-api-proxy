@@ -17,6 +17,23 @@ let downloadUpdateListener: ((event: any, ...args: any[]) => void) | null = null
 let exportPackProgressListener: ((event: any, ...args: any[]) => void) | null = null
 let shareProgressListener: ((event: any, ...args: any[]) => void) | null = null
 
+type OpenListener = (event: any) => void
+const openListeners: Record<string, OpenListener> = {}
+
+// 托盘菜单会反复触发，不能用 once（第一次点完监听就没了）；返回注销函数供组件卸载时调用
+function onOpenCommand(cmd: string, callback: any): () => void {
+  const previous = openListeners[cmd]
+  if (previous != null) ipcRenderer.removeListener(cmd, previous)
+  const listener: OpenListener = () => callback()
+  openListeners[cmd] = listener
+  ipcRenderer.on(cmd, listener)
+  return () => {
+    if (openListeners[cmd] !== listener) return
+    ipcRenderer.removeListener(cmd, listener)
+    delete openListeners[cmd]
+  }
+}
+
 const mainApi: IMainAPI = {
   relaunch() {
     ipcRenderer.invoke(MAIN_API_CMD.Relaunch)
@@ -108,16 +125,16 @@ const mainApi: IMainAPI = {
     ipcRenderer.invoke(MAIN_API_CMD.SetAppTheme, theme)
   },
 
-  onOpenMockRuleMgr(callback: any) {
-    ipcRenderer.once(MAIN_API_CMD.OpenMockRuleMgr, (_event) => callback())
+  onOpenMockRuleMgr(callback: any): () => void {
+    return onOpenCommand(MAIN_API_CMD.OpenMockRuleMgr, callback)
   },
 
-  onOpenSettings(callback: any) {
-    ipcRenderer.once(MAIN_API_CMD.OpenSettings, (_event) => callback())
+  onOpenSettings(callback: any): () => void {
+    return onOpenCommand(MAIN_API_CMD.OpenSettings, callback)
   },
 
-  onOpenOnboarding(callback: any) {
-    ipcRenderer.once(MAIN_API_CMD.OpenOnboarding, (_event) => callback())
+  onOpenOnboarding(callback: any): () => void {
+    return onOpenCommand(MAIN_API_CMD.OpenOnboarding, callback)
   },
 
   onDownloadUpdate(callback: (...args: any) => void) {

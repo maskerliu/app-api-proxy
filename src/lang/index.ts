@@ -12,6 +12,7 @@ const messages = {
 const i18n = createI18n({
   legacy: false,
   locale: 'zh-CN',		//默认显示的语言 
+  fallbackLocale: 'zh-CN',
   messages
 })
 

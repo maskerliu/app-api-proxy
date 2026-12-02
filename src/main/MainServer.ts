@@ -45,7 +45,10 @@ export class MainServer {
   }
 
   private corsOpt: CorsOptions = {
-    credentials: true,
+    // 调试页面可能来自任意开发服，反射请求 Origin 即可；本服务不使用 Cookie，
+    // 不再让 `credentials` 与通配符 `*` 组成浏览器不接受的组合
+    origin: true,
+    credentials: false,
     optionsSuccessStatus: 200,
   }
 
@@ -149,21 +152,20 @@ export class MainServer {
   private initHttpApp() {
     this.httpApp = http2express(express)
 
-    this.corsOpt.origin = [
-      `${this.commonService.serverConfig.protocol}://localhost:${this.commonService.serverConfig.port}`,
-      `${this.commonService.serverConfig.protocol}://localhost:9080`,
-      `${this.commonService.serverConfig.protocol}://localhost:9081`,
-      `${this.commonService.serverConfig.protocol}://${this.commonService.serverConfig.ip}:${this.commonService.serverConfig.port}`,
-      `${this.commonService.serverConfig.protocol}://${this.commonService.serverConfig.ip}:9080`,
-      `${this.commonService.serverConfig.protocol}://${this.commonService.serverConfig.ip}:9081`,
-    ]
-
-    if (!IS_DEV) this.httpApp.use(compression())
+    if (!IS_DEV) {
+      // 压缩会把 SSE 事件攒在缓冲区里，事件流必须绕过
+      this.httpApp.use(compression({
+        filter: (req, res) => {
+          const contentType = String(res.getHeader('Content-Type') ?? '')
+          if (contentType.includes('text/event-stream')) return false
+          return (compression as any).filter(req, res)
+        },
+      }))
+    }
 
     this.httpApp.use((_req, resp, next) => {
       resp.header('Cross-Origin-Opener-Policy', 'same-origin')
       resp.header('Cross-Origin-Resource-Policy', 'cross-origin')
-      resp.header('Access-Control-Allow-Origin', '*')
       next()
     })
 
@@ -216,18 +218,25 @@ export class MainServer {
         config.portValid = false
         this.commonService.saveServerConfig(config)
         this.httpServer?.close()
+        this.httpServer = null
       }
     })
 
     await new Promise<void>((resolve, reject) => {
+      const onListenError = (err: Error) => {
+        this.httpServer = null
+        reject(err)
+      }
       this.httpServer.listen(this.commonService.serverConfig.port, () => {
+        this.httpServer?.removeListener('error', onListenError)
         console.log(`    http server bootstrap[${this.commonService.serverConfig.port}]`)
         const config = this.commonService.serverConfig
         config.portValid = true
         this.commonService.saveServerConfig(config)
         resolve()
       })
-      this.httpServer.once('error', reject)
+      // 启动失败必须复位实例，否则下一次 start() 会以为服务仍在运行
+      this.httpServer.once('error', onListenError)
     })
   }
 

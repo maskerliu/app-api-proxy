@@ -56,23 +56,21 @@ jobs:
         os: [ubuntu-latest, windows-latest]
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
       # 不装 setup-node 的话 Node 版本随 runner 镜像漂，而 test.ts 用的 fs.globSync 要求 Node >= 22
-      - uses: actions/setup-node@v4
+      # 不能开 setup-node 的 cache: yarn：缓存探测会先调 runner 预装的 Yarn 1.22.22，
+      # 它看到 packageManager: yarn@4.12.0 就直接报错；下面所有 yarn 一律经 corepack 拉起 Yarn 4
+      - uses: actions/setup-node@v6
         with:
           node-version: '24'
-          cache: yarn
 
       # 原先带 YARN_ENABLE_IMMUTABLE_INSTALLS: false，lock 漂移会被静默改写掉，这里改成 --immutable
-      # 两条命令分行写：Windows runner 的默认 shell 是 pwsh，5.1 不认 &&
       - name: install dependencies
-        run: |
-          corepack enable
-          yarn install --immutable
+        run: corepack yarn install --immutable
 
       - name: type check
-        run: yarn check:strict
+        run: corepack yarn check:strict
 
       - name: unit tests
         run: node --import tsx .build-scripts/test.ts --target=unit
@@ -81,10 +79,10 @@ jobs:
         run: node --import tsx .build-scripts/test.ts --target=migration
 
       - name: build
-        run: yarn build
+        run: corepack yarn build
 
       - name: upload dist
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: dist-${{ matrix.os }}
           path: dist/
@@ -108,19 +106,16 @@ jobs:
 
     steps:
       # 带 tag 输入时按那个 tag 检出：否则从 main 点「重发 v1.0.6」会把 main 的产物挂到旧 tag 上
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           ref: ${{ github.event.inputs.tag || github.ref }}
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: '24'
-          cache: yarn
 
       - name: install dependencies
-        run: |
-          corepack enable
-          yarn install --immutable
+        run: corepack yarn install --immutable
 
       - name: resolve release tag
         id: tag
@@ -149,7 +144,7 @@ jobs:
       # yarn pkg 的第一步就是 tools/gen-installer-art.cjs：向导素材不入库，从 icons/icon.png 现生成，
       # 它自带 BMP 回读逐像素自检，画坏了这里就红，不会拖到装出来才发现
       - name: build installer
-        run: yarn pkg
+        run: corepack yarn pkg
 
       - name: write update manifests
         id: pub

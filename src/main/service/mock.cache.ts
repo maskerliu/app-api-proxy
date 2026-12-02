@@ -113,6 +113,8 @@ export class MockCache {
 
   private snapshots = new Map<string, RuleSnapshot>()
   private loading = new Map<string, Promise<RuleSnapshot>>()
+  // 每次失效自增；加载中的快照只有在代次未变时才允许回填，避免把旧数据写回缓存
+  private epoch = 0
   private responseCache = new Map<string, { record: ProxyMock.MockRecord; bytes: number }>()
   private responseBytes = 0
   private stats = {
@@ -256,11 +258,13 @@ export class MockCache {
 
   public invalidate(ruleId: string) {
     if (ruleId == null) return
+    this.epoch++
     this.snapshots.delete(ruleId)
     this.invalidateResponsesOfRule(ruleId)
   }
 
   public invalidateAll() {
+    this.epoch++
     this.snapshots.clear()
     this.loading.clear()
     this.responseCache.clear()
@@ -342,13 +346,15 @@ export class MockCache {
   }
 
   private async loadSnapshot(ruleId: string): Promise<RuleSnapshot> {
+    const epoch = this.epoch
     const summaries = await this.mockRepo.listRecordSummaries(ruleId)
     const snapshot = this.createSnapshot(ruleId, summaries.length)
     for (const summary of summaries) {
       snapshot.ids.add(summary._id)
       this.addSummary(snapshot, summary)
     }
-    this.snapshots.set(ruleId, snapshot)
+    // 加载期间若发生过失效，绝不能把这份旧快照写回；当前请求继续用返回值，下次重新加载
+    if (epoch === this.epoch) this.snapshots.set(ruleId, snapshot)
     this.stats.compiledBuilds++
     return snapshot
   }

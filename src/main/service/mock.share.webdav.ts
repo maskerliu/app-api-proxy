@@ -391,6 +391,7 @@ export const defaultShareWebDavTransport: MockShareWebDavTransport = (request, {
     // 连接那一档在收到响应头（或又一次重定向）时就交还；读那一档管到正文到手
     let connectTimer: NodeJS.Timeout = null
     let readTimer: NodeJS.Timeout = null
+    const onAbort = () => fail(shareAbortError())
 
     const req = net.request({
       url: request.url,
@@ -403,6 +404,8 @@ export const defaultShareWebDavTransport: MockShareWebDavTransport = (request, {
       if (connectTimer != null) clearTimeout(connectTimer)
       if (readTimer != null) clearTimeout(readTimer)
       connectTimer = readTimer = null
+      // 一次备份会复用同一个 signal 传几百个文件，结束必须摘掉监听，否则闭包会一路累积
+      if (signal != null) signal.removeEventListener('abort', onAbort)
     }
 
     function fail(err: MockError | Error): void {
@@ -425,7 +428,7 @@ export const defaultShareWebDavTransport: MockShareWebDavTransport = (request, {
         fail(shareAbortError())
         return
       }
-      signal.addEventListener('abort', () => fail(shareAbortError()), { once: true })
+      signal.addEventListener('abort', onAbort, { once: true })
     }
 
     connectTimer = setTimeout(() => fail(new MockError('remoteUnreachable',

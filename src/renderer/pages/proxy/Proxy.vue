@@ -111,7 +111,7 @@ import { OverlayScrollbarsComponent } from 'overlayscrollbars-vue'
 import QrcodeVue from 'qrcode.vue'
 import type { FieldInstance } from 'vant'
 import { showNotify } from 'vant'
-import { computed, defineAsyncComponent, nextTick, onMounted, provide, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, provide, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { copyToClipboard } from '../../common/clipboard'
@@ -209,12 +209,22 @@ provide('mockMgrTarget', mockMgrTarget)
 provide('showSettings', showSettings)
 provide('openMockRuleMgr', openMockRuleMgr)
 
+let offOpenMockRuleMgr: (() => void) | null = null
+let offOpenSettings: (() => void) | null = null
+
 onMounted(async () => {
-  window.mainApi?.onOpenMockRuleMgr(() => { openRuleMgr() })
-  window.mainApi?.onOpenSettings(() => { openSettings() })
+  offOpenMockRuleMgr = window.mainApi?.onOpenMockRuleMgr(() => { openRuleMgr() }) ?? null
+  offOpenSettings = window.mainApi?.onOpenSettings(() => { openSettings() }) ?? null
   await loadClients()
   await refreshMockRule()
   await loadSocketSnapshot()
+})
+
+onUnmounted(() => {
+  offOpenMockRuleMgr?.()
+  offOpenSettings?.()
+  offOpenMockRuleMgr = null
+  offOpenSettings = null
 })
 
 // 其他窗口切换 Mock 后同步本窗口的全局开关

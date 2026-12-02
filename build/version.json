@@ -3,10 +3,10 @@
 	"data": {
 		"forceUpdate": true,
 		"fullUpdate": false,
-		"updateUrl": "http://192.168.21.5:4000/res/app-win32-x64-1.0.6.gz",
-		"message": "快更新到1.0.6吧！！！",
-		"version": "1.0.6",
-		"sha512": "UzB0ZaXf7DI9IEA85UegkDt2CIA1XzkHF6g8i6gI4IV/bfoZmhrKV2wsFQl8AFEJrMLAHKYWd47i40TeFB5n5g==",
-		"releaseDate": "2026-11-16T11:20:39.636Z"
+		"updateUrl": "http://192.168.21.5:4000/res/app-win32-x64-1.0.7.gz",
+		"message": "快更新到1.0.7吧！！！",
+		"version": "1.0.7",
+		"sha512": "SZgVpDn5qE0SmT9RMz15Ff6rsm/irtMrvklbkTwqGXrsWJ1Y9rw49YPhM3VdN1AqOkgIBL1RrwEv42jWCM7n+Q==",
+		"releaseDate": "2026-12-02T06:34:41.744Z"
 	}
 }
