@@ -174,8 +174,17 @@ jobs:
           case "$(gh release view "$TAG" --repo "$REPO" --json isDraft --jq '.isDraft' 2>/dev/null || echo none)" in
             none)
               ARGS=(--repo "$REPO" --draft --verify-tag --fail-on-no-commits --title "AppApiProxy ${VER}")
-              # 正文优先用输入，没输入就读 tag 注释（轻量 tag 落到它指向的提交说明）
-              if [ -n "$NOTE" ]; then ARGS+=(--notes "$NOTE"); else ARGS+=(--notes-from-tag); fi
+              # 正文优先用输入，没输入就读 tag 注释：注释 tag 取 tag 自己的说明，轻量 tag 退到它指向那条提交说明。
+              # 不直接用 gh 的 --notes-from-tag：它和 --repo 互斥（只从本地 git 取注释，而这份浅检出没有 tag 对象），
+              # 所以这里显式走 API 解析 tag 指向的对象再取说明。取不到就留空正文，不为此红掉整步。
+              if [ -z "$NOTE" ]; then
+                OBJ="$(gh api "repos/${REPO}/git/ref/tags/${TAG}" --jq '.object | "\(.type) \(.sha)"' 2>/dev/null || true)"
+                case "${OBJ%% *}" in
+                  tag) NOTE="$(gh api "repos/${REPO}/git/tags/${OBJ##* }" --jq .message 2>/dev/null || true)" ;;
+                  commit) NOTE="$(gh api "repos/${REPO}/git/commits/${OBJ##* }" --jq .message 2>/dev/null || true)" ;;
+                esac
+              fi
+              if [ -n "$NOTE" ]; then ARGS+=(--notes "$NOTE"); fi
               gh release create "$TAG" "${ARGS[@]}"
               ;;
             true) echo "Release $TAG 还是草稿，直接覆盖同名资产" ;;
