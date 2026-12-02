@@ -34,6 +34,9 @@ files:
   - "!**/node_modules/**/deps/**"
   - "!**/node_modules/**/prebuilds/**"
   - "**/node_modules/**/prebuilds/${platform}-${arch}/**/*"
+  # leveldown 的 mac 预编译是 x64/arm64 合并档，目录名 darwin-x64+arm64（node-gyp-build 认这种 fat 目录），
+  # 上面按 ${platform}-${arch} 回捞匹配不到它；不放行，装出来的 mac 包一碰 PouchDB 就报找不到 native 绑定
+  - "**/node_modules/**/prebuilds/darwin-x64+arm64/**/*"
   - "!**/node_modules/**/src/**"
   - "!**/node_modules/**/browser/**"
   - "!**/node_modules/**/umd/**"

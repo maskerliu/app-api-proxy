@@ -83,33 +83,28 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  release:
-    name: package and draft release
+  # 建草稿单独一个 job，两个平台的打包 job 只往已存在的草稿里塞资产：状态判定若留在打包 job 里，
+  # 两边同一时刻都读到「草稿不存在」就会各建一份、再互相盖资产。tag 的两道闸也挪到这里先跑，
+  # 不用等打包几十分钟才红。
+  draft:
+    name: draft release
     if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
     needs: verify
-    runs-on: windows-latest
-    timeout-minutes: 60
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: write
-    # 显式用 Git Bash：下面要算版本号、拼数组参数、比正则，pwsh 5.1 那套语法不通用
-    defaults:
-      run:
-        shell: bash
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    outputs:
+      tag: ${{ steps.tag.outputs.TAG }}
+      ver: ${{ steps.tag.outputs.VER }}
 
     steps:
-      # 带 tag 输入时按那个 tag 检出：否则从 main 点「重发 v1.0.6」会把 main 的产物挂到旧 tag 上
+      # 带 tag 输入时按那个 tag 检出：否则从 main 点「重发 v1.0.6」，版本闸读的是 main 的 package.json
       - uses: actions/checkout@v6
         with:
           ref: ${{ github.event.inputs.tag || github.ref }}
-
-      - uses: actions/setup-node@v6
-        with:
-          node-version: '24'
-
-      - name: install dependencies
-        run: corepack yarn install --immutable
 
       - name: resolve release tag
         id: tag
@@ -119,7 +114,7 @@ jobs:
           TAG="${INPUT_TAG:-$GITHUB_REF_NAME}"
           VER="$(node -p "require('./package.json').version")"
           # 两道闸：tag 必须是 vX.Y.Z，且必须等于 v<package.json 版本>。
-          # 后者是功能正确性——version.json 里的 version 取 package.json，资产 URL 里的 tag 取这里，
+          # 后者是功能正确性——各清单里的 version 取 package.json，资产 URL 里的 tag 取这里，
           # 两者错开客户端就去错的目录找包。前者是因为客户端判更新用 version != appVersion
           # （VersionTheme.vue 的 onVersionCheck），不是 semver 比较：发个 -rc1 它一样提示「有新版本」，
           # 也照样允许往下降，所以 RC 不进这条通道。
@@ -135,27 +130,10 @@ jobs:
           echo "VER=$VER" >>"$GITHUB_OUTPUT"
           echo "发布 $TAG（package.json $VER，commit ${GITHUB_SHA:0:8}）"
 
-      # yarn pkg 的第一步就是 tools/gen-installer-art.cjs：向导素材不入库，从 icons/icon.png 现生成，
-      # 它自带 BMP 回读逐像素自检，画坏了这里就红，不会拖到装出来才发现
-      - name: build installer
-        run: corepack yarn pkg
-
-      - name: write update manifests
-        id: pub
-        env:
-          TAG: ${{ steps.tag.outputs.TAG }}
-          CHANNEL: ${{ github.event.inputs.update_channel }}
-          NOTE: ${{ github.event.inputs.release_note }}
-        run: |
-          ARGS=(--flatten "--update-url=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/download/${TAG}")
-          [ "$CHANNEL" = full ] && ARGS+=(--target=full)
-          [ -n "$NOTE" ] && ARGS+=("--message=$NOTE")
-          node --import tsx .build-scripts/publish.ts "${ARGS[@]}"
-
-      # Release 的三种状态分开处理：不存在→建草稿；草稿→覆盖同名资产（重发修坏的草稿是常态）；
-      # 已发布→默认拒绝。理由是覆盖已发布的包会让手里还拿着旧 version.json 的客户端校验不上
+      # Release 的三种状态分开处理：不存在→建草稿；草稿→后面的打包 job 直接覆盖同名资产（重发修坏的草稿是常态）；
+      # 已发布→默认拒绝。理由是覆盖已发布的包会让手里还拿着旧 version-*-*.json 的客户端校验不上
       # （sha512 变了），而开了 immutable releases 的仓库这条路本来就会被 GitHub 拒掉。
-      - name: attach assets to draft release
+      - name: create draft release
         env:
           TAG: ${{ steps.tag.outputs.TAG }}
           VER: ${{ steps.tag.outputs.VER }}
@@ -163,14 +141,6 @@ jobs:
           OVERWRITE: ${{ github.event.inputs.overwrite_published }}
         run: |
           REPO="$GITHUB_REPOSITORY"
-          INSTALLER="$(ls build/${VER}/*-Setup-*.exe | head -1)"
-          ASSETS=("$INSTALLER" build/version.json build/version-win32-x64.json)
-          # 增量包只在增量通道下产出，全量那档没有它
-          [ -f "build/res/app-win32-x64-${VER}.gz" ] && ASSETS+=("build/res/app-win32-x64-${VER}.gz")
-          # 客户端自校的 base64 sha512 在 version.json 里，那是另一条链；这份是给人在页面上核的
-          sha256sum "${ASSETS[@]}" > "SHA256SUMS-${VER}.txt"
-          ASSETS+=("SHA256SUMS-${VER}.txt")
-
           case "$(gh release view "$TAG" --repo "$REPO" --json isDraft --jq '.isDraft' 2>/dev/null || echo none)" in
             none)
               ARGS=(--repo "$REPO" --draft --verify-tag --fail-on-no-commits --title "AppApiProxy ${VER}")
@@ -187,7 +157,7 @@ jobs:
               if [ -n "$NOTE" ]; then ARGS+=(--notes "$NOTE"); fi
               gh release create "$TAG" "${ARGS[@]}"
               ;;
-            true) echo "Release $TAG 还是草稿，直接覆盖同名资产" ;;
+            true) echo "Release $TAG 还是草稿，打包 job 直接覆盖同名资产" ;;
             false)
               if [ "$OVERWRITE" != true ]; then
                 echo "::error::Release $TAG 已发布，默认不覆盖它的资产；确实要覆盖就勾 overwrite_published"
@@ -196,7 +166,144 @@ jobs:
               echo "Release $TAG 已发布，按 overwrite_published 覆盖资产"
               ;;
           esac
+
+  # 两个平台 job 同一副骨架：按 tag 检出→装依赖→yarn pkg 出产物→publish.ts 写本平台更新清单→资产进草稿。
+  # 客户端 versionCheck 取的是 version-<platform>-<arch>.json（base.api.ts），所以每个平台各传各的清单，
+  # 撞名的一律加平台后缀，否则后传的那份把先传的盖掉。
+  package-windows:
+    name: package windows
+    needs: draft
+    runs-on: windows-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    # 显式用 Git Bash：下面要拼数组参数、比通配，pwsh 5.1 那套语法不通用
+    defaults:
+      run:
+        shell: bash
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      TAG: ${{ needs.draft.outputs.tag }}
+      VER: ${{ needs.draft.outputs.ver }}
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.draft.outputs.tag }}
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+
+      # 原先带 YARN_ENABLE_IMMUTABLE_INSTALLS: false，lock 漂移会被静默改写掉，这里改成 --immutable
+      - name: install dependencies
+        run: corepack yarn install --immutable
+
+      # yarn pkg 的第一步就是 tools/gen-installer-art.cjs：向导素材不入库，从 icons/icon.png 现生成，
+      # 它自带 BMP 回读逐像素自检，画坏了这里就红，不会拖到装出来才发现
+      - name: build installer
+        run: corepack yarn pkg
+
+      - name: write update manifests
+        env:
+          CHANNEL: ${{ github.event.inputs.update_channel }}
+          NOTE: ${{ github.event.inputs.release_note }}
+        run: |
+          ARGS=(--flatten "--update-url=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/download/${TAG}")
+          [ "$CHANNEL" = full ] && ARGS+=(--target=full)
+          [ -n "$NOTE" ] && ARGS+=("--message=$NOTE")
+          node --import tsx .build-scripts/publish.ts "${ARGS[@]}"
+
+      - name: attach assets to draft release
+        run: |
+          REPO="$GITHUB_REPOSITORY"
+          INSTALLER="$(ls build/${VER}/*-Setup-*.exe | head -1)"
+          # version.json 只在 win 这侧传：publish.ts 写它是按「本机宿主」挑的，mac job 那份指向 darwin，
+          # 两边都传就成了谁后跑谁赢，而客户端实际读的是带平台后缀的那几个
+          ASSETS=("$INSTALLER" build/version.json build/version-win32-x64.json)
+          # 增量包只在增量通道下产出，全量那档没有它
+          if [ -f "build/res/app-win32-x64-${VER}.gz" ]; then ASSETS+=("build/res/app-win32-x64-${VER}.gz"); fi
+          # 客户端自校的 base64 sha512 在清单里，这张是给人在页面上核的，同样按平台分名
+          sha256sum "${ASSETS[@]}" > "SHA256SUMS-${VER}-win32.txt"
+          ASSETS+=("SHA256SUMS-${VER}-win32.txt")
           gh release upload "$TAG" --repo "$REPO" "${ASSETS[@]}" --clobber
-          gh release view "$TAG" --repo "$REPO" --json tagName,isDraft,assets \
-            --jq '"\(.tagName) draft=\(.isDraft) 资产: \([.assets[].name] | join(", "))"'
-          echo "草稿已就绪，去 $GITHUB_SERVER_URL/$REPO/releases 目测后手动 Publish，客户端才会看到这一版"
+
+  package-macos:
+    name: package macos
+    needs: draft
+    # macos-latest 是 Apple Silicon；electron-builder 的 universal 档自己去拉 x64 与 arm64 两份 Electron 合并
+    runs-on: macos-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: bash
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      TAG: ${{ needs.draft.outputs.tag }}
+      VER: ${{ needs.draft.outputs.ver }}
+      # 仓库里没有 Developer ID 证书，自动发现只会在通用档里反复翻 keychain 再报一句找不到身份，
+      # 显式关掉让它走 ad-hoc 签名。代价是用户首次打开要被 Gatekeeper 拦一次（右键→打开，或 xattr -cr）
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.draft.outputs.tag }}
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+
+      - name: install dependencies
+        run: corepack yarn install --immutable
+
+      # icons/icon.icns 是 tools/gen-mac-icon.cjs 的产物且已入库，换图标时本地重跑再提交，这里不再派生
+      - name: build dmg and zip
+        run: corepack yarn pkg
+
+      - name: write update manifests
+        env:
+          CHANNEL: ${{ github.event.inputs.update_channel }}
+          NOTE: ${{ github.event.inputs.release_note }}
+        run: |
+          ARGS=(--flatten "--update-url=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/download/${TAG}")
+          [ "$CHANNEL" = full ] && ARGS+=(--target=full)
+          [ -n "$NOTE" ] && ARGS+=("--message=$NOTE")
+          node --import tsx .build-scripts/publish.ts "${ARGS[@]}"
+
+      - name: attach assets to draft release
+        run: |
+          REPO="$GITHUB_REPOSITORY"
+          ASSETS=()
+          # dmg 给人手动装新版本，zip 是客户端全量更新要下的那个（update.runner.ts 按平台挑 ext）；
+          # latest-mac.yml 不进资产——doMacInstall 是自己下好 zip 再把路径喂给 autoUpdater，不走 Squirrel 的 feed
+          for f in "build/${VER}"/*.dmg "build/${VER}"/*.zip build/version-darwin-*.json "build/res"/app-darwin-*-"${VER}".gz; do
+            if [ -e "$f" ]; then ASSETS+=("$f"); fi
+          done
+          if [ ${#ASSETS[@]} -eq 0 ]; then
+            echo "::error::build/${VER} 下没有 mac 产物，检查 electron-builder 的 mac 段是否跑起来"
+            exit 1
+          fi
+          sha256sum "${ASSETS[@]}" > "SHA256SUMS-${VER}-darwin.txt"
+          ASSETS+=("SHA256SUMS-${VER}-darwin.txt")
+          gh release upload "$TAG" --repo "$REPO" "${ASSETS[@]}" --clobber
+
+  # 两边传完打一张总表：草稿只有一个，人目测的就是这份资产清单，齐了再点 Publish
+  release-summary:
+    name: release assets
+    needs: [draft, package-windows, package-macos]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      TAG: ${{ needs.draft.outputs.tag }}
+    steps:
+      - name: list draft assets
+        run: |
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json tagName,isDraft,assets \
+            --jq '"\(.tagName) draft=\(.isDraft)", (.assets[].name | "  " + .)'
+          echo "去 $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases 目测后手动 Publish，客户端才会看到这一版"
