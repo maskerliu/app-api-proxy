@@ -1,6 +1,6 @@
 <template>
-  <OverlayScrollbarsComponent class="search-result"
-    :style="width > 0 ? { width: width + 'px' } : null" :options="scrollOptions" defer>
+  <OverlayScrollbarsComponent class="search-result" :style="width > 0 ? { width: width + 'px' } : null"
+    :options="scrollOptions" defer>
     <van-list :error="rules?.length == 0" :error-text="$t('common.searchNoMatch')">
       <van-cell center class="rule-snap-item" is-link v-for="rule in rules" :key="rule._id"
         @click="emit('select', rule)">
@@ -61,7 +61,9 @@ const emit = defineEmits<{
   flex: none;
 }
 
-/* 名称与描述单行并排（与顶部规则头部同款口径）：名称封顶一档、可缩，描述吃剩余并截断。 */
+/* 名称与描述单行并排：名称封顶一档、描述吃剩余并截断。
+   收缩必须偏给描述：默认两边 shrink 都是 1，溢出量按 basis（全文宽）比例摊，
+   更长的描述会把名称挤回原样——只抬 max-width 才看不出变化。 */
 .result-title-row {
   gap: var(--app-sp-md);
   min-width: 0;
@@ -69,12 +71,12 @@ const emit = defineEmits<{
 
 .result-name {
   flex: 0 1 auto;
-  max-width: calc(var(--van-font-size-md) * 12);
+  max-width: calc(var(--van-font-size-md) * 20);
   min-width: 0;
 }
 
 .result-desc {
-  flex: 1 1 auto;
+  flex: 1 999 auto;
   min-width: 0;
   color: var(--van-text-color-2);
   font-size: var(--van-font-size-sm);
