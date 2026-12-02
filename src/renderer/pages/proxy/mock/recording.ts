@@ -1,5 +1,5 @@
 import { getMockRecordByUrl, matchMockRecord, ProxyMock, saveMockRecord, saveMockRule } from '@shared'
-import { normalizeErrorText } from './save-error'
+import { normalizeErrorText } from './saveError'
 import { cloneRecord, recordFromRequest } from './record'
 
 /** 打开规则管理器时的定位上下文；record 用于录制成功后的「查看」深链 */

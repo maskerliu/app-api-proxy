@@ -29,7 +29,7 @@
             </template>
           </van-cell>
           <van-cell v-if="showCreateRow" clickable class="record-rule-create" icon="plus"
-            :title="$t('mock.recordPanel.createRule', { name: ruleKeyword.trim() })" @click="useCreateName" />
+            :title="$t('mock.recordPanel.createRule', { name: ruleKeyword.trim() })" @click="enterCreateMode" />
           <div v-if="recordingRules.length === 0 && !showCreateRow" class="record-rule-empty hint">
             {{ $t('mock.recordPanel.noRules') }}
           </div>
@@ -99,13 +99,13 @@ import { showConfirmDialog, showNotify, showToast } from 'vant'
 import { computed, inject, onUnmounted, PropType, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { scrollOptions } from '../../../common/scroll'
-import { describeMockSaveError } from './save-error'
+import { describeMockSaveError } from './saveError'
 import { cloneRecord } from './record'
 import {
   findRecordForRequest, listRecordHistory, MockMgrTarget, MockRecordHistoryEntry, pushRecordHistory,
   RecordRequestResult, recordRequestToRule, removeRecordHistory,
 } from './recording'
-import { readRecentRuleId, rememberRule } from './rule.recent'
+import { readRecentRuleId, rememberRule } from './ruleRecent'
 
 const props = defineProps({
   record: { type: Object as PropType<ProxyMock.ProxyRequestRecord | ProxyMock.ProxyStatRecord> },
@@ -225,7 +225,7 @@ function selectRule(rule: ProxyMock.MockRule) {
   void checkDuplicate()
 }
 
-function useCreateName() {
+function enterCreateMode() {
   createMode.value = true
   selectedRule.value = null
   duplicateRecord.value = null

@@ -4,10 +4,10 @@ import type { LocalServerConfig } from '@shared/base.models'
 import type { MockStatusBroadcast } from '@shared/mock.models'
 import { ProxyMock, getServerConfig, updateBaseDomain, updateClientUID, updateUpdateServer } from '@shared'
 import { API_URL } from '@shared/api.const'
-import { PushClient } from '../common/PushClient'
+import { PushClient } from '../common/pushClient'
 import { $t } from '../../lang'
 
-export { ProxyRecordStore } from './ProxyRecords'
+export { ProxyRecordStore } from './proxyRecords'
 
 let pushClient: PushClient = null
 

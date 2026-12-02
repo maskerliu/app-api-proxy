@@ -3,7 +3,7 @@ import { describe, it } from 'node:test'
 import { ProxyMock } from '@shared/proxy.models'
 import {
   levelTagType, recordRowOf, warningTagType,
-} from '@renderer/pages/proxy/mock/record.row'
+} from '@renderer/pages/proxy/mock/recordRow'
 import { recordSnapshot, sameSnapshot } from '@renderer/pages/proxy/mock/record'
 import { condition, makeMatch, makeRecord } from './fixtures'
 

@@ -125,10 +125,10 @@ import ProxyStatDetail from './ProxyStatDetail.vue'
 import SocketDetail from './SocketDetail.vue'
 import {
   DELAY_CUSTOM_KEY, DELAY_CUSTOM_LABEL_KEY, DELAY_PRESETS, presetKeyOf, presetMsOf, toDelayMs,
-} from './delay.preset'
+} from './delayPreset'
 import { densityRows, type DensityRow } from './density'
 import { MockMgrTarget } from './mock/recording'
-import { readRecentRuleId } from './mock/rule.recent'
+import { readRecentRuleId } from './mock/ruleRecent'
 
 const MockRuleMgr = defineAsyncComponent(() => import('./mock/MockRuleMgr.vue'))
 const proxyDelay = ref('0')

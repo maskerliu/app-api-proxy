@@ -88,8 +88,8 @@ import type { ProxyMock } from '@shared'
 import { OverlayScrollbarsComponent } from 'overlayscrollbars-vue'
 import { methodTagType } from '../../../common/tag'
 import { scrollOptions } from '../../../common/scroll'
-import type { RecordRow } from './record.row'
-import { levelTagType, warningLabelKey, warningTagType } from './record.row'
+import type { RecordRow } from './recordRow'
+import { levelTagType, warningLabelKey, warningTagType } from './recordRow'
 
 defineProps<{
   ruleId?: string | null

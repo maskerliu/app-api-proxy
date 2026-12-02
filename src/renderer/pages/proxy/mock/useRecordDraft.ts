@@ -7,7 +7,7 @@ import { useI18n } from 'vue-i18n'
 import { cloneRecord, emptyRecord, prettifyRecordJson, recordSnapshot, sameSnapshot } from './record'
 import type { RecordSnapshot } from './record'
 import { findRecordByUrl } from './recording'
-import { describeMockSaveError } from './save-error'
+import { describeMockSaveError } from './saveError'
 
 export interface RecordDraftOptions {
   curRule: Ref<ProxyMock.MockRule>

@@ -27,7 +27,7 @@ registerHooks({
 
 const { API_URL } = await import('@shared/api.const')
 const { MOCK_PACK_FILE_ACCEPT, MOCK_PACK_KINDS, MOCK_PACK_MAX_FILE_BYTES } = await import('@shared/mock.pack')
-const { pickPackFile } = await import('@renderer/common/pack-file')
+const { pickPackFile } = await import('@renderer/common/packFile')
 const { BaseRouter, ParamType } = await import('@main/router/base.router')
 const { importHar } = await import('@shared/proxy.api')
 const { updateBaseDomain } = await import('@shared/base.api')

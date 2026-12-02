@@ -28,7 +28,7 @@ import { computed, inject, PropType, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { addIgnoreRow, ensureRecordMatch, previewLevel } from './match'
 import { MockMgrTarget } from './recording'
-import { describeMockSaveError } from './save-error'
+import { describeMockSaveError } from './saveError'
 import MockMissDetail from './MockMissDetail.vue'
 
 const props = defineProps({

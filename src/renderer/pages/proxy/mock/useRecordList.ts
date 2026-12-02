@@ -2,7 +2,7 @@ import { deleteMockRecord, getMockRecords, ProxyMock } from '@shared'
 import { showNotify } from 'vant'
 import { computed, Ref, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { matchesKeywordRow, recordRowOf, sortRecords, warningLabelKey } from './record.row'
+import { matchesKeywordRow, recordRowOf, sortRecords, warningLabelKey } from './recordRow'
 
 export interface RecordListOptions {
   curRule: Ref<ProxyMock.MockRule>

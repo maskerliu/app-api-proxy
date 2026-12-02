@@ -30,7 +30,7 @@
 </template>
 
 <script lang="ts" setup>
-import type { MockImportSource } from './import-source'
+import type { MockImportSource } from './importSource'
 import ImportSceneList from './ImportSceneList.vue'
 
 type SourceKind = 'file' | 'url' | 'backup'

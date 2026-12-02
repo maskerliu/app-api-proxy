@@ -6,7 +6,7 @@
 </template>
 
 <script lang="ts" setup>
-import type { MockImportSource } from './import-source'
+import type { MockImportSource } from './importSource'
 import MockSharePanel from './MockSharePanel.vue'
 
 defineProps<{

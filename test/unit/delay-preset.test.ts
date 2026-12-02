@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import {
   DELAY_CUSTOM_KEY, DELAY_PRESETS, presetKeyOf, presetMsOf, toDelayMs,
-} from '@renderer/pages/proxy/delay.preset'
+} from '@renderer/pages/proxy/delayPreset'
 
 describe('delay.preset · 档位推导', () => {
   it('预设毫秒数各自回到对应档位键', () => {

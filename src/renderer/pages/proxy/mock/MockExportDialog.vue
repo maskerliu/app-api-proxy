@@ -74,8 +74,8 @@ import { MOCK_PACK_MAX_RECORDS } from '@shared/mock.pack'
 import { showConfirmDialog, showNotify } from 'vant'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { isOverImportLimit, normalizeExportFileName, packFileName } from './pack.export'
-import { normalizeErrorText } from './save-error'
+import { isOverImportLimit, normalizeExportFileName, packFileName } from './packExport'
+import { normalizeErrorText } from './saveError'
 import MockSharePanel from './MockSharePanel.vue'
 
 const show = defineModel<boolean>('show', { required: true })

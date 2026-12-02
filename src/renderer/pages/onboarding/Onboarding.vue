@@ -166,7 +166,7 @@
             <van-button type="primary" size="small" :loading="creating" :disabled="mockCreated" @click="createMock">
               {{ creating ? $t('onboarding.mock.creating') : $t('onboarding.mock.create') }}
             </van-button>
-            <van-button v-if="latestRequest && !mockCreated" plain size="small" @click="useLatestRequest">
+            <van-button v-if="latestRequest && !mockCreated" plain size="small" @click="applyLatestRequest">
               {{ $t('onboarding.mock.useLatest') }}
             </van-button>
             <van-tag v-if="mockCreated" type="success">{{ $t('onboarding.mock.created') }}</van-tag>
@@ -283,7 +283,7 @@ async function copyText(text: string, message: string) {
   }
 }
 
-function useLatestRequest() {
+function applyLatestRequest() {
   const request = latestRequest.value
   if (request == null) return
   mockPath.value = request.url

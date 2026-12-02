@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { MOCK_PACK_MAX_RECORDS } from '@shared/mock.pack'
 import { MAIN_API_CMD } from '@shared/ipc.api'
-import { formatDay, isOverImportLimit, normalizeExportFileName, packFileName, sanitizeNamePart } from '@renderer/pages/proxy/mock/pack.export'
+import { formatDay, isOverImportLimit, normalizeExportFileName, packFileName, sanitizeNamePart } from '@renderer/pages/proxy/mock/packExport'
 import en from '../../src/lang/en'
 import zhCN from '../../src/lang/zh-CN'
 

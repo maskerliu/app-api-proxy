@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { beforeEach, describe, it } from 'node:test'
 import { createPinia, setActivePinia } from 'pinia'
 import { ProxyMock } from '@shared/proxy.models'
-import { ProxyRecordStore } from '@renderer/store/ProxyRecords'
+import { ProxyRecordStore } from '@renderer/store/proxyRecords'
 
 type AnyRecord = Record<string, any>
 
