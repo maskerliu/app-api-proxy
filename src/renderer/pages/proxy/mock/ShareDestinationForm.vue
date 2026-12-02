@@ -61,7 +61,9 @@
         <van-field :model-value="s3PrefixDraft" @update:model-value="emit('update:s3PrefixDraft', $event)" input-align="right" :label="$t('settings.share.s3PrefixLabel')" :placeholder="$t('settings.share.s3PrefixPlaceholder')" />
         <van-cell class="share-control-cell" :title="$t('settings.share.s3PathStyleLabel')">
           <template #right-icon>
-            <van-switch :model-value="s3PathStyleDraft" @update:model-value="emit('update:s3PathStyleDraft', $event)" size="20" />
+            <!-- 盒高档位与全站开关同档，读 global.css 的 --app-switch-size -->
+            <van-switch :model-value="s3PathStyleDraft" @update:model-value="emit('update:s3PathStyleDraft', $event)"
+              size="var(--app-switch-size)" />
           </template>
         </van-cell>
         <van-field :model-value="accessKeyDraft" @update:model-value="emit('update:accessKeyDraft', $event)" input-align="right" :label="$t('settings.share.s3AccessKeyLabel')" :placeholder="accessKeyPlaceholder" />
