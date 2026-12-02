@@ -14,12 +14,12 @@
       </div>
     </template>
 
-    <!-- 选源屏没有明细区，本机文件 / URL 按内容收高；备份位置档的高度由面板自己那档恒定壳给 -->
-    <div class="import-body dialog-body" :class="{ 'is-pick': step === 'pick' }">
+    <!-- 各屏共用同一档高度：选源 / 预览 / 结果来回切不跳弹窗，明细区与备份面板各自在内部滚动 -->
+    <div class="import-body dialog-body">
       <!-- 选源步骤：本机文件 / URL / 备份位置，各自只出自己那一行输入 -->
       <template v-if="step === 'pick'">
         <!-- Web 只有本机文件一档，单项选择不成选择，整行不出现 -->
-        <van-field v-if="!isWeb" :label="$t('mock.import.sourceLabel')">
+        <van-field v-if="!isWeb" class="import-radio-field" :label="$t('mock.import.sourceLabel')">
           <template #input>
             <van-radio-group v-model="sourceKind" direction="horizontal" class="form-radios" :disabled="busy">
               <van-radio name="file">{{ $t('mock.import.sourceFile') }}</van-radio>
@@ -30,7 +30,7 @@
         </van-field>
 
         <!-- 选源屏不含「已选文件」这一态：点完就进预览，这一行只负责给入口按钮 -->
-        <van-cell v-if="sourceKind === 'file'" class="import-file-cell" :title="$t('mock.import.fileLabel')" center>
+        <van-cell v-if="sourceKind === 'file'" class="import-file-cell import-pick-cell" :title="$t('mock.import.fileLabel')" center>
           <template #right-icon>
             <van-button size="small" plain :disabled="busy" @click="onPickFile">
               {{ $t('mock.import.pickFile') }}
@@ -39,17 +39,20 @@
         </van-cell>
 
         <div v-else-if="sourceKind === 'url'" class="import-block">
-          <!-- 分隔线由 import-block 画在说明下面，字段自己那条不再叠一层 -->
-          <van-field v-model="urlDraft" class="import-url-field" :border="false"
-            :label="$t('mock.import.sourceUrl')" :placeholder="$t('settings.share.urlPlaceholder')"
+          <!-- 分隔线由 import-block 画在字段下面，字段自己那条不再叠一层 -->
+          <van-field v-model="urlDraft" class="import-url-field hint-label-field" :border="false"
+            :placeholder="$t('settings.share.urlPlaceholder')"
             :error-message="urlInsecure ? $t('settings.share.urlInsecure') : ''" @keyup.enter="onReadUrl">
+            <template #label>
+              <span class="hint-label">{{ $t('mock.import.sourceUrl') }}<van-icon name="info-o"
+                class="hint-icon" v-tip="$t('settings.share.urlImportNote')" /></span>
+            </template>
             <template #button>
               <van-button size="small" plain type="primary" :disabled="busy || urlDraft.trim() === ''" @click="onReadUrl">
                 {{ $t('mock.import.readAction') }}
               </van-button>
             </template>
           </van-field>
-          <div class="hint import-note">{{ $t('settings.share.urlImportNote') }}</div>
         </div>
 
         <!-- 备份位置：选择远端场景后由面板交出导入源，本弹窗接着走下面的预览与写库 -->
@@ -82,22 +85,23 @@
         </div>
 
         <template v-if="result == null">
-          <van-field :label="$t('mock.import.modeLabel')">
+          <van-field class="import-radio-field hint-label-field">
+            <template #label>
+              <span class="hint-label">{{ $t('mock.import.modeLabel') }}<van-icon name="info-o"
+                class="hint-icon" v-tip="modeHint" /></span>
+            </template>
             <template #input>
               <div class="import-control-main">
                 <van-radio-group v-model="mode" direction="horizontal" class="form-radios" :disabled="busy || writing">
                   <van-radio name="new">{{ $t('mock.import.modeNew') }}</van-radio>
                   <van-radio name="merge" :disabled="ruleId == null">{{ $t('mock.import.modeMerge') }}</van-radio>
                 </van-radio-group>
-                <!-- 目标场景名顶到行尾右沟道（与来源那枚按钮的右缘落在同一条竖线上），不再紧跟 radio：
-                     紧跟会被读成「radio 的附属说明」，顶到右端读起来像整行的状态标注 -->
-                <span v-if="modeHint" class="import-mode-hint truncate" v-tip="modeHint">{{ modeHint }}</span>
               </div>
             </template>
           </van-field>
 
           <!-- 冲突策略只在合并模式出现：新建模式包内每条都写进新场景，库里没有可撞的对象 -->
-          <van-field v-if="mode === 'merge'" :label="$t('mock.import.conflictLabel')">
+          <van-field v-if="mode === 'merge'" class="import-radio-field" :label="$t('mock.import.conflictLabel')">
             <template #input>
               <van-radio-group v-model="conflict" direction="horizontal" class="form-radios" :disabled="busy || writing">
                 <van-radio name="skip">{{ $t('mock.import.conflictSkip') }}</van-radio>
@@ -641,30 +645,14 @@ function onRestart() {
 }
 
 /* 自带内容的弹窗：沟道、横向内边距归零与上下小内边距走全局 .dialog-body（见 global.css 的弹窗一节），
-   这里只留纵向排版——定高给明细区滚动，行高由 cell/field 自己撑。 */
+   这里只留纵向排版——定高给明细区滚动，行高由 cell/field 自己撑。
+   34/64 与导出弹窗的两档一致（见 MockExportDialog 的 .export-form），一对弹窗同高；
+   选源屏没有明细区时剩余空间由贴底的按钮行吃掉（见 .import-body>.import-actions）。 */
 .import-body {
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
-  /* 高度在「按字号放得下明细」与「不把矮窗口顶出屏幕」之间取小：预览/结果屏高度恒定，明细区自己滚动
-     （选源屏没有明细区，由下面的 .is-pick 放开定高）。
-     20/45 是 van-row 自写行那档（每行约 28px）；换成 field 之后行高由 cell 给（约 40px，按钮那行 48px），
-     三行配置块实测 124.8px（字号 13、合并模式），比原先高出 33.2px，明细区会被压到 26.6px 而只剩滚动条。
-     24/55 是补回这一档：同一场景实测明细区 78.6px，最坏那档（字号 14、窗口 640 以下顶到 vh 上限）也还有 58.9px。
-     说明归到所属行之后配置块又收回约 10px（72 档实测明细区中位 92.3 → 104.8、地板 48.9 → 54.5），
-     但把这一档退回 20/45 仍会在字号 14 的窄窗把明细区压到 0，所以留着。
-     目标场景名并进 radio 那一行、明细行降到次级字号后再测：960 宽弹窗的明细区 99 / 109 / 119px
-     （字号 12 / 13 / 14），地板宽 448 那档 102px（radio 换行把配置块顶高 6.5px），这一档不用再动。
-     2026-11-22 弹窗宽度从 md 档（960）改到表单档（--app-popup-w-form，600）后这一档没重测：宽度是按
-     分段读数推的（见 global.css 那条），600 那版配置块仍单行的话明细区只会比 960 少 0（横向不占高度），
-     真嫌挤再动这一档。 */
-  height: min(calc(var(--van-font-size-md) * 24), 55vh);
-}
-
-/* 选源屏没有明细区，定高只服务预览/结果屏的滚动明细：本机文件/URL 两档按内容收，不留半屏空白；
-   备份位置档的高度由面板的恒定壳（MockSharePanel .share-shell）自己出 */
-.import-body.is-pick {
-  height: auto;
+  height: min(calc(var(--van-font-size-md) * 34), 64vh);
 }
 
 /* field 已经自带行距，再叠一档会比全站表单松；只有成组的行、明细区与按钮行读这一档 */
@@ -725,6 +713,7 @@ function onRestart() {
   display: flex;
   flex: 1;
   gap: var(--app-sp-lg);
+  justify-content: flex-end;
   min-width: 0;
 }
 
@@ -737,6 +726,14 @@ function onRestart() {
   flex: none;
   margin-right: var(--van-padding-sm);
   width: var(--van-field-label-width);
+}
+
+/* 选源屏的「文件」行只有一段标签和一枚按钮：标题占满剩余宽度，按钮压到行尾；
+   预览屏那格（文件名 + 更换）仍读上面的固定标签列。 */
+.import-pick-cell :deep(.van-cell__title) {
+  flex: 1;
+  margin-right: 0;
+  width: auto;
 }
 
 /* 值列默认右对齐 + 次级灰，那是给「值文本」定的；这一格放的是控件，
@@ -762,20 +759,38 @@ function onRestart() {
 }
 
 /* 「URL 地址」这一档的标签行盒与右侧按钮等高，两种状态都对齐输入框（同云共享面板那条） */
-.import-url-field :deep(.van-field__label) {
+.import-url-field :deep(.van-cell__title) {
   line-height: var(--van-button-small-height);
 }
 
-/* 目标场景名 / 建议名都贴到行尾右沟道：hint 在 flex 容器里用 margin-left:auto 顶到最右，
-   与同弹窗「选择文件」那枚按钮的右缘落在同一条竖线上。字号取次级一档，与它说明的对象区分开，
-   也与弹窗里其余说明文字同档。flex 显式写成 0 1 auto——不放大（不抢 radio 组的固有宽）、可收缩
-   （放不下时先让自己省略号 + v-tip）；radio 组那头保持可收缩可换行，弹窗压到地板宽时不许裁掉半枚圆点。 */
-.import-mode-hint {
-  color: var(--van-text-color-2);
-  flex: 0 1 auto;
+/* 单选行与导出弹窗同形：标签靠左、单选组压行尾。Vant 把 #input 槽包在
+   .van-field__control--custom 里，那一层是 block 加满宽，只有在它上面右对齐才到得了行尾。 */
+.import-radio-field :deep(.van-field__control--custom) {
+  display: flex;
+  justify-content: flex-end;
+}
+
+/* 说明类提示收进标签旁的小图标：悬停出 tooltip，正文不再各占一行 */
+.hint-label {
+  align-items: center;
+  display: inline-flex;
+  gap: 2px;
+  white-space: nowrap;
+}
+
+.hint-icon {
+  color: var(--van-text-color-3);
   font-size: var(--van-font-size-sm);
-  margin-left: auto;
-  min-width: 0;
+}
+
+/* #label 槽替换掉了 Field 自带的 .van-field__label 外壳，把标签列宽、右间距与标签灰补回来，
+   免得标题吃掉值列、与上下没带图标的行错开 */
+.hint-label-field :deep(.van-cell__title) {
+  color: var(--van-text-color-2);
+  flex: none;
+  margin-right: var(--van-field-label-margin-right);
+  text-align: left;
+  width: var(--van-field-label-width);
 }
 
 .import-help,

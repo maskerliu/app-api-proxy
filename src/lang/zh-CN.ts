@@ -342,7 +342,7 @@ export default {
       sourceLabel: '导入来源',
       sourceFile: '本机文件',
       sourceUrl: 'URL',
-      sourceRemote: '备份位置',
+      sourceRemote: '备份',
       readAction: '读取',
       changeSource: '更换来源',
       fileLabel: '文件',
@@ -406,7 +406,7 @@ export default {
     export: {
       dialogTitle: '导出规则',
       menuTitle: '导出',
-      backupTitle: '备份到备份位置',
+      backupTitle: '备份到',
       targetLabel: '导出到',
       targetFile: '本机文件',
       targetRemote: '备份位置',

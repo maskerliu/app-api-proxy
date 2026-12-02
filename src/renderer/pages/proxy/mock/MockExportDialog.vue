@@ -2,65 +2,68 @@
   <van-dialog v-model:show="show"
     :title="target === 'backup' ? $t('mock.export.backupTitle') : $t('mock.export.dialogTitle')"
     width="var(--app-popup-w-form)"
+    close-on-click-overlay
     :show-confirm-button="false">
-    <!-- 导出目标：本机文件走 M03 的打包保存，备份位置走 M04 的远端备份；两条链路的数据面各自不变。
-         Web 只有文件一档，整行单选不出现（单项选择不是选择）。用 cell 与下面几行同形：
-         标题在左、控件在右，分隔线与标题色都读组件库那一份。
-         两档共用表单宽度：切目标只换正文，弹窗不再跳宽。 -->
-    <van-cell v-if="!isWeb" class="export-target" :title="$t('mock.export.targetLabel')">
-      <template #right-icon>
-        <van-radio-group v-model="target" direction="horizontal" class="form-radios"
-          :disabled="running || backupRunning">
-          <van-radio name="file">{{ $t('mock.export.targetFile') }}</van-radio>
-          <van-radio name="backup">{{ $t('mock.export.targetRemote') }}</van-radio>
-        </van-radio-group>
-      </template>
-    </van-cell>
-    <div v-if="target === 'file'" class="export-form dialog-body">
-      <van-cell :title="$t('mock.export.scopeLabel')">
+    <!-- 正文固定一档高度，目标行也放进来：本机文件 ↔ 备份位置来回切，弹窗既不跳高，
+         底部取消/关闭那一行也与导入弹窗落在同一位置。导出目标两条链路的数据面各自不变。
+         Web 只有文件一档，整行单选不出现（单项选择不是选择）。
+         目标行与下面几行同形：标题在左、控件在右，分隔线与标题色都读组件库那一份。 -->
+    <div class="export-body dialog-body">
+      <van-cell v-if="!isWeb" class="export-target" :title="$t('mock.export.targetLabel')">
         <template #right-icon>
-          <van-radio-group v-model="scope" direction="horizontal" class="form-radios" :disabled="running">
-            <van-radio name="rule" :disabled="ruleId == null">{{ $t('mock.export.scopeCurrent') }}</van-radio>
-            <van-radio name="all">{{ $t('mock.export.scopeAll') }}</van-radio>
+          <van-radio-group v-model="target" direction="horizontal" class="form-radios"
+            :disabled="running || backupRunning">
+            <van-radio name="file">{{ $t('mock.export.targetFile') }}</van-radio>
+            <van-radio name="backup">{{ $t('mock.export.targetRemote') }}</van-radio>
           </van-radio-group>
         </template>
       </van-cell>
-      <van-cell :title="$t('mock.export.variants')">
-        <template #right-icon>
-          <van-checkbox v-model="includeVariants" shape="square" :disabled="running" />
-        </template>
-      </van-cell>
-      <van-cell :title="$t('mock.export.source')">
-        <template #right-icon>
-          <van-checkbox v-model="includeSource" shape="square" :disabled="running" />
-        </template>
-      </van-cell>
-      <van-cell :title="$t('mock.export.redact')">
-        <template #right-icon>
-          <van-checkbox v-model="redact" shape="square" :disabled="running" />
-        </template>
-      </van-cell>
-      <van-field v-model="fileNameDraft" :label="$t('mock.export.fileName')" label-width="auto" :disabled="running"
-        :placeholder="derivedFileName" @update:model-value="fileNameTouched = true" />
-      <!-- Web 分支没有保存框，包文本要整份进浏览器内存：风险在导出前说，不等下载完再解释 -->
-      <div v-if="isWeb" class="export-tip">{{ $t('mock.export.webTip') }}</div>
-      <!-- 进度写在正文里：本仓库不用 toast 承载进度，也不为它再套一层对话框 -->
-      <van-row v-if="running" class="export-status" align="center" :wrap="false">
-        <van-loading size="var(--van-font-size-md)">{{ $t('mock.export.saving') }}</van-loading>
-        <span v-if="progressText" class="export-progress mono">{{ progressText }}</span>
-      </van-row>
-      <van-row class="export-actions actions-bar" align="center" justify="end" :wrap="false">
-        <!-- 进行中只禁用「导出」，不隐藏：关闭这一枚仍然有效，关掉对话框不等于取消任务 -->
-        <van-button size="small" plain @click="onClose">
-          {{ running ? $t('mock.export.keepRunning') : $t('common.cancel') }}
-        </van-button>
-        <van-button size="small" type="primary" :disabled="running || scopeCurrentDisabled" @click="onConfirm">
-          {{ $t('mock.export.confirm') }}
-        </van-button>
-      </van-row>
+      <div v-if="target === 'file'" class="export-form">
+        <van-cell :title="$t('mock.export.scopeLabel')">
+          <template #right-icon>
+            <van-radio-group v-model="scope" direction="horizontal" class="form-radios" :disabled="running">
+              <van-radio name="rule" :disabled="ruleId == null">{{ $t('mock.export.scopeCurrent') }}</van-radio>
+              <van-radio name="all">{{ $t('mock.export.scopeAll') }}</van-radio>
+            </van-radio-group>
+          </template>
+        </van-cell>
+        <van-cell :title="$t('mock.export.variants')">
+          <template #right-icon>
+            <van-checkbox v-model="includeVariants" shape="square" :disabled="running" />
+          </template>
+        </van-cell>
+        <van-cell :title="$t('mock.export.source')">
+          <template #right-icon>
+            <van-checkbox v-model="includeSource" shape="square" :disabled="running" />
+          </template>
+        </van-cell>
+        <van-cell :title="$t('mock.export.redact')">
+          <template #right-icon>
+            <van-checkbox v-model="redact" shape="square" :disabled="running" />
+          </template>
+        </van-cell>
+        <van-field v-model="fileNameDraft" :label="$t('mock.export.fileName')" label-width="auto" :disabled="running"
+          :placeholder="derivedFileName" @update:model-value="fileNameTouched = true" />
+        <!-- Web 分支没有保存框，包文本要整份进浏览器内存：风险在导出前说，不等下载完再解释 -->
+        <div v-if="isWeb" class="export-tip">{{ $t('mock.export.webTip') }}</div>
+        <!-- 进度写在正文里：本仓库不用 toast 承载进度，也不为它再套一层对话框 -->
+        <van-row v-if="running" class="export-status" align="center" :wrap="false">
+          <van-loading size="var(--van-font-size-md)">{{ $t('mock.export.saving') }}</van-loading>
+          <span v-if="progressText" class="export-progress mono">{{ progressText }}</span>
+        </van-row>
+        <van-row class="export-actions actions-bar" align="center" justify="end" :wrap="false">
+          <!-- 进行中只禁用「导出」，不隐藏：关闭这一枚仍然有效，关掉对话框不等于取消任务 -->
+          <van-button size="small" plain @click="onClose">
+            {{ running ? $t('mock.export.keepRunning') : $t('common.cancel') }}
+          </van-button>
+          <van-button size="small" type="primary" :disabled="running || scopeCurrentDisabled" @click="onConfirm">
+            {{ $t('mock.export.confirm') }}
+          </van-button>
+        </van-row>
+      </div>
+      <MockSharePanel v-else v-model:running="backupRunning"
+        :show="show" :fill="true" mode="backup" @close="show = false" />
     </div>
-    <MockSharePanel v-else v-model:running="backupRunning"
-      :show="show" mode="backup" @close="show = false" />
   </van-dialog>
 </template>
 
@@ -225,10 +228,17 @@ onBeforeUnmount(() => {
 /* 弹窗正文的沟道、横向内边距归零与上下小内边距都走全局 .dialog-body（见 global.css 的弹窗一节），
    这里只留「非 cell 行补一档行距」这一条本弹窗的排版约束；分隔线与标签落同一条沟道也由那条共享规则给。 */
 
-/* 目标行与正文同一条沟道：cell 自带的 15.6px 横向内边距归零后改读 --app-dialog-gutter，
-   标题在左、单选在右，分隔线读同一条 var（见 global.css 的 .van-cell:after），两头正好压沟道。 */
-.export-target {
-  --van-cell-horizontal-padding: var(--app-dialog-gutter);
+/* 目标行与正文同一档定高：目标行进到 .export-body 里，本机文件 ↔ 备份位置切换时
+   总高不变，底部取消/关闭行位置不动（与导入弹窗同一档 34em）。 */
+.export-body {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  height: min(calc(var(--van-font-size-md) * 34), 64vh);
+}
+
+.export-body>.export-target {
+  flex: none;
 }
 
 /* cell/field 已经自带行距，再叠一档会比全站表单松 6.5px；只有非 cell 的行读本弹窗这一档 */
@@ -236,13 +246,14 @@ onBeforeUnmount(() => {
   margin-top: var(--app-sp-md);
 }
 
-/* 与备份位置档同高（MockSharePanel 的 .share-shell 那一档）：本机文件 ↔ 备份位置来回切，
-   弹窗不再跳高；行多了由这一屏内部滚动，按钮行钉底与备份档的底部动作同一位置 */
+/* 目标行占掉的那一档由 .export-body 扣掉，剩下的交给这一屏自己滚；按钮行钉底，
+   与备份位置档的底部动作同一位置 */
 .export-form {
   box-sizing: border-box;
   display: flex;
+  flex: 1;
   flex-direction: column;
-  height: min(calc(var(--van-font-size-md) * 34), 64vh);
+  min-height: 0;
   overflow-y: auto;
 }
 
@@ -256,15 +267,6 @@ onBeforeUnmount(() => {
 .export-target :deep(.van-cell__title),
 .export-form :deep(.van-cell__title) {
   color: var(--van-text-color-2);
-}
-
-/* 备份位置档里「导出到」要与面板中「位置类型」「备份目录」落同一条标签竖线：
-   cell 标题默认与值列各 flex:1，这里照 field 标签的同一份 token 收列宽并右对齐。 */
-.export-target :deep(.van-cell__title) {
-  flex: none;
-  margin-right: var(--van-padding-sm);
-  text-align: right;
-  width: var(--van-field-label-width);
 }
 
 /* Web 分支的说明文字没有复用全局 .hint：那一档读 --van-text-color-3，Vant 暗色把它钉成字面量 #4d4d4d

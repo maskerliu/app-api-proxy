@@ -1,16 +1,16 @@
 <template>
   <div class="share-panel" :class="[`share-panel--${mode}`, { 'is-fill': fill }]">
     <div class="share-shell">
-      <div class="share-head">
-        <span class="hint share-scope truncate" v-tip="$t('settings.share.scopeNote')">{{ $t('settings.share.scopeNote') }}</span>
-      </div>
-
       <div class="share-scroll">
         <section class="share-location">
           <!-- 位置不再收在「选择位置」的展开入口后面：三通道单选与当前档的配置常驻铺开，
                改动经「保存并测试」落配置 -->
           <div class="share-location-config">
-            <van-cell class="share-config-kind" :border="false" :title="$t('settings.share.channelLabel')">
+            <van-cell class="share-config-kind" :border="false">
+              <template #title>
+                <span class="hint-label">{{ $t('settings.share.channelLabel') }}<van-icon name="info-o"
+                  class="hint-icon" v-tip="$t('settings.share.scopeNote')" /></span>
+              </template>
               <template #right-icon>
                 <van-radio-group v-model="configKind" direction="horizontal" class="form-radios" @change="onConfigKindChange">
                   <van-radio name="dir">{{ $t('settings.share.channelDir') }}</van-radio>
@@ -20,7 +20,11 @@
               </template>
             </van-cell>
             <div v-if="configKind === 'dir'" class="share-config">
-              <van-field class="share-dir-field" :model-value="dirDraft" :border="false" readonly label-align="right" :label="$t('settings.share.dirLabel')" :placeholder="$t('settings.share.noDir')">
+              <van-field class="share-dir-field hint-label-field" :model-value="dirDraft" :border="false" readonly input-align="right" :placeholder="$t('settings.share.noDir')">
+                <template #label>
+                  <span class="hint-label">{{ $t('settings.share.dirLabel') }}<van-icon name="info-o"
+                    class="hint-icon" v-tip="$t('settings.share.dirNote')" /></span>
+                </template>
                 <template #button>
                   <div class="share-dir-actions">
                     <van-button size="small" plain @click="onPickDir">{{ $t('settings.share.pickDir') }}</van-button>
@@ -28,23 +32,22 @@
                   </div>
                 </template>
               </van-field>
-              <div class="hint share-config-note">{{ $t('settings.share.dirNote') }}</div>
             </div>
 
             <div v-else-if="configKind === 'webdav'" class="share-config">
-              <van-field v-model="baseDraft" label-align="right" :label="$t('settings.share.webdavUrlLabel')" :placeholder="$t('settings.share.webdavUrlPlaceholder')" />
-              <van-field v-model="userDraft" label-align="right" :label="$t('settings.share.webdavUserLabel')" :placeholder="userPlaceholder" />
-              <van-field v-model="secretDraft" type="password" :border="false" label-align="right" :label="$t('settings.share.webdavSecretLabel')" :placeholder="$t('settings.share.webdavSecretSaved')" />
-              <div class="share-cred">
-                <span class="hint share-cred-note truncate" :title="credNote">{{ credNote }}</span>
-                <van-button v-if="webdavStored" size="small" plain @click="onClearCredential">{{ $t('settings.share.webdavClear') }}</van-button>
-              </div>
-              <div class="hint share-config-note">{{ $t('settings.share.webdavAppPassword') }}</div>
+              <van-field v-model="baseDraft" input-align="right" :label="$t('settings.share.webdavUrlLabel')" :placeholder="$t('settings.share.webdavUrlPlaceholder')" />
+              <van-field v-model="userDraft" input-align="right" :label="$t('settings.share.webdavUserLabel')" :placeholder="userPlaceholder" />
+              <van-field v-model="secretDraft" class="hint-label-field" type="password" :border="false" input-align="right" :placeholder="$t('settings.share.webdavSecretSaved')">
+                <template #label>
+                  <span class="hint-label">{{ $t('settings.share.webdavSecretLabel') }}<van-icon name="info-o"
+                    class="hint-icon" v-tip="$t('settings.share.webdavAppPassword') + '\n' + credNote" /></span>
+                </template>
+              </van-field>
             </div>
 
             <div v-else class="share-config">
-              <van-field label-align="right" :label="$t('settings.share.s3PresetLabel')">
-                <template #input>
+              <van-cell class="share-control-cell" :title="$t('settings.share.s3PresetLabel')">
+                <template #right-icon>
                   <van-radio-group v-model="s3Preset" direction="horizontal" class="share-preset" @change="onS3PresetChange">
                     <van-radio name="r2">R2</van-radio>
                     <van-radio name="aws">AWS</van-radio>
@@ -52,25 +55,29 @@
                     <van-radio name="custom" disabled>{{ $t('settings.share.s3PresetCustom') }}</van-radio>
                   </van-radio-group>
                 </template>
-              </van-field>
-              <van-field v-model="s3EndpointDraft" label-align="right" :label="$t('settings.share.s3EndpointLabel')" :placeholder="$t('settings.share.s3EndpointPlaceholder')" />
-              <van-field v-model="s3RegionDraft" label-align="right" :label="$t('settings.share.s3RegionLabel')" :placeholder="$t('settings.share.s3RegionPlaceholder')" />
-              <van-field v-model="s3BucketDraft" label-align="right" :label="$t('settings.share.s3BucketLabel')" :placeholder="$t('settings.share.s3BucketPlaceholder')" />
-              <van-field v-model="s3PrefixDraft" label-align="right" :label="$t('settings.share.s3PrefixLabel')" :placeholder="$t('settings.share.s3PrefixPlaceholder')" />
-              <van-field label-align="right" :label="$t('settings.share.s3PathStyleLabel')">
-                <template #input>
+              </van-cell>
+              <van-field v-model="s3EndpointDraft" input-align="right" :label="$t('settings.share.s3EndpointLabel')" :placeholder="$t('settings.share.s3EndpointPlaceholder')" />
+              <van-field v-model="s3RegionDraft" input-align="right" :label="$t('settings.share.s3RegionLabel')" :placeholder="$t('settings.share.s3RegionPlaceholder')" />
+              <van-field v-model="s3BucketDraft" input-align="right" :label="$t('settings.share.s3BucketLabel')" :placeholder="$t('settings.share.s3BucketPlaceholder')" />
+              <van-field v-model="s3PrefixDraft" input-align="right" :label="$t('settings.share.s3PrefixLabel')" :placeholder="$t('settings.share.s3PrefixPlaceholder')" />
+              <van-cell class="share-control-cell" :title="$t('settings.share.s3PathStyleLabel')">
+                <template #right-icon>
                   <van-switch v-model="s3PathStyleDraft" size="20" />
                 </template>
+              </van-cell>
+              <van-field v-model="accessKeyDraft" input-align="right" :label="$t('settings.share.s3AccessKeyLabel')" :placeholder="accessKeyPlaceholder" />
+              <van-field v-model="s3SecretDraft" class="hint-label-field" type="password" :border="false" input-align="right" :placeholder="$t('settings.share.s3SecretPlaceholder')">
+                <template #label>
+                  <span class="hint-label">{{ $t('settings.share.s3SecretLabel') }}<van-icon name="info-o"
+                    class="hint-icon" v-tip="$t('settings.share.s3CredNote')" /></span>
+                </template>
               </van-field>
-              <van-field v-model="accessKeyDraft" label-align="right" :label="$t('settings.share.s3AccessKeyLabel')" :placeholder="accessKeyPlaceholder" />
-              <van-field v-model="s3SecretDraft" type="password" :border="false" label-align="right" :label="$t('settings.share.s3SecretLabel')" :placeholder="$t('settings.share.s3SecretPlaceholder')" />
-              <div class="share-cred">
-                <span class="hint share-cred-note truncate" :title="$t('settings.share.s3CredNote')">{{ $t('settings.share.s3CredNote') }}</span>
-                <van-button v-if="s3Stored" size="small" plain @click="onClearS3Credential">{{ $t('settings.share.s3Clear') }}</van-button>
-              </div>
             </div>
 
             <div class="share-config-actions">
+              <van-button v-if="storedCredential" size="small" plain :disabled="busy" @click="onClearStoredCredential">
+                {{ configKind === 's3' ? $t('settings.share.s3Clear') : $t('settings.share.webdavClear') }}
+              </van-button>
               <van-button size="small" plain type="primary" :disabled="busy || !configReady" @click="onSaveConfig">
                 {{ $t('settings.share.saveAndTest') }}
               </van-button>
@@ -95,16 +102,21 @@
           <div v-if="hasManifest" class="share-scenes">
             <div class="share-scenes-head">
               <span class="share-head-label">{{ $t('settings.share.scenesLabel') }}</span>
-              <span class="hint">{{ overviewSummary }}</span>
+              <!-- 全选与清空合成一枚裸图标开关：字形与下方场景复选框同尺寸，左缘与复选框同一条竖线 -->
+              <van-icon v-if="overview != null" class="iconfont icon-select-all icon-action share-select-all"
+                :class="{ 'is-all': allSelected }"
+                v-tip="allSelected ? $t('settings.share.clearSelection') : $t('settings.share.selectAll')"
+                @click="onToggleSelectAll" />
+              <span class="hint share-scenes-summary truncate" :title="overviewSummary">{{ overviewSummary }}</span>
+              <!-- 搜索与工具动作并进标题行：下面只留场景清单，工具不再单独占两行 -->
+              <div v-if="overview != null" class="share-scene-tools">
+                <van-field v-model="sceneQuery" class="share-scene-search" :border="false"
+                  :placeholder="$t('settings.share.searchPlaceholder')" clearable />
+                <van-button size="mini" plain :disabled="busy" @click="onReloadOverview">{{ $t('settings.share.rereadAction') }}</van-button>
+              </div>
             </div>
             <div class="share-scenes-body">
               <template v-if="overview != null">
-                <van-field v-model="sceneQuery" class="share-scene-search" :placeholder="$t('settings.share.searchPlaceholder')" clearable />
-                <div class="share-scene-tools">
-                  <van-button size="mini" plain @click="onSelectAll">{{ $t('settings.share.selectAll') }}</van-button>
-                  <van-button size="mini" plain @click="onClearSelection">{{ $t('settings.share.clearSelection') }}</van-button>
-                  <van-button size="mini" plain :disabled="busy" @click="onReloadOverview">{{ $t('settings.share.rereadAction') }}</van-button>
-                </div>
                 <van-checkbox-group v-model="checkedKeys" class="share-scene-list">
                   <van-checkbox v-for="scene in filteredScenes" :key="scene.key" :name="scene.key" shape="square" class="share-scene">
                     <span class="share-scene-name truncate" v-tip="scene.name">{{ scene.name }}</span>
@@ -124,6 +136,11 @@
       </div>
 
       <van-row class="share-actions actions-bar" align="center" justify="space-between" :wrap="false">
+        <!-- 连通结果并进说明行最左：这句说的是这个位置刚刚答了，不单独占一行 -->
+        <span v-if="linked" class="share-linked">
+          <van-icon name="passed" />
+          <span>{{ $t('settings.share.checkOk') }}</span>
+        </span>
         <span class="hint share-foot-note" v-tip="footNote">{{ footNote }}</span>
         <van-row class="share-foot-buttons actions-bar" align="center" justify="end">
           <template v-if="mode === 'backup'">
@@ -214,6 +231,8 @@ const confirming = ref(false)
 const sceneQuery = ref('')
 
 const busy = ref(false)
+/** 「已连通」是弹框内的状态行，不走全局 notify（见 .share-linked） */
+const linked = ref(false)
 const progress = ref<MockShareBackupProgress>(null)
 const estimate = ref<MockShareBackupEstimate>(null)
 const backup = ref<MockShareBackupResult>(null)
@@ -294,6 +313,16 @@ const credNote = computed(() => webdavStored.value
 const s3Ready = computed(() => s3EndpointDraft.value.trim() !== '' && s3RegionDraft.value.trim() !== ''
   && s3BucketDraft.value.trim() !== '' && accessKeyDraft.value.trim() !== ''
   && (s3Stored.value || s3SecretDraft.value !== ''))
+
+/** 当前通道已存凭据时，「保存并测试」左侧并出「清除」；本机目录没有凭据可清 */
+const storedCredential = computed(() => configKind.value === 'webdav'
+  ? webdavStored.value
+  : configKind.value === 's3' && s3Stored.value)
+
+function onClearStoredCredential() {
+  if (configKind.value === 's3') void onClearS3Credential()
+  else void onClearCredential()
+}
 
 const accessKeyPlaceholder = computed(() => {
   const masked = credential.value?.channel === 's3' ? credential.value.accessKeyIdMasked : null
@@ -414,6 +443,10 @@ const filteredScenes = computed(() => {
     ? list
     : list.filter(scene => scene.name.toLowerCase().includes(query) || scene.key.toLowerCase().includes(query))
 })
+
+// 全选开关的当前档：当前清单非空且每一项都已在勾选里
+const allSelected = computed(() =>
+  filteredScenes.value.length > 0 && filteredScenes.value.every(scene => checkedKeys.value.includes(scene.key)))
 
 const overviewEmptyText = computed(() => {
   if (lastBackupLoading.value) return t('settings.share.loadingOverview')
@@ -720,9 +753,10 @@ function problemText(result: MainCallResult<unknown>): string {
 }
 
 async function onCheck() {
+  linked.value = false
   const value = await call(() => window.mainApi.mockShareCheck())
   if (value == null) return
-  setStatus(t('settings.share.checkOk'), false)
+  linked.value = true
 }
 
 /** 开始备份的第一段：先估算。估算失败直接收场，不出现确认弹窗，也不启动备份。 */
@@ -767,7 +801,10 @@ async function loadLastBackup(preview = false) {
   lastBackupLoading.value = true
   lastBackupFailed.value = false
   backup.value = null
-  if (preview) busy.value = true
+  if (preview) {
+    linked.value = false
+    busy.value = true
+  }
   try {
     const result = await window.mainApi.mockShareOverview()
     if (request !== lastBackupRequest) return
@@ -778,7 +815,7 @@ async function loadLastBackup(preview = false) {
       if (preview) {
         overview.value = value
         checkedKeys.value = []
-        setStatus(t('settings.share.checkOk'), false)
+        linked.value = true
       }
       return
     }
@@ -794,7 +831,7 @@ async function loadLastBackup(preview = false) {
     }
     if (result.code === 'remoteNotFound') {
       lastBackupKnown.value = true
-      if (preview) setStatus(t('settings.share.checkOk'), false)
+      if (preview) linked.value = true
       return
     }
     lastBackupFailed.value = true
@@ -809,12 +846,9 @@ function onReloadOverview() {
   void loadLastBackup(true)
 }
 
-function onSelectAll() {
-  checkedKeys.value = filteredScenes.value.map(scene => scene.key)
-}
-
-function onClearSelection() {
-  checkedKeys.value = []
+function onToggleSelectAll() {
+  // 已全选就清空，否则把当前（可能被搜索过滤后的）清单全勾上
+  checkedKeys.value = allSelected.value ? [] : filteredScenes.value.map(scene => scene.key)
 }
 
 function unwrap<T>(run: Promise<MainCallResult<T> | undefined>): Promise<T> {
@@ -843,12 +877,27 @@ function onRestore() {
 </script>
 
 <style scoped>
-/* 标题行的横向沟道由宿主弹窗给（标题与正文同列），这一行不再补第二次。 */
-.share-head {
+/* 说明类提示收进标签旁的小图标：悬停出 tooltip，正文不再各占一行 */
+.hint-label {
   align-items: center;
-  display: flex;
-  gap: var(--app-sp-sm);
-  justify-content: space-between;
+  display: inline-flex;
+  gap: 2px;
+  white-space: nowrap;
+}
+
+.hint-icon {
+  color: var(--van-text-color-3);
+  font-size: var(--van-font-size-sm);
+}
+
+/* #label 槽替换掉了 Field 自带的 .van-field__label 外壳，把标签列宽、右间距与标签灰补回来，
+   免得标题吃掉值列、与上下没带图标的行错开 */
+.hint-label-field :deep(.van-cell__title) {
+  color: var(--van-text-color-2);
+  flex: none;
+  margin-right: var(--van-field-label-margin-right);
+  text-align: left;
+  width: var(--van-field-label-width);
 }
 
 /* 恒定高度：通道三档（本机/WebDAV/S3）切换与场景表长短都不再跳弹窗高度，超出由 .share-scroll
@@ -872,22 +921,16 @@ function onRestore() {
 
 /* 宿主（.dialog-body）已经给过同一条 --app-dialog-gutter，这里再留一份就是 48px 双沟道；
    高度不跟着宿主收——恒定高度的口径住在 .share-shell 自己身上 */
+/* 嵌进宿主定高弹窗（导入弹窗的备份位置档）时，壳不再自带高度，改为吃满宿主给的那一格 */
 .share-panel.is-fill .share-shell {
+  flex: 1;
+  height: auto;
+  min-height: 0;
   padding: 0;
 }
 
-.share-scope {
-  flex: 1 1 0;
-  min-width: 0;
-  margin-left: var(--app-sp-md);
-  font-weight: normal;
-}
-
-.share-scope,
 .share-head-label,
 .share-scene-meta,
-.share-cred-note,
-.share-config-note,
 .share-foot-note,
 .share-unavailable,
 .share-readout-note {
@@ -898,19 +941,25 @@ function onRestore() {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  /* 滚动条与右对齐的值/开关之间留一档：不给的话值列紧贴滚动条槽 */
+  padding-right: var(--app-sp-lg);
 }
 
-/* 「位置类型」与下面的「备份目录」等 field 标签落同一条竖线：cell 标题默认与值列各 flex:1，
-   照 field 的同一份 token 收列宽并右对齐，标签列与下面几行的输入起头正好咬合。 */
-.share-config-kind :deep(.van-cell__title) {
+/* 与导出弹窗的「导出到」「导出范围」同形：标题靠左、控件压行尾。
+   标题占满剩余宽度（cell 默认 flex:1），控件不再紧贴在标签后面。 */
+.share-config-kind :deep(.van-cell__title),
+.share-control-cell :deep(.van-cell__title) {
   color: var(--van-text-color-2);
-  flex: none;
-  margin-right: var(--van-padding-sm);
-  text-align: right;
-  width: var(--van-field-label-width);
+}
+
+/* 长标签（如「使用 path-style 地址」）单行排，不折成竖排 */
+.share-control-cell :deep(.van-cell__title) {
+  white-space: nowrap;
 }
 
 .share-config {
+  --van-cell-horizontal-padding: 0;
+  --van-cell-value-color: var(--van-text-color);
   position: relative;
   padding-top: var(--app-sp-xs);
 }
@@ -922,7 +971,6 @@ function onRestore() {
   gap: var(--app-sp-sm);
 }
 
-.share-config:after,
 .share-scene:not(:last-child):after {
   position: absolute;
   box-sizing: border-box;
@@ -944,11 +992,12 @@ function onRestore() {
   --van-cell-value-color: var(--van-text-color);
 }
 
+/* 读数行与上面几行同一条标签竖线，但标题靠左：标签宽度仍留给值列，值不从行首起排。 */
 .share-readout :deep(.van-cell__title) {
   flex: none;
   width: var(--van-field-label-width);
   margin-right: var(--van-padding-sm);
-  text-align: right;
+  text-align: left;
 }
 
 .share-readout :deep(.van-cell__value) {
@@ -956,40 +1005,16 @@ function onRestore() {
   min-width: 0;
 }
 
-.share-cred {
-  display: flex;
-  align-items: center;
-  gap: var(--app-sp-lg);
-  padding-top: var(--app-sp-sm);
-}
-
-.share-cred .van-button {
-  flex: none;
-}
-
-.share-cred .van-button:first-of-type {
-  margin-left: auto;
-}
-
-.share-cred .share-cred-note {
-  min-width: 0;
-}
-
-.share-config-note {
-  padding-top: var(--app-sp-tight);
-}
-
-.share-config>.share-config-note:last-child,
-.share-config>.share-cred:last-child {
-  padding-bottom: var(--van-cell-vertical-padding);
-}
-
+/* 远端场景整块收进一枚圆角虚线框：配置区不再用一条通栏横线收尾，区块边界由这枚框划出 */
 .share-scenes {
+  box-sizing: border-box;
   display: grid;
   grid-template-columns: var(--van-field-label-width) minmax(0, 1fr);
   column-gap: var(--van-padding-sm);
   font-size: var(--van-font-size-md);
-  padding: var(--app-sp-xs) 0 var(--app-sp-sm);
+  padding: var(--app-sp-xs) var(--van-padding-sm) var(--app-sp-sm);
+  border: 1px dashed var(--van-border-color);
+  border-radius: var(--van-radius-md);
 }
 
 /* 标题行横跨两列：标签占表单那条标签沟道，摘要紧跟着它排在值列。
@@ -1006,7 +1031,7 @@ function onRestore() {
 .share-scenes-head .share-head-label {
   flex: none;
   width: var(--van-field-label-width);
-  text-align: right;
+  text-align: left;
 }
 
 .share-scenes-head .hint {
@@ -1015,7 +1040,7 @@ function onRestore() {
 
 .share-head-label {
   display: block;
-  text-align: right;
+  text-align: left;
 }
 
 .share-scene-list {
@@ -1056,6 +1081,18 @@ function onRestore() {
   flex: none;
   margin-top: auto;
   padding-top: var(--app-sp-sm);
+  /* 底部按钮与滚动区里的右对齐内容落在同一条竖线（滚动区那档见 .share-scroll） */
+  padding-right: var(--app-sp-lg);
+}
+
+/* 连通结果并进底部说明行最左，不单独占一行；不塞进 notify */
+.share-linked {
+  align-items: center;
+  color: var(--van-success-color);
+  display: flex;
+  flex: none;
+  font-size: var(--van-font-size-sm);
+  gap: var(--app-sp-tight);
 }
 
 .share-foot-note {
@@ -1077,7 +1114,6 @@ function onRestore() {
 
 .share-location {
   padding: var(--app-sp-xs) 0 var(--app-sp-sm);
-  border-bottom: 1px solid var(--van-cell-border-color);
 }
 
 .share-confirm-head {
@@ -1130,15 +1166,38 @@ function onRestore() {
   min-width: 0;
 }
 
-.share-scene-search {
-  padding-left: 0;
-  padding-right: 0;
+.share-scenes-summary {
+  flex: 0 1 auto;
+  min-width: 0;
 }
 
+/* 工具组贴标题行右缘：搜索框可缩，三枚动作不缩 */
 .share-scene-tools {
+  align-items: center;
   display: flex;
+  flex: none;
   gap: var(--app-sp-sm);
-  padding: var(--app-sp-xs) 0;
+  margin-left: auto;
+}
+
+.share-scene-search {
+  --van-cell-vertical-padding: 0;
+  flex: 0 1 150px;
+  min-width: 0;
+  padding: 0;
+}
+
+/* 全选开关：字形读复选框那一档尺寸，左缘仍与下方复选框落在同一条竖线。
+   外壳走 .icon-action（裸图标动作：悬停浮底色），它自带一档内边距，这里用等量负的左外边距抵掉，
+   字形不被推离竖线；上下不抵，正好用来撑开点击面。 */
+.share-scenes-head .share-select-all.iconfont {
+  margin-left: calc(var(--app-sp-tight) * -1);
+  font-size: var(--van-checkbox-size);
+  color: var(--van-text-color-3);
+}
+
+.share-scenes-head .share-select-all.is-all {
+  color: var(--van-primary-color);
 }
 
 .share-preset {
