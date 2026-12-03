@@ -1,5 +1,7 @@
 
-export default {
+import type { LocaleMessages } from './zh-CN'
+
+const en = {
   common: {
     done: 'Done',
     cancel: 'Cancel',
@@ -103,7 +105,6 @@ export default {
       requestHeaders: 'Handshake Request Headers',
       responseHeaders: 'Handshake Response Headers',
       messageDetail: 'Message Detail',
-      copy: 'Copy',
       copied: 'Copied',
       truncated: 'Truncated',
       truncatedNote: 'Truncated, original size {size}',
@@ -156,7 +157,6 @@ export default {
       disabled: 'Disabled',
       enabledTip: 'Requests matching this rule return the mocked response.',
       disabledTip: 'This rule is disabled; requests pass through to the target service.',
-      mockLabel: 'Mock',
       more: 'More actions',
       enabledToast: 'Rule enabled',
       disabledToast: 'Rule disabled',
@@ -539,7 +539,6 @@ export default {
       priorityHint: 'Higher number wins',
       priorityAuto: 'When off: path specificity → condition count → last updated',
       bodyLabel: 'Body',
-      bodyHint: 'Body matching is not supported in this version',
       bodyParticipate: 'Match Request Body',
       bodyModes: {
         text: 'Text',
@@ -614,7 +613,6 @@ export default {
       dimension: 'Dimension',
       expected: 'Expected',
       actual: 'Actual',
-      action: 'Suggested Action',
       ignoreKey: 'Ignore This Key',
       loosen: 'Loosen Match',
       editRecord: 'Edit Record',
@@ -689,18 +687,10 @@ export default {
       btnSend: 'Send'
     },
     share: {
-      title: 'Backup & restore',
       scopeNote: 'Back up every scene to a local folder, WebDAV or S3 object storage, or restore from a backup location or URL; the backup strips credential headers only, it does not scrub payloads',
-      modeBackup: 'Backup',
-      modeRestore: 'Restore',
       lastBackupLabel: 'Last backup',
       locationEmpty: 'No backup location',
       channelLabel: 'Location type',
-      configTitle: 'Configure backup location',
-      showDetails: 'Details',
-      hideDetails: 'Hide details',
-      urlImportLabel: 'URL',
-      urlImportAction: 'Import',
       urlImportNote: 'Read-only whole-pack import; it does not write to a backup location and does not require backups to be enabled',
       searchPlaceholder: 'Search scene name or key',
       selectAll: 'Select all',
@@ -718,16 +708,13 @@ export default {
       closeAction: 'Close',
       runningTag: 'View backup progress',
       channelDir: 'Backup folder',
-      channelUrl: 'Subscription URL',
       dirLabel: 'Backup folder',
       noDir: 'No folder chosen',
       pickDir: 'Choose folder',
       clearDir: 'Clear',
-      dirNote: 'This folder only holds the files a backup writes out; the rules you are working on live in the app database. Restoring reads them back into that database  14 it does not make this folder the data directory',
-      urlLabel: 'Subscription URL',
+      dirNote: 'This folder only holds the files a backup writes out; the rules you are working on live in the app database. Restoring reads them back into that database — it does not make this folder the data directory',
       urlPlaceholder: 'https://…/rules.json',
       urlInsecure: 'Plain http is for LAN only; never put credentials in the URL',
-      applyUrl: 'Apply',
       channelWebdav: 'WebDAV backup',
       webdavUrlLabel: 'Server URL',
       webdavUrlPlaceholder: 'https://…/dav/AppApiProxy',
@@ -735,7 +722,6 @@ export default {
       webdavUserPlaceholder: 'Drive account, usually an e-mail',
       webdavSecretLabel: 'Password',
       webdavSecretSaved: 'Saved · replace',
-      webdavSave: 'Save credential',
       webdavClear: 'Clear',
       // 与 zh 同批并句、并渲染点（理由见 `zh-CN.ts` 那条注释）：承诺那半句照技术设计 §7 基线不动，
       // 两把键各自都带着它，所以并掉那一行不会连带把「密钥链不可用」那一站的说明并掉
@@ -756,8 +742,6 @@ export default {
       s3AccessKeyPlaceholder: 'Access Key generated in the console',
       s3SecretLabel: 'Secret Key',
       s3SecretPlaceholder: 'Secret Key generated in the console',
-      s3SecretSaved: 'Saved · replace',
-      s3Save: 'Save credential',
       s3Clear: 'Clear',
       s3CredNote: 'The Access Key and Secret are stored encrypted on this machine only — never uploaded or written to the config; leave the Secret empty to keep it (required the first time), and retype the Access Key since it is never read back',
       s3FillRequired: 'Endpoint, region, bucket and Access Key are required',
@@ -768,8 +752,6 @@ export default {
       statusNoCredential: 'Save a WebDAV credential first — the buttons are greyed out',
       credentialSaved: 'Credential saved',
       credentialCleared: 'Credential cleared; the URL and account stay in the fields',
-      estimateLabel: 'Backup estimate',
-      estimateAction: 'Estimate',
       estimateUnknown: 'Not estimated yet',
       estimateValue: 'Local {scenes} scenes, {records} records, {bytes}; {written} will be written, {skipped} unchanged scenes skipped',
       oversizeNote: '{count} scenes exceed the 32MB shard limit and will not be backed up',
@@ -788,12 +770,8 @@ export default {
       checkDir: '{scenes} scenes, {records} records restorable, {bytes} total',
       checkEmpty: 'No backup here yet',
       checkAt: 'Last backup {time}',
-      restoreLabel: 'Restore',
       notRead: 'Backup not read yet',
-      readAction: 'Read backup',
       rereadAction: 'Re-read',
-      readUrlHint: 'The whole pack will be fetched; per-scene selection needs the backup folder or the cloud backup channel',
-      restoreUrlAction: 'Fetch & preview',
       restoreAction: 'Restore {count} selected scenes',
       restoreNote: 'Adds and overwrites only; local scenes are never deleted',
       sceneCount: '{count} scenes, {records} records, {bytes} restorable',
@@ -917,4 +895,6 @@ export default {
       http: 'HTTP'
     }
   }
-}
+} satisfies LocaleMessages
+
+export default en

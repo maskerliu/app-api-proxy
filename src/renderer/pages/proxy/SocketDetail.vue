@@ -76,7 +76,7 @@
                   formatFrameOffset(selectedFrame.at) }}</span>
               </van-row>
               <van-button size="mini" plain type="primary" @click="copyText(frameText)">
-                {{ $t('proxy.socket.copy') }}
+                {{ $t('common.copy') }}
               </van-button>
             </template>
           </van-row>

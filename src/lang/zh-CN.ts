@@ -1,4 +1,7 @@
-export default {
+/** 语言包结构：值统一放宽为 string，供 en 侧做键集与嵌套结构校验 */
+type WidenMessages<T> = T extends string ? string : { [K in keyof T]: WidenMessages<T[K]> }
+
+const zhCN = {
   common: {
     done: '确定',
     cancel: '取消',
@@ -102,7 +105,6 @@ export default {
       requestHeaders: '握手请求头',
       responseHeaders: '握手响应头',
       messageDetail: '消息详情',
-      copy: '复制',
       copied: '已复制',
       truncated: '已截断',
       truncatedNote: '已截断，原始大小{size}',
@@ -155,13 +157,12 @@ export default {
       disabled: '未启用',
       enabledTip: '命中该规则的请求将返回Mock响应',
       disabledTip: '当前规则未启用，请求将直接透传到目标服务',
-      mockLabel: 'Mock',
       more: '更多操作',
       enabledToast: '规则已启用',
       disabledToast: '规则已停用',
       delete: {
         title: '警告⚠️',
-        confirm: '确定要删除规则[{rule}]吗?'
+        confirm: '确定要删除规则[{rule}]吗？'
       }
     },
     record: {
@@ -538,7 +539,6 @@ export default {
       priorityHint: '数字越大越优先',
       priorityAuto: '关闭后，按Path具体度 → 条件数 → 最近更新排序',
       bodyLabel: 'Body',
-      bodyHint: '当前版本不参与匹配',
       bodyParticipate: 'Body匹配',
       bodyModes: {
         text: '文本',
@@ -613,7 +613,6 @@ export default {
       dimension: '维度',
       expected: '期望',
       actual: '实际',
-      action: '建议动作',
       ignoreKey: '忽略该参数',
       loosen: '放宽为宽松',
       editRecord: '编辑该记录',
@@ -688,16 +687,10 @@ export default {
       btnSend: '发送'
     },
     share: {
-      title: '备份与恢复',
       scopeNote: '把全部场景备份到本机目录、WebDAV 或对象存储，或从备份位置与 URL 恢复；备份只去掉请求头里的凭证，不清洗正文',
-      modeBackup: '备份',
-      modeRestore: '恢复',
       lastBackupLabel: '上次备份',
       locationEmpty: '未选择备份位置',
       channelLabel: '位置类型',
-      configTitle: '配置备份位置',
-      urlImportLabel: 'URL 地址',
-      urlImportAction: '导入',
       urlImportNote: '只读整包导入，不写入备份位置，也不需要开启备份',
       searchPlaceholder: '搜索场景名称或 key',
       selectAll: '全选',
@@ -717,16 +710,13 @@ export default {
       closeAction: '关闭',
       runningTag: '查看备份进度',
       channelDir: '本机备份',
-      channelUrl: '订阅',
       dirLabel: '备份目录',
       noDir: '尚未选择目录',
       pickDir: '选择目录',
       clearDir: '清除',
       dirNote: '这个目录只放备份出来的文件，你正在用的规则不存在这里；恢复是把文件读回来写进库，不是把这里当数据目录用',
-      urlLabel: '订阅地址',
       urlPlaceholder: 'https://…/rules.json',
       urlInsecure: '明文 http 只宜用于局域网，地址里不要带口令',
-      applyUrl: '应用',
       channelWebdav: '云备份(WebDAV)',
       webdavUrlLabel: '服务地址',
       webdavUrlPlaceholder: 'https://…/dav/AppApiProxy',
@@ -734,7 +724,6 @@ export default {
       webdavUserPlaceholder: '网盘账号，多为邮箱',
       webdavSecretLabel: '口令',
       webdavSecretSaved: '已保存 · 更换',
-      webdavSave: '保存凭据',
       webdavClear: '清除',
       webdavCredAskNote: '口令只以本机密钥链加密保存，不上传、不进配置文件；三格一起保存、口令留空等于还没填；换机器、换用户或密钥链不可用后要重新输入',
       webdavCredKeptNote: '口令只以本机密钥链加密保存，不上传、不进配置文件；只改地址时口令留空即保持原值，账号不回读、保存时仍要输一遍；换机器、换用户或密钥链不可用后要重新输入',
@@ -753,8 +742,6 @@ export default {
       s3AccessKeyPlaceholder: '控制台生成的 Access Key',
       s3SecretLabel: 'Secret Key',
       s3SecretPlaceholder: '控制台生成的 Secret Key',
-      s3SecretSaved: '已保存 · 更换',
-      s3Save: '保存凭据',
       s3Clear: '清除',
       s3CredNote: 'Access Key 与 Secret 只在本机加密保存，不上传、不进配置文件；Secret 留空即保持原值（首次需填写），Access Key 不回读，保存时需重填',
       s3FillRequired: '服务地址、区域、存储桶与 Access Key 都要填',
@@ -765,8 +752,6 @@ export default {
       statusNoCredential: '还需保存一次 WebDAV 凭据，按钮已置灰',
       credentialSaved: '凭据已保存',
       credentialCleared: '凭据已清除，地址与账号仍留在框里',
-      estimateLabel: '备份预统计',
-      estimateAction: '预统计',
       estimateUnknown: '尚未预统计',
       estimateValue: '本地{scenes}个场景、{records}条、{bytes}，本次写入{written}、跳过{skipped}个未变更',
       oversizeNote: '{count}个场景超过32MB分片上限，不会备份',
@@ -785,12 +770,8 @@ export default {
       checkDir: '{scenes}个场景、{records}条可恢复，合计{bytes}',
       checkEmpty: '这里还没有备份',
       checkAt: '上次备份{time}',
-      restoreLabel: '恢复',
       notRead: '尚未读取备份',
-      readAction: '读取备份',
       rereadAction: '重新读取',
-      readUrlHint: '将订阅整个包；按场景勾选只在备份目录与云备份方式下可用',
-      restoreUrlAction: '订阅并预览',
       restoreAction: '恢复所选{count}个场景',
       restoreNote: '只新增与覆盖，不会删除本地场景',
       sceneCount: '{count}个场景、{records}条、{bytes}可恢复',
@@ -915,3 +896,7 @@ export default {
     }
   }
 }
+
+export type LocaleMessages = WidenMessages<typeof zhCN>
+
+export default zhCN

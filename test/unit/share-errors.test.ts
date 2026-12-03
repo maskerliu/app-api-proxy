@@ -103,7 +103,7 @@ describe('v1.3 云共享码表与 i18n', () => {
 describe('v1.3 云共享弹窗 WebDAV 文案', () => {
   const webdavKeys = [
     'channelWebdav', 'webdavUrlLabel', 'webdavUrlPlaceholder', 'webdavUserLabel', 'webdavUserPlaceholder',
-    'webdavSecretLabel', 'webdavSecretSaved', 'webdavSave', 'webdavClear',
+    'webdavSecretLabel', 'webdavSecretSaved', 'webdavClear',
     'webdavCredKeptNote', 'webdavCredAskNote', 'webdavAppPassword',
     'budgetValue', 'budgetByDefaultLevel', 'budgetNote',
     'statusNoCredential', 'credentialSaved', 'credentialCleared',
