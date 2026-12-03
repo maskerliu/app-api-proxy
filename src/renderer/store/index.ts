@@ -137,7 +137,11 @@ export const CommonStore = defineStore('Common', {
       for (let i = 0; i < GRAYS.length; i++) {
         grays[`gray${i + 1}`] = isDark ? GRAYS[i] : GRAYS[7 - i]
       }
-      this.themeVars = Object.assign({}, this.themeVars, grays)
+      // 分割线单源：Vant 默认浅色 #ebedf0、暗色 #3a3a3c 都太淡，白底/深底上几乎看不出。
+      // 全站的 cell 分隔线、van-divider 与各处发丝线都读 --van-border-color，这一处调深即可整体生效。
+      this.themeVars = Object.assign({}, this.themeVars, grays, {
+        borderColor: isDark ? '#5a5a5c' : '#c8c9cc',
+      })
     },
     normalizeFontSize(value: string | number): number {
       const size = typeof value == 'number' ? value : parseInt(value ?? '')

@@ -580,9 +580,7 @@ async function copyRegisterUrl() {
   border-radius: var(--van-radius-md);
 }
 
-/* 外框线宽与 Vant 单元格发丝线一致：1px 线经 scale(.5) 落在视觉 0.5px。
-   颜色不读 --van-border-color：那条是分割线口径（浅色下 #ebedf0），作交互控件的外轮廓太淡，
-   这里按文字色取 30% 的 tint，浅色落在 #c2c3c3、暗色落在 #5d5d5d，明暗两侧都够辨识。 */
+/* 外框线宽与 Vant 单元格发丝线一致：1px 线经 scale(.5) 落在视觉 0.5px，颜色读同一套 --van-border-color */
 .proxy-type-stat::after {
   content: '';
   position: absolute;
@@ -591,7 +589,7 @@ async function copyRegisterUrl() {
   box-sizing: border-box;
   width: 200%;
   height: 200%;
-  border: 1px solid color-mix(in srgb, var(--van-text-color) 30%, transparent);
+  border: 1px solid var(--van-border-color);
   border-radius: calc(var(--van-radius-md) * 2);
   transform: scale(.5);
   transform-origin: 0 0;

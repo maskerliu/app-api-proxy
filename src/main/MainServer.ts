@@ -180,13 +180,15 @@ export class MainServer {
     this.httpApp.use(express.static(path.resolve(__dirname, '../web')))
     this.httpApp.use(cors(this.corsOpt))
 
-    // 埋点客户端可能直接连代理端口而不经过 /_proxy；归类路径读设置里的「埋点请求地址」，正文仍由 ProxyService 自行读取
+    // 埋点客户端可能直接连代理端口而不经过 /_proxy；归类路径读设置里的「埋点请求地址」，
+    // 目标仍由 x-mock-host（或该 uid 的 dataServer）决定，正文由 ProxyService 自行读取
     this.httpApp.use((req: Request, resp: Response, next: any) => {
       if (!this.proxyService.isStatRequest(req)) {
         next()
         return
       }
-      this.proxyService.handleStatRequest(req, resp)
+      // 异步链路里的异常交回 Express 错误处理，避免成为未处理的 Promise rejection
+      void this.proxyService.handleStatRequest(req, resp).catch(next)
     })
 
     const formParser = express.urlencoded({ limit: '50mb', extended: true, parameterLimit: 50000 })

@@ -10,7 +10,7 @@ import {
   HOP_BY_HOP_HEADERS, isHeaderName, MOCK_HOST_HEADER, MOCK_UID_HEADER, pickHeader,
   splitConnectionTokens, VERIFY_CONN_ID_HEADER,
 } from '@shared/http-header'
-import { statIngestUrl, statRequestPath, stripTrailingSlash, toAbsoluteTarget } from '@shared/url'
+import { normalizePathname, statIngestUrl, statRequestPath, stripTrailingSlash, toAbsoluteTarget } from '@shared/url'
 import { ProxyMock } from '@shared/proxy.models'
 import { IOC_TYPES } from '../constants'
 import { BizNetwork } from '../misc/utils'
@@ -173,8 +173,8 @@ export class ProxyService {
   public isStatRequest(req: Request): boolean {
     const prefix = this.statRequestPath
     if (prefix == null) return false
-    const path = req.path ?? ''
-    if (prefix === '/') return path === '/'
+    // req.path 是原始编码串，配置侧已 decodeURI，两边要按同一口径归一后再比较
+    const path = normalizePathname(req.path ?? '')
     return path === prefix || path.startsWith(`${prefix}/`)
   }
 
@@ -185,6 +185,8 @@ export class ProxyService {
    */
   public async handleStatRequest(req: Request, resp: Response) {
     const uid = pickHeader(req.headers, MOCK_UID_HEADER)
+    // 记录主键不能取毫秒时间戳：同毫秒到达的两条上报会互相覆盖，改用与普通请求同源的递增会话号
+    const recordId = ++this._sessionId
     const at = new Date().getTime()
     const startMono = nowMono()
 
@@ -206,6 +208,7 @@ export class ProxyService {
 
     const preview = this.statPreview(req, rawBody)
     const requestInfo: Partial<ProxyMock.ProxyRequestRecord> = {
+      id: recordId,
       url: req.url,
       method: req.method,
       headers: req.headers,
@@ -858,7 +861,7 @@ export class ProxyService {
     })
   }
 
-  /** 埋点正文按上报约定是压缩后的 JSON；解不开时仍保留请求，只把预览降级为二进制标记 */
+  /** 埋点正文按上报约定是压缩后的 JSON；解不开时保留请求，只把预览降级为二进制标记，且不再抄送 */
   private statPreview(req: Request, rawBody?: Buffer): {
     statistics: ProxyMock.ProxyStatRecord['statistics']
     data: any
@@ -874,10 +877,10 @@ export class ProxyService {
       try {
         body = this.decodeContent(rawBody, encoding)
       } catch (err) {
+        // 原始字节仍是压缩态，按 JSON 抄送过去只会让抓包服务收到坏正文
         return {
           statistics: empty,
           data: JSON.stringify(`[binary ${rawBody.length} bytes, ${encoding}]`),
-          body: rawBody,
         }
       }
     }
@@ -902,7 +905,7 @@ export class ProxyService {
   /** 把原始上报体转发到设置里的埋点抓包服务；规则服务只认 JSON 正文与连接 id，不透传原请求头 */
   private forwardStatRuleRequest(uid: string | null, reportBody?: Buffer) {
     const base = this.statRuleServer
-    if (base == null || !this.isStatForwardEnabled(uid)) return
+    if (base == null || reportBody == null || !this.isStatForwardEnabled(uid)) return
 
     const target = statIngestUrl(base)
     if (target == null) {
@@ -910,10 +913,9 @@ export class ProxyService {
       return
     }
 
-    const body = reportBody ?? Buffer.alloc(0)
     const headers = {
       'Content-Type': 'application/json',
-      'Content-Length': String(body.length),
+      'Content-Length': String(reportBody.length),
       [VERIFY_CONN_ID_HEADER]: uid ?? '',
     }
     const transport = target.protocol === 'https:' ? https : http
@@ -927,7 +929,7 @@ export class ProxyService {
     }, (statResp) => statResp.resume())
     statReq.setTimeout(ProxyService.PROXY_DEF_TIMEOUT, () => statReq.destroy(new Error('stat rule timeout')))
     statReq.on('error', (err) => console.warn('stat rule forward failed:', err.message))
-    statReq.end(body)
+    statReq.end(reportBody)
   }
 
   /** 原服务端转发沿用真实代理的响应回写方式，记录改为通用请求字段，详情页直接复用请求详情组件 */

@@ -58,14 +58,14 @@ export function requestEnd(info: RequestEndInfo): ProxyMock.ProxyRequestRecord {
 }
 
 /**
- * 统计上报记录以毫秒时间戳兼作列表主键，与 HTTP 会话 ID 区间不冲突。
+ * 统计上报记录的主键取调用方给的递增会话号；未给时退回上报毫秒。
  * 请求/响应字段与普通请求同口径：详情页共用通用预览，开始与结束两条记录按同一个 id 覆盖。
  */
 export function statRecord(at: number, statistics: ProxyMock.ProxyStatRecord['statistics'],
   info?: Partial<ProxyMock.ProxyRequestRecord>): ProxyMock.ProxyStatRecord {
   return {
     ...info,
-    id: at,
+    id: info?.id ?? at,
     type: ProxyMock.ProxyType.STATISTICS,
     timestamp: at,
     statistics,

@@ -83,4 +83,12 @@ describe('proxy.record 统计上报记录', () => {
     assert.equal(record.type, ProxyMock.ProxyType.STATISTICS)
     assert.deepEqual(record.statistics, { bps: [] })
   })
+
+  it('调用方给了会话号时优先作主键，timestamp 仍是上报毫秒', () => {
+    const record = statRecord(AT, { bps: [] }, { id: 42, url: '/burying-point' })
+
+    assert.equal(record.id, 42)
+    assert.equal(record.timestamp, AT)
+    assert.equal(record.url, '/burying-point')
+  })
 })

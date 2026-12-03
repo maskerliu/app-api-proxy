@@ -87,14 +87,16 @@ function statServerBase(raw: string): URL | null {
   }
   url.search = ''
   url.hash = ''
-  url.pathname = stripTrailingSlash(url.pathname).replace(/\/api\/verify\/ingest$/, '')
+  url.pathname = stripTrailingSlash(url.pathname).replace(/\/api\/verify\/ingest$/, '') || '/'
   return url
 }
 
 function statEndpoint(raw: string, suffix: string): URL | null {
   const url = statServerBase(raw)
   if (url == null) return null
-  const prefix = url.pathname.endsWith('/et') ? url.pathname : `${url.pathname}/et`
+  // 根路径拼 /et 时不能带出 "//"，URL 对象本身会把空 pathname 序列化回 "/"
+  const path = url.pathname === '/' ? '' : url.pathname
+  const prefix = path.endsWith('/et') ? path : `${path}/et`
   url.pathname = `${prefix}${suffix}`
   return url
 }

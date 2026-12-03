@@ -3,12 +3,12 @@
     width="var(--app-popup-w-form)" close-on-click-overlay :show-confirm-button="false">
     <!-- 埋点三件事就地配置：匹配哪条路径、转发给哪个服务、去哪看抓包。转发开关仍由列表顶部的勾选框承载 -->
     <div class="stat-config-body dialog-body">
-      <van-field v-model="commonStore.serverConfig.statRequestUrl" :label="$t('proxy.statRequestUrl')"
+      <van-field v-model="draftRequestUrl" :label="$t('proxy.statRequestUrl')"
         label-width="7.4em" input-align="right" :readonly="isWeb" placeholder="/burying-point" :border="false" />
       <div class="hint stat-config-hint">{{ $t('proxy.statRequestUrlHint') }}</div>
       <div class="stat-config-divider" />
 
-      <van-field v-model="commonStore.serverConfig.statRuleServer" :label="$t('proxy.statRuleServer')"
+      <van-field v-model="draftRuleServer" :label="$t('proxy.statRuleServer')"
         label-width="7.4em" input-align="right" :readonly="isWeb" :border="false" />
       <div class="hint stat-config-hint">{{ $t('proxy.statRuleServerHint') }}</div>
       <div class="stat-config-divider" />
@@ -31,6 +31,7 @@
 <script lang="ts" setup>
 import { statVerifyUrl } from '@shared/url'
 import { showNotify } from 'vant'
+import { ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { CommonStore } from '../../store'
 
@@ -40,9 +41,18 @@ const { t } = useI18n()
 const commonStore = CommonStore()
 const isWeb = window.isWeb
 
-// 抓包页固定为 <规则服务>/et/verify?connId=<uid>&autoStart=1，地址取当前配置
+// 弹层内先改草稿：点取消、点遮罩关闭都不写回配置，只有保存成功才落盘
+const draftRequestUrl = ref('')
+const draftRuleServer = ref('')
+watch(show, (visible) => {
+  if (!visible) return
+  draftRequestUrl.value = commonStore.serverConfig.statRequestUrl ?? ''
+  draftRuleServer.value = commonStore.serverConfig.statRuleServer ?? ''
+}, { immediate: true })
+
+// 抓包页固定为 <规则服务>/et/verify?connId=<uid>&autoStart=1，地址取当前草稿
 function openCapture() {
-  const base = String(commonStore.serverConfig.statRuleServer ?? '').trim()
+  const base = String(draftRuleServer.value ?? '').trim()
   if (base === '') {
     showNotify({ type: 'warning', message: t('proxy.statRuleServerEmpty') })
     return
@@ -62,8 +72,13 @@ function openCapture() {
 async function onSave() {
   try {
     // 整份配置提交：只传埋点字段会让服务端把其它项按缺省值回填
-    const config = await window.mainApi?.updateBizConfig(JSON.stringify(commonStore.serverConfig))
-    if (config) commonStore.updateServerConfig(config)
+    const config = {
+      ...commonStore.serverConfig,
+      statRequestUrl: draftRequestUrl.value,
+      statRuleServer: draftRuleServer.value,
+    }
+    const saved = await window.mainApi?.updateBizConfig(JSON.stringify(config))
+    if (saved) commonStore.updateServerConfig(saved)
     show.value = false
   } catch (err: any) {
     showNotify({ type: 'warning', message: t('settings.sys.saveConfigFailed', { reason: err?.message ?? err }) })
@@ -72,8 +87,11 @@ async function onSave() {
 </script>
 
 <style scoped>
-/* 说明文字贴在输入行下方，分线落在说明之后：note 坐在分割线上，而不是被线穿过 */
+/* 说明文字贴在输入行下方，分线落在说明之后：note 坐在分割线上，而不是被线穿过。
+   上移后会压进 van-cell 的底部内边距，而 van-cell 是 position: relative 的定位元素，
+   静态说明会被它的白底盖住顶部；这里同样定位，让说明画在上层。 */
 .stat-config-hint {
+  position: relative;
   margin-top: calc(var(--app-sp-xs) * -1);
 }
 

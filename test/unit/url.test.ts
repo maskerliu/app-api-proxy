@@ -2,8 +2,8 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import {
   decodeQueryPart, decodeRawToken, normalizePathname, pathSegments, PLACEHOLDER_BASE,
-  parseLooseUrl, queryParts, queryTokenOf, splitHostPort, stripTrailingSlash, toAbsoluteTarget,
-  UrlTargetError,
+  parseLooseUrl, queryParts, queryTokenOf, splitHostPort, statIngestUrl, statRequestPath,
+  statVerifyUrl, stripTrailingSlash, toAbsoluteTarget, UrlTargetError,
 } from '@shared/url'
 
 describe('parseLooseUrl 宽松解析', () => {
@@ -137,5 +137,33 @@ describe('toAbsoluteTarget 上游地址', () => {
       return err instanceof UrlTargetError && err.code === 'invalid' && err.detail === 'http://'
     })
     assert.equal(toAbsoluteTarget('ws://example.com', ['http:', 'https:', 'ws:', 'wss:']).protocol, 'ws:')
+  })
+})
+
+describe('埋点地址派生', () => {
+  it('statRequestPath 只取 pathname，去尾斜杠并解码', () => {
+    assert.equal(statRequestPath('/burying-point'), '/burying-point')
+    assert.equal(statRequestPath('http://host:9000/x/y/?q=1'), '/x/y')
+    assert.equal(statRequestPath('/%E5%9F%8B%E7%82%B9/'), '/埋点')
+    assert.equal(statRequestPath(''), null)
+    assert.equal(statRequestPath('http://'), null)
+  })
+
+  it('statIngestUrl 把根、/et、ingest 三种写法归一到同一入口', () => {
+    assert.equal(statIngestUrl('http://host:9000')?.href, 'http://host:9000/et/api/verify/ingest')
+    assert.equal(statIngestUrl('http://host:9000/et')?.href, 'http://host:9000/et/api/verify/ingest')
+    assert.equal(statIngestUrl('http://host:9000/et/api/verify/ingest/')?.href,
+      'http://host:9000/et/api/verify/ingest')
+    assert.equal(statIngestUrl('http://host:9000/et?from=settings')?.href,
+      'http://host:9000/et/api/verify/ingest')
+    assert.equal(statIngestUrl(''), null)
+  })
+
+  it('statVerifyUrl 从同一服务根派生抓包页', () => {
+    assert.equal(statVerifyUrl('http://host:9000')?.href, 'http://host:9000/et/verify')
+    assert.equal(statVerifyUrl('http://host:9000/et')?.href, 'http://host:9000/et/verify')
+    assert.equal(statVerifyUrl('http://host:9000/et/api/verify/ingest')?.href,
+      'http://host:9000/et/verify')
+    assert.equal(statVerifyUrl('ftp://host:9000'), null)
   })
 })
