@@ -2,6 +2,7 @@
 
 export const MOCK_HOST_HEADER = 'x-mock-host'
 export const MOCK_UID_HEADER = 'x-mock-uid'
+export const VERIFY_CONN_ID_HEADER = 'X-Verify-Conn-Id'
 
 export const HEADER_NAME_REG = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/
 

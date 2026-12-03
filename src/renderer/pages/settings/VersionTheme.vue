@@ -27,6 +27,7 @@
         <MiniSelect
           :model-value="String(commonStore.fontSize)"
           :options="fontSizeOptions"
+          align="end"
           @change="onSelectFontSizeStr" />
       </template>
     </van-field>
@@ -42,7 +43,8 @@
 
       </template>
       <template #right-icon>
-        <van-loading v-if="versionChecking" />
+        <!-- 加载圈默认 30px，字号小的时候比版本号那一格高；读同一控件高度，检测态行高不跳 -->
+        <van-loading v-if="versionChecking" size="var(--app-control-height)" />
         <van-button v-if="hasNewVersion" class="btn-icon-only" type="warning" plain size="small"
           @click="downloadNewVersion">
           <van-icon class="iconfont icon-version-update" />
@@ -58,6 +60,7 @@
         <MiniSelect
           :model-value="commonStore.lang"
           :options="langOptions"
+          align="end"
           @change="onSelectLang" />
       </template>
     </van-field>

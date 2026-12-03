@@ -194,7 +194,6 @@ const recordStore = ProxyRecordStore()
   position: relative;
   display: flex;
   align-items: flex-start;
-  border-bottom: 1px solid var(--van-border-color);
   transition: background-color 0.2s;
 
   /* 桶密度档位色单源：圆点与组内连线都读这一个变量，取值由行根节点的 is-lv-N 决定；
@@ -209,6 +208,19 @@ const recordStore = ProxyRecordStore()
   --snap-pad-y: var(--app-sp-lg);
   --snap-mark-size: calc(var(--van-font-size-md) * 0.8);
   --snap-mark-top: calc(var(--snap-pad-y) + var(--snap-arrow-box) / 2 - var(--snap-mark-size) / 2);
+}
+
+/* 行分隔线与 Vant 单元格分割线同款：1px 经 scaleY(.5) 落在视觉 0.5px */
+.record-snap::after {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  border-top: 1px solid var(--van-border-color);
+  transform: scaleY(.5);
+  transform-origin: 0 100%;
+  pointer-events: none;
+  content: '';
 }
 
 /* Vant 语义三档：低频 = default 灰（就是根上那条，不另写一档），正常 = success，密集 = warning。

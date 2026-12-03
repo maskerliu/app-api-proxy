@@ -1,3 +1,4 @@
+import { DEFAULT_STAT_REQUEST_URL, DEFAULT_STAT_RULE_SERVER, DEFAULT_UPDATE_SERVER } from '@shared/base.models'
 import type { LocalServerConfig } from '@shared/base.models'
 import type { Diagnostic } from '@shared/diagnostic.models'
 import { normalizeMockShareConfig } from '@shared/mock.share'
@@ -13,7 +14,7 @@ import { MockService } from './mock.service'
 import { ProxyService } from './proxy.service'
 import { PushService } from './push.service'
 
-const DEFAULT_PORT = 8884
+export const DEFAULT_PORT = 8884
 const DEFAULT_PROTOCOL = 'http'
 
 @injectable()
@@ -48,9 +49,10 @@ export class CommonService {
       locales: app.getLocale(),
       platform: process.platform,
       arch: process.arch,
-      updateServer: config.updateServer,
+      updateServer: config.updateServer ?? DEFAULT_UPDATE_SERVER,
       apiDefineServer: config.apiDefineServer,
-      statRuleServer: config.statRuleServer,
+      statRequestUrl: config.statRequestUrl ?? DEFAULT_STAT_REQUEST_URL,
+      statRuleServer: config.statRuleServer ?? DEFAULT_STAT_RULE_SERVER,
       dataServer: config.dataServer,
       status: config.status,
       protocol: config.protocol ? config.protocol : DEFAULT_PROTOCOL,
@@ -96,8 +98,8 @@ export class CommonService {
       ok: true,
       version: this.serverConfig.appVersion,
       protocol: this.serverConfig.protocol,
-      ip: this.serverConfig.ip,
-      port: this.serverConfig.port,
+      ip: this.serverConfig.ip ?? '',
+      port: this.serverConfig.port ?? DEFAULT_PORT,
       uptimeSec: this.diagnosticService.uptimeSec,
       clients: {
         viewers,
@@ -120,7 +122,10 @@ export class CommonService {
     const validPort = Number.isInteger(port) && port > 0 && port < 65536
     this.serverConfig.updateServer = config.updateServer
     this.serverConfig.apiDefineServer = config.apiDefineServer
+    this.serverConfig.statRequestUrl = config.statRequestUrl
+    this.proxyService.setStatRequestUrl(this.serverConfig.statRequestUrl)
     this.serverConfig.statRuleServer = config.statRuleServer
+    this.proxyService.setStatRuleServer(this.serverConfig.statRuleServer)
     this.serverConfig.dataServer = config.dataServer
     this.serverConfig.status = config.status
     this.serverConfig.domain = config.domain

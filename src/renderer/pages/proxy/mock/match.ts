@@ -92,7 +92,7 @@ export function ensureRecordMatch(record: ProxyMock.MockRecord): MockMatchRule |
   record.match = createDefaultMatch({
     method: record.source?.method,
     host: hostOfUrl(sourceUrl),
-    path: pathOfUrl(sourceUrl || record.url),
+    path: pathOfUrl(sourceUrl || record.url || ''),
     source: 'manual',
   })
   return record.match
@@ -282,7 +282,7 @@ export type IgnoreSource = 'auto' | 'suggestion' | 'manual'
 
 export function ignoreSourceOf(match: MockMatchRule | null | undefined, key: string): IgnoreSource {
   const derivation = match?.derivation
-  if (derivation?.autoIgnoredKeys?.indexOf(key) >= 0) return 'auto'
+  if ((derivation?.autoIgnoredKeys?.indexOf(key) ?? -1) >= 0) return 'auto'
   if (derivation?.suggestions?.some(it => it.key === key) === true) return 'suggestion'
   return 'manual'
 }

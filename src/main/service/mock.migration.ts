@@ -43,6 +43,11 @@ export interface MigrationPlan {
   headerIgnoreKeysDropped: number
 }
 
+/** 已落库记录的迁移视图：ruleId/id 经入口过滤后保证非空 */
+type PersistedSourceRecord = MigrationSourceRecord & {
+  record: ProxyMock.MockRecord & { id: string; ruleId: string }
+}
+
 function displayName(source: MigrationSourceRecord): string {
   return source.name ?? source.record.name ?? source.record.url ?? ''
 }
@@ -68,11 +73,12 @@ export function planMigrationV5(sources: MigrationSourceRecord[], analyzedAt: nu
     headerIgnoreKeysDropped: 0,
   }
 
-  const byRule = new Map<string, MigrationSourceRecord[]>()
+  const byRule = new Map<string, PersistedSourceRecord[]>()
   for (const source of sources ?? []) {
-    if (source?.record?.ruleId == null) continue
+    // 迁移只处理已落库记录，id 与 ruleId 必然存在；缺任一字段的脏数据直接跳过
+    if (source?.record?.ruleId == null || source.record.id == null) continue
     const list = byRule.get(source.record.ruleId) ?? []
-    list.push(source)
+    list.push(source as PersistedSourceRecord)
     byRule.set(source.record.ruleId, list)
   }
 
@@ -152,7 +158,7 @@ export function planMigrationV5(sources: MigrationSourceRecord[], analyzedAt: nu
  * 三件事都没发生（没搬行、没丢名单、指纹与库里那条相同）时返回空 patch——重放同一个库第二次
  * 就该零 patch，否则幂等只是「写出同样的内容」这种假幂等。
  */
-function reshapeLegacyMatch(source: MigrationSourceRecord):
+function reshapeLegacyMatch(source: PersistedSourceRecord):
   { patch?: MigrationPatch; liftedKeys: number; droppedHeaderKeys: number } {
   const record = source.record
   const raw = source.legacyMatch ?? record.match
@@ -179,9 +185,9 @@ function reshapeLegacyMatch(source: MigrationSourceRecord):
   }
 }
 
-function resolveDuplicateFingerprints(list: MigrationSourceRecord[], patches: MigrationPatch[],
+function resolveDuplicateFingerprints(list: PersistedSourceRecord[], patches: MigrationPatch[],
   plan: MigrationPlan) {
-  const byFingerprint = new Map<string, MigrationSourceRecord[]>()
+  const byFingerprint = new Map<string, PersistedSourceRecord[]>()
   const patchById = new Map(patches.map(it => [it.recordId, it]))
   for (const source of list) {
     const patch = patchById.get(source.record.id)
@@ -223,8 +229,8 @@ function resolveDuplicateFingerprints(list: MigrationSourceRecord[], patches: Mi
 
 /** 迁移写回的结果：只改匹配相关字段，响应、变体、名称与时间戳保持原样 */
 export interface MigrationPatchTarget {
-  match?: MockMatchRule
-  matchFingerprint?: string
+  match?: MockMatchRule | null
+  matchFingerprint?: string | null
   matchInvalid?: string
 }
 

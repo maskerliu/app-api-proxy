@@ -234,12 +234,29 @@ function stackingZ(el: HTMLElement) {
 
 .mini-select :deep(.van-dropdown-menu__bar) {
   /* 使用方可按字号覆盖触发条高度，默认保持紧凑的 28px（与全站控件基准同源） */
+  position: relative;
   height: var(--mini-select-bar-height, var(--app-control-height));
   background: var(--van-background-2);
-  border: 1px solid var(--van-border-color);
+  border: 0;
   border-radius: var(--van-radius-md);
   box-shadow: none;
   box-sizing: border-box;
+}
+
+/* 外框走 Vant 单元格分割线同款发丝线：1px 经 scale(.5) 落在视觉 0.5px */
+.mini-select :deep(.van-dropdown-menu__bar::after) {
+  position: absolute;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  width: 200%;
+  height: 200%;
+  border: 1px solid var(--van-border-color);
+  border-radius: calc(var(--van-radius-md) * 2);
+  transform: scale(.5);
+  transform-origin: 0 0;
+  pointer-events: none;
+  content: '';
 }
 
 .mini-select :deep(.van-dropdown-menu__item) {
@@ -306,11 +323,27 @@ function stackingZ(el: HTMLElement) {
 }
 
 :global(.mini-select-popup .van-dropdown-item__content) {
+  position: relative;
   overflow: hidden;
-  border: 1px solid var(--van-border-color);
+  border: 0;
   border-radius: var(--van-radius-md);
   background: var(--van-background-2);
   box-shadow: var(--app-shadow-float);
+}
+
+:global(.mini-select-popup .van-dropdown-item__content::after) {
+  position: absolute;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  width: 200%;
+  height: 200%;
+  border: 1px solid var(--van-border-color);
+  border-radius: calc(var(--van-radius-md) * 2);
+  transform: scale(.5);
+  transform-origin: 0 0;
+  pointer-events: none;
+  content: '';
 }
 
 /* 选项的内边距与行高都按弹层自身的字号计算。原先只有 --font-md 有行高规则，

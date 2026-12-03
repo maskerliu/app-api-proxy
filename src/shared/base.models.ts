@@ -59,7 +59,7 @@ export enum UserNetwork {
 export interface BizContext {
   token?: string,
   uid?: string, // 用户ID
-  did: string, // 设备ID
+  did: string | null, // 设备ID
   scheme: string, // UserAgent example: mapi/1.0
   network: UserNetwork,
   deviceInfo: UserDevice,
@@ -88,9 +88,19 @@ export interface LocalIP {
   family: string
   mac: string
   internal: boolean
-  cidr: string
+  cidr: string | null
   name: string
 }
+
+// 应用更新服务默认地址：GitHub Release 的 latest/download 通道，客户端在其下读取
+// version-<platform>-<arch>.json；仓库迁移或改名时只改这一处。
+export const DEFAULT_UPDATE_SERVER = 'https://github.com/maskerliu/app-api-proxy/releases/latest/download'
+
+// 埋点规则服务默认地址：设置里可直接填完整 ingest 入口，转发与「查看埋点抓包」都从它派生
+export const DEFAULT_STAT_RULE_SERVER = 'http://47.100.132.84:41126/et/api/verify/ingest'
+
+// 埋点请求地址默认值：命中这个路径（含其子路径）的请求按埋点上报处理
+export const DEFAULT_STAT_REQUEST_URL = '/burying-point'
 
 export interface LocalServerConfig {
 
@@ -104,7 +114,8 @@ export interface LocalServerConfig {
   domain?: string
   ips?: Array<LocalIP>
   apiDefineServer?: string // API定义服务地址
-  statRuleServer?: string // 埋点定义服务地址
+  statRequestUrl?: string // 埋点请求地址：按路径判定哪些请求算埋点上报
+  statRuleServer?: string // 埋点规则服务地址
   dataServer?: string // 流量代理服务地址
   status?: boolean // 流量代理服务是否开启
   mqttBroker?: string // MQTT Broker地址

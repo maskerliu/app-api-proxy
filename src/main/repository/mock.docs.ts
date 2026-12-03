@@ -55,8 +55,8 @@ export interface MockRecordDoc extends DocMeta {
   // 展示与旧版本兼容字段；唯一性由 matchFingerprint 决定
   url?: string
   name: string
-  match?: MockMatchRule
-  matchFingerprint?: string
+  match?: MockMatchRule | null
+  matchFingerprint?: string | null
   matchInvalid?: string
   response: ProxyMock.MockResponseDef
   variants: ProxyMock.MockVariant[]
@@ -121,7 +121,7 @@ export function fingerprintOf(match: MockMatchRule): string {
  * 迁移闸门：同时校两条版本线（v4 那次就是这么判的，函数当时叫 `isMigratedV4`，
  * 读的是 `version >= 4` 与 `mockSchemaVersion >= 1`；升到 v5 后两条阈值一起跟着常量走，判定形状不变）。
  */
-export function isMigratedV5(meta: MockMetaDoc): boolean {
+export function isMigratedV5(meta: MockMetaDoc | null | undefined): boolean {
   return (meta?.version ?? 0) >= SCHEMA_VERSION
     && (meta?.mockSchemaVersion ?? 0) >= MATCH_SCHEMA_VERSION
 }
@@ -133,8 +133,8 @@ export function docToRecord(doc: MockRecordDoc): ProxyMock.MockRecord {
       ruleId: doc.ruleId,
       name: doc.name,
       url: doc.url ?? doc.source?.url ?? '',
-      match: doc.match,
-      matchFingerprint: doc.matchFingerprint,
+      match: doc.match ?? undefined,
+      matchFingerprint: doc.matchFingerprint ?? undefined,
       matchInvalid: doc.matchInvalid,
       response: doc.response,
       variants: doc.variants,
@@ -152,8 +152,8 @@ export function docToRecord(doc: MockRecordDoc): ProxyMock.MockRecord {
     ruleId: doc.ruleId,
     name: doc.name ?? legacy.url ?? doc.url,
     url: doc.url,
-    match: doc.match,
-    matchFingerprint: doc.matchFingerprint,
+    match: doc.match ?? undefined,
+    matchFingerprint: doc.matchFingerprint ?? undefined,
     matchInvalid: doc.matchInvalid,
     response: responseFromLegacy(legacy),
     variants: [],
@@ -244,6 +244,8 @@ export function toCompatRecord(record: ProxyMock.MockRecord): ProxyMock.ProxyReq
  */
 export interface MockRecordFields {
   normalized: ProxyMock.MockRecord
+  /** 落库前已校验非空的规则 id，供 toRecordDoc 与查重串行化使用 */
+  ruleId: string
   url: string
   match: MockMatchRule | null
   fingerprint: string | null
@@ -252,6 +254,8 @@ export interface MockRecordFields {
 
 export function recordFieldsOf(record: ProxyMock.MockRecord): MockRecordFields {
   const normalized = normalizeMockRecord(record)
+  const ruleId = normalized.ruleId
+  if (ruleId == null) throw new MockError('ruleMissing')
   const url = normalized.url || normalized.source?.url || ''
   // 只存 url 的记录由服务层写入前派生 match；normalizeMockRecord 已规范过 match，
   // 这里直接复用，不再对同一份条件重复建对象
@@ -259,6 +263,7 @@ export function recordFieldsOf(record: ProxyMock.MockRecord): MockRecordFields {
   if (match == null && url === '') throw new MockError('matchMissing')
   return {
     normalized,
+    ruleId,
     url,
     match,
     fingerprint: match == null ? null : fingerprintOf(match),
@@ -285,7 +290,7 @@ export function toRecordDoc(fields: MockRecordFields, existing: MockRecordDoc | 
   const doc: MockRecordDoc = {
     _id: id,
     type: RECORD_TYPE,
-    ruleId: fields.normalized.ruleId,
+    ruleId: fields.ruleId,
     url: fields.url,
     name: fields.name,
     match: fields.match,

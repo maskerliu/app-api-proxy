@@ -62,10 +62,10 @@ export abstract class BaseRouter {
   protected async route(req: Request, resp: Response, handler: (...args: Array<any>) => any,
     paramInfos?: Array<ParamInfo>) {
 
-    let bizResp: BizResponse<any>
+    let bizResp: BizResponse<any> | undefined
     let uploaded: Array<File> = []
     try {
-      let params: Array<any> = [], contentType: string = null, _: any, jsonBody: JSON
+      let params: Array<any> = [], contentType: string | null = null, _: any, jsonBody: JSON | undefined
       if (paramInfos != null) {
 
         if (req.method.toLowerCase() == 'post') {
@@ -73,7 +73,7 @@ export abstract class BaseRouter {
           // let matchs = req.headers['content-type']?.match(/[\da-zA-Z\:\/\-\=]+/g)
           // console.log(matchs)
           // if (req.)
-          [contentType, _] = req.headers['content-type']?.match(/[\da-zA-Z\:\/\-\=]+/g) ?? []
+          [contentType = null, _] = req.headers['content-type']?.match(/[\da-zA-Z\:\/\-\=]+/g) ?? []
           if (contentType == BizNetwork.MIME_MULTIPART) {
             const parsed = await this.parseMultipart(req, uploaded)
             req['files'] = parsed.files

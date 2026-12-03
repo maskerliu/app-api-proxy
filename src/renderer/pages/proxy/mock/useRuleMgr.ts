@@ -5,6 +5,7 @@ import {
 import { showNotify } from 'vant'
 import { computed, inject, onMounted, Ref, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { perfMark } from '../../../common/perf'
 import type { MockMgrTarget } from './recording'
 import { normalizeErrorText } from './saveError'
 import { useRecordDraft } from './useRecordDraft'
@@ -220,6 +221,8 @@ export function useRuleMgr(options: RuleMgrOptions) {
       curRule.value = detail
       curRule.value.requests = new Map()
       draftApi.clearEditorState()
+      // 详情就绪，到记录首行出现之间只剩一次列表请求
+      perfMark('mockmgr:detail', 'mockmgr:mount')
       await listApi.loadRecords(true)
     } catch (err) {
       if (curRule.value?._id !== ruleId) return
@@ -234,7 +237,7 @@ export function useRuleMgr(options: RuleMgrOptions) {
     await detailTask
     if (target.record != null && curRule.value?._id === target.ruleId) {
       draftApi.openRecord(target.record)
-      options.locateRecord(target.record.id)
+      if (target.record.id != null) options.locateRecord(target.record.id)
     }
   }
 

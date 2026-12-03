@@ -898,8 +898,8 @@ export async function readShareUrlPack(url: string, runtime: MockShareUrlRuntime
   let attempt = 0
   for (;;) {
     abortIfRequested(runtime.signal)
-    let res: MockShareUrlResponse = null
-    let failure: MockError = null
+    let res: MockShareUrlResponse | null = null
+    let failure: MockError | null = null
     try {
       res = await get(url, { signal: runtime.signal, maxBytes: MOCK_SHARE_MAX_SCENE_BYTES })
       failure = judgeShareUrlStatus(res.status)
@@ -912,6 +912,7 @@ export async function readShareUrlPack(url: string, runtime: MockShareUrlRuntime
       attempt += 1
       continue
     }
+    if (res == null) continue
     // 替身报的字节数兜底：真跑时 `maxContentLength` 已在链路上断掉，走不到这一句
     if (res.bytes > MOCK_SHARE_MAX_SCENE_BYTES) {
       throw new MockError('sceneTooLargeForCloud',

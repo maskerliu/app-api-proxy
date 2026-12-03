@@ -4,8 +4,8 @@
     width="var(--app-popup-w-form)"
     close-on-click-overlay
     :show-confirm-button="false">
-    <!-- 正文固定一档高度，目标行也放进来：本机文件 ↔ 备份位置来回切，弹窗既不跳高，
-         底部取消/关闭那一行也与导入弹窗落在同一位置。导出目标两条链路的数据面各自不变。
+    <!-- 正文固定一档高度：目标行也放进来，本机文件 ↔ 备份位置切换时弹窗不跳高；
+         高度按 WebDAV 配置 + 上次备份读数 + 底部动作的实际合计定，不留空白。导出目标两条链路的数据面各自不变。
          Web 只有文件一档，整行单选不出现（单项选择不是选择）。
          目标行与下面几行同形：标题在左、控件在右，分隔线与标题色都读组件库那一份。 -->
     <div class="export-body dialog-body">
@@ -228,13 +228,14 @@ onBeforeUnmount(() => {
 /* 弹窗正文的沟道、横向内边距归零与上下小内边距都走全局 .dialog-body（见 global.css 的弹窗一节），
    这里只留「非 cell 行补一档行距」这一条本弹窗的排版约束；分隔线与标签落同一条沟道也由那条共享规则给。 */
 
-/* 目标行与正文同一档定高：目标行进到 .export-body 里，本机文件 ↔ 备份位置切换时
-   总高不变，底部取消/关闭行位置不动（与导入弹窗同一档 34em）。 */
+/* 本机文件与备份位置共用这一档：目标行 + 通道配置/文件表单 + 上次备份读数 + 底部动作。
+   27 是 WebDAV 档（4 行配置）+ 上次备份读数 + 底部动作的实际合计；换通道不跳高，
+   S3 多出的配置行与矮窗口都交给 .share-scroll 内部滚动。 */
 .export-body {
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  height: min(calc(var(--van-font-size-md) * 34), 64vh);
+  height: min(calc(var(--van-font-size-md) * 27), 64vh);
 }
 
 .export-body>.export-target {

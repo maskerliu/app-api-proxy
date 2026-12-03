@@ -21,6 +21,9 @@ import {
 
 // 匹配快照与响应缓存分离：快照只保留 match 相关字段，响应按需回源
 
+// 单测直接跑源码时没有 webpack 的 __DEV__ 注入，这里做一次安全取值
+const DEV = typeof __DEV__ !== 'undefined' && __DEV__
+
 const RESPONSE_MAX_BYTES = 64 * 1024 * 1024
 const RESPONSE_MAX_ENTRIES = 2000
 const RESPONSE_SKIP_BYTES = 2 * 1024 * 1024
@@ -31,7 +34,7 @@ const EMPTY_RESPONSE: ProxyMock.MockResponseDef = {
 
 interface MemoEntry {
   matched: boolean
-  recordId?: string
+  recordId?: string | null
   ordering?: MockMatchOrdering
   degraded?: boolean
   miss?: MockMissDiagnostic
@@ -65,7 +68,7 @@ export interface CacheMatchOptions {
 
 export interface CacheMatchResult {
   matched: boolean
-  recordId?: string
+  recordId?: string | null
   record?: ProxyMock.MockRecord
   ordering?: MockMatchOrdering
   degraded?: boolean
@@ -333,7 +336,7 @@ export class MockCache {
       return result
     }
 
-    const miss = diagnoseMiss(snapshot.all, request)
+    const miss = diagnoseMiss(snapshot.all, request) ?? undefined
     const result: CacheMatchResult = { matched: false, miss, elapsedMs }
     this.storeMemo(snapshot, memoKey, result)
     return result
@@ -351,16 +354,21 @@ export class MockCache {
   /** 冲突提示按快照版本懒计算；只提示不自动禁用 */
   public async getWarnings(ruleId: string): Promise<MockMatchWarning[]> {
     if (ruleId == null) return []
+    const started = DEV ? now() : 0
     const snapshot = await this.ensureSnapshot(ruleId)
     if (snapshot.warningVersion !== snapshot.version) {
       snapshot.warnings = detectMatchWarnings([...snapshot.records.values()])
       snapshot.warningVersion = snapshot.version
+      if (DEV) {
+        const elapsed = Number((now() - started).toFixed(1))
+        console.debug(`[mock] detectWarnings rule=${ruleId} records=${snapshot.records.size} warnings=${snapshot.warnings.length} ${elapsed}ms`)
+      }
     }
     return snapshot.warnings
   }
 
   public upsert(record: ProxyMock.MockRecord) {
-    if (record?.ruleId == null) return
+    if (record?.ruleId == null || record.id == null) return
     // 保存后响应体可能已变化，必须让下一次命中回源
     this.invalidateResponse(record.id)
 
@@ -384,7 +392,7 @@ export class MockCache {
     snapshot.memo.clear()
   }
 
-  public remove(ruleId: string, recordId: string) {
+  public remove(ruleId: string | null | undefined, recordId: string) {
     this.invalidateResponse(recordId)
     if (ruleId == null) return
     const snapshot = this.snapshots.get(ruleId)
@@ -397,7 +405,7 @@ export class MockCache {
     snapshot.memo.clear()
   }
 
-  public invalidate(ruleId: string) {
+  public invalidate(ruleId: string | null | undefined) {
     if (ruleId == null) return
     this.epoch++
     this.snapshots.delete(ruleId)
@@ -412,7 +420,7 @@ export class MockCache {
     this.responseBytes = 0
   }
 
-  public async getRecordForResponse(ruleId: string, recordId: string): Promise<ProxyMock.MockRecord> {
+  public async getRecordForResponse(ruleId: string, recordId: string | null | undefined): Promise<ProxyMock.MockRecord | null> {
     if (recordId == null) return null
     const cached = this.responseCache.get(recordId)
     if (cached != null) {
@@ -487,6 +495,7 @@ export class MockCache {
   }
 
   private async loadSnapshot(ruleId: string): Promise<RuleSnapshot> {
+    const started = DEV ? now() : 0
     const epoch = this.epoch
     const summaries = await this.mockRepo.listRecordSummaries(ruleId)
     const snapshot = this.createSnapshot(ruleId, summaries.length)
@@ -497,6 +506,10 @@ export class MockCache {
     // 加载期间若发生过失效，绝不能把这份旧快照写回；当前请求继续用返回值，下次重新加载
     if (epoch === this.epoch) this.snapshots.set(ruleId, snapshot)
     this.stats.compiledBuilds++
+    if (DEV) {
+      const elapsed = Number((now() - started).toFixed(1))
+      console.debug(`[mock] loadSnapshot rule=${ruleId} records=${summaries.length} compiled=${snapshot.all.length} ${elapsed}ms`)
+    }
     return snapshot
   }
 
@@ -537,6 +550,8 @@ export class MockCache {
   }
 
   private addRecord(snapshot: RuleSnapshot, record: ProxyMock.MockRecord) {
+    // 快照只收已落库记录；无 id 的草稿不应进入索引
+    if (record.id == null) return
     // 快照不持有响应体，响应统一由 LRU 提供
     const light: ProxyMock.MockRecord = {
       ...record,
@@ -544,7 +559,7 @@ export class MockCache {
       variants: [],
       activeVariantId: null,
     }
-    snapshot.records.set(light.id, light)
+    snapshot.records.set(record.id, light)
 
     const compiled = compileRecord(light)
     if (compiled == null) {
@@ -602,7 +617,7 @@ export class MockCache {
     return [...values]
   }
 
-  private findUnmigrated(snapshot: RuleSnapshot, url: string): ProxyMock.MockRecord {
+  private findUnmigrated(snapshot: RuleSnapshot, url: string): ProxyMock.MockRecord | null {
     if (snapshot.unmigrated.size === 0) return null
     return snapshot.unmigrated.get(urlKey(url)) ?? null
   }
@@ -623,6 +638,7 @@ export class MockCache {
     const query: string[] = []
     for (const key of [...request.query.keys()].sort()) {
       const entry = request.query.get(key)
+      if (entry == null) continue
       query.push(`${key}=${entry.hasEquals ? 1 : 0}:${entry.values.join(',')}`)
     }
     const headers: string[] = []
@@ -645,6 +661,7 @@ export class MockCache {
   }
 
   private putResponse(record: ProxyMock.MockRecord, bytes: number) {
+    if (record.id == null) return
     this.invalidateResponse(record.id)
     while (this.responseCache.size >= RESPONSE_MAX_ENTRIES
       || this.responseBytes + bytes > RESPONSE_MAX_BYTES) {

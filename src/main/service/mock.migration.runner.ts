@@ -31,7 +31,7 @@ export class MockMigrationRunner {
   @inject(IOC_TYPES.MockRepo)
   private repo: MockRepo
 
-  private runTask: Promise<void> = null
+  private runTask: Promise<void> | null = null
 
   /** 备份并按版本依次迁移；重复调用只执行一次 */
   public run(): Promise<void> {
@@ -85,7 +85,7 @@ export class MockMigrationRunner {
     const meta = await this.repo.getMeta()
     if ((meta?.version ?? 0) >= LEGACY_SCHEMA_VERSION) return
 
-    let startkey: string = null
+    let startkey: string | null = null
     while (true) {
       const options: any = { include_docs: true, limit: 20 }
       if (startkey != null) {
@@ -113,7 +113,7 @@ export class MockMigrationRunner {
     const meta = await this.repo.getMeta()
     if ((meta?.version ?? 0) >= RECORD_SCHEMA_VERSION) return
 
-    let startkey: string = null
+    let startkey: string | null = null
     while (true) {
       const options: any = { include_docs: true, limit: 50 }
       if (startkey != null) {
@@ -203,14 +203,14 @@ export class MockMigrationRunner {
         report.autoIgnoredKeyCount += plan.autoIgnoredKeyCount
         report.parameterizedPathCount += plan.parameterizedPathCount
         report.invalidRecords += plan.invalidRecords
-        report.ignoreRowsLifted += plan.ignoreRowsLifted
-        report.headerIgnoreKeysDropped += plan.headerIgnoreKeysDropped
+        report.ignoreRowsLifted = (report.ignoreRowsLifted ?? 0) + plan.ignoreRowsLifted
+        report.headerIgnoreKeysDropped = (report.headerIgnoreKeysDropped ?? 0) + plan.headerIgnoreKeysDropped
         report.items.push(...plan.items)
         report.duplicates.push(...plan.duplicates)
 
         await this.applyMatchPatches(ruleId, plan.patches, report)
         this.repo.markRuleMigrated(ruleId)
-        report.processedRecords += list.length
+        report.processedRecords = (report.processedRecords ?? 0) + list.length
       }
 
       report.status = 'completed'
@@ -267,7 +267,7 @@ export class MockMigrationRunner {
           if (docs[index] != null) retry.push(docs[index])
           continue
         }
-        report?.errors.push({
+        report?.errors?.push({
           recordId: result.id ?? docs[index]?._id ?? '',
           reason: result.message ?? result.name ?? 'writeFailed',
         })
@@ -276,7 +276,7 @@ export class MockMigrationRunner {
         try {
           await this.repo.putWithRetry(doc)
         } catch (err) {
-          report?.errors.push({
+          report?.errors?.push({
             recordId: doc._id,
             reason: (err as Error)?.message ?? String(err),
           })
@@ -334,14 +334,17 @@ export class MockMigrationRunner {
 
   private async revertRecord(record: ProxyMock.MockRecord, analyzedAt: number,
     result: RevertMockResponse): Promise<boolean> {
+    const recordId = record.id
+    // 撤销只针对已落库记录；id 缺失说明调用链传入了未保存草稿，直接按失败返回
+    if (recordId == null) return false
     if (record.match == null) {
-      result.failed.push({ recordId: record.id, reason: 'matchMissing' })
+      result.failed.push({ recordId, reason: 'matchMissing' })
       return false
     }
 
     const restored = restoreStrict(record, analyzedAt)
     if (restored.match == null || restored.reason != null) {
-      result.failed.push({ recordId: record.id, reason: restored.reason ?? 'sourceMissing' })
+      result.failed.push({ recordId, reason: restored.reason ?? 'sourceMissing' })
       return false
     }
 
@@ -353,12 +356,12 @@ export class MockMigrationRunner {
     } catch (err) {
       if (err instanceof MockError && err.code === 'matchDuplicate') {
         // 撤销后与另一条记录条件相同：按最新优先停用本条并写回报告
-        await this.repo.markRecordInvalid(record.id, 'duplicateAfterRevert')
-        result.failed.push({ recordId: record.id, reason: 'matchDuplicate' })
-        result.duplicateDisabled.push(record.id)
+        await this.repo.markRecordInvalid(recordId, 'duplicateAfterRevert')
+        result.failed.push({ recordId, reason: 'matchDuplicate' })
+        ;(result.duplicateDisabled ??= []).push(recordId)
         return false
       }
-      result.failed.push({ recordId: record.id, reason: (err as Error)?.message ?? String(err) })
+      result.failed.push({ recordId, reason: (err as Error)?.message ?? String(err) })
       return false
     }
   }

@@ -91,7 +91,13 @@ export const ProxyRecordStore = defineStore('ProxyRecords', {
     updateRecord(record: RecordItem) {
       switch (record.type) {
         case ProxyMock.ProxyType.REQUEST_START:
+          this.insertRecord(record)
+          break
         case ProxyMock.ProxyType.STATISTICS:
+          // 埋点记录也复用通用响应预览，结束记录的 JSON 文本按普通请求同样的口径解析
+          if (record.responseData != null) {
+            record.responseData = this.parseResponseData(record.responseData)
+          }
           this.insertRecord(record)
           break
         case ProxyMock.ProxyType.REQUEST_END:

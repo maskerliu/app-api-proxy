@@ -522,11 +522,27 @@ defineExpose({ focusField })
 }
 
 .binary-tip {
+  position: relative;
   padding: var(--app-sp-xl);
-  border: 1px dashed var(--van-border-color);
   border-radius: var(--van-radius-md);
   color: var(--van-text-color-2);
   font-size: var(--van-font-size-sm);
+}
+
+/* 占位框描边与 Vant 单元格分割线同款：1px 经 scale(.5) 落在视觉 0.5px */
+.binary-tip::after {
+  position: absolute;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  width: 200%;
+  height: 200%;
+  border: 1px solid var(--van-border-color);
+  border-radius: calc(var(--van-radius-md) * 2);
+  transform: scale(.5);
+  transform-origin: 0 0;
+  pointer-events: none;
+  content: '';
 }
 
 /* 状态行移到编辑器上方，让编辑器成为区块末尾元素，便于贴合底部 */

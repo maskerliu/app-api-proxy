@@ -14,7 +14,7 @@ export namespace ProxyMock {
   export const RECORD_BODY_LIMIT = 1024 * 1024
 
   export type ProxyConfig = {
-    dataServer: string, // 数据代理服务器，可以指向开发自己的
+    dataServer: string | null, // 数据代理服务器，可以指向开发自己的；未配置时为 null
     status: boolean,
     delay: number
   }
@@ -112,8 +112,9 @@ export namespace ProxyMock {
   }
 
   export interface MockRecord {
-    id: string
-    ruleId: string
+    // 新建记录尚未落库时为 null，保存路径与缓存以 `== null` 判定；落库后恒为 id
+    id: string | null
+    ruleId: string | null
     name: string
     // 展示与旧版本兼容字段；唯一性由 matchFingerprint 决定，仅有 match 时可为空
     url?: string
@@ -295,6 +296,8 @@ export namespace ProxyMock {
     Proxy = 1,
     ClientInfos = 2,
     MockStatus = 3,
+    // 渲染层切换「埋点」勾选时下发，决定是否把上报体转发到埋点规则服务
+    StatForward = 4,
   }
 
   export interface PushMsg<T> {

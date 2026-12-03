@@ -49,11 +49,13 @@ export function useRecordDraft(options: RecordDraftOptions) {
 
   // 深链 / 重复 URL / 冲突恢复共用：把一条记录装入列表并进入编辑态
   function openRecord(record: ProxyMock.MockRecord) {
-    if (record == null) return
+    if (record == null || record.id == null) return
     if (curRule.value.requests == null) curRule.value.requests = new Map()
     curRule.value.requests.set(record.id, record)
     curRecordId.value = record.id
-    draft.value = prettifyRecordJson(cloneRecord(record))
+    const cloned = cloneRecord(record)
+    if (cloned == null) return
+    draft.value = prettifyRecordJson(cloned)
     savedSnapshot.value = recordSnapshot(draft.value)
     isNew.value = false
   }
@@ -76,10 +78,11 @@ export function useRecordDraft(options: RecordDraftOptions) {
     const current = draft.value
     if (current == null) return
     const saved = cloneRecord(current)
+    if (saved == null) return
     saved.id = result.id
     saved.updatedAt = result.updatedAt
     openRecord(saved)
-    locateRecord(saved.id, true)
+    locateRecord(result.id, true)
     showNotify({ message: t('mock.editor.saveSuccess'), type: 'success', duration: 1000 })
   }
 
@@ -238,7 +241,9 @@ export function useRecordDraft(options: RecordDraftOptions) {
     if (record.id === curRecordId.value && !isNew.value) return
     if (!await confirmDiscard()) return
     curRecordId.value = record.id
-    draft.value = prettifyRecordJson(cloneRecord(record))
+    const cloned = cloneRecord(record)
+    if (cloned == null) return
+    draft.value = prettifyRecordJson(cloned)
     // 快照取自格式化后的草稿，仅改变展示时不会出现“未保存”
     savedSnapshot.value = recordSnapshot(draft.value)
     isNew.value = false

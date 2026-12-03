@@ -2,7 +2,7 @@ import { ProxyMock, inferBodyType, levelOf, sanitizeResponseHeaders } from '@sha
 import { pickHeader } from '@shared/http-header'
 import { prettifyJson } from '../../../common/format'
 
-export function cloneRecord(record: ProxyMock.MockRecord): ProxyMock.MockRecord {
+export function cloneRecord(record: ProxyMock.MockRecord | null | undefined): ProxyMock.MockRecord | null {
   return record == null ? null : JSON.parse(JSON.stringify(record))
 }
 

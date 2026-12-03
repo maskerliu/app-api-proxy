@@ -70,6 +70,57 @@ export function pathSegments(path: string): string[] {
   return String(path ?? '').split('/').filter(it => it !== '')
 }
 
+/**
+ * 埋点抓包服务的路径约定。设置里的「埋点规则服务」允许填服务根、带 /et 的前缀，
+ * 或已经写全的 ingest 入口；三种写法都要能派生出同一个转发入口与查看入口。
+ */
+const STAT_INGEST_PATH = '/api/verify/ingest'
+const STAT_VERIFY_PATH = '/verify'
+
+/** 把配置值归一到「服务根 + 可选的 /et 前缀」；空串、解析失败或协议不支持返回 null。 */
+function statServerBase(raw: string): URL | null {
+  let url: URL
+  try {
+    url = toAbsoluteTarget(raw, ['http:', 'https:'])
+  } catch (err) {
+    return null
+  }
+  url.search = ''
+  url.hash = ''
+  url.pathname = stripTrailingSlash(url.pathname).replace(/\/api\/verify\/ingest$/, '')
+  return url
+}
+
+function statEndpoint(raw: string, suffix: string): URL | null {
+  const url = statServerBase(raw)
+  if (url == null) return null
+  const prefix = url.pathname.endsWith('/et') ? url.pathname : `${url.pathname}/et`
+  url.pathname = `${prefix}${suffix}`
+  return url
+}
+
+/** 埋点上报的转发入口：`<服务>/et/api/verify/ingest`。 */
+export function statIngestUrl(raw: string): URL | null {
+  return statEndpoint(raw, STAT_INGEST_PATH)
+}
+
+/** 埋点抓包页入口：`<服务>/et/verify`。 */
+export function statVerifyUrl(raw: string): URL | null {
+  return statEndpoint(raw, STAT_VERIFY_PATH)
+}
+
+/**
+ * 埋点请求的归类路径：设置里可以填完整 URL 或纯路径，只取 pathname 参与比较，
+ * 因此代理侧收到的请求不必与配置同主机；空串或解析失败返回 null。
+ */
+export function statRequestPath(raw: string): string | null {
+  const value = String(raw ?? '').trim()
+  if (value === '') return null
+  const url = parseLooseUrl(value)
+  if (url == null) return null
+  return stripTrailingSlash(normalizePathname(url.pathname), true)
+}
+
 /** 原始 query 片段：不 decode、丢空片段；'#' 只在出现于 '?' 之后时才截断（路径里的 # 属于路径）。 */
 export function queryParts(rawUrl: string): string[] {
   const raw = String(rawUrl ?? '')

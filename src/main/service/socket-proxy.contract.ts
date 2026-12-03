@@ -43,7 +43,7 @@ export interface ResolvedTarget {
 
 export interface TargetConfig {
   status?: boolean
-  dataServer?: string
+  dataServer?: string | null
   delay?: number
 }
 

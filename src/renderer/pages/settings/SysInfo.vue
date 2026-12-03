@@ -1,6 +1,6 @@
 <template>
   <van-cell-group inset :title="$t('settings.sys.title')">
-    <van-field center :label="$t('settings.sys.protocol')" label-width="12.3em" readonly>
+    <van-field center input-align="right" :label="$t('settings.sys.protocol')" label-width="12.3em" readonly>
       <template #input>
         <van-radio-group v-model="protocol" direction="horizontal">
           <van-radio :name="0">https</van-radio>
@@ -9,21 +9,16 @@
       </template>
     </van-field>
 
-    <van-field :label="$t('settings.sys.server')" label-width="12.3em" readonly>
+    <van-field input-align="right" :label="$t('settings.sys.server')" label-width="12.3em" readonly>
       <template #input>
-        <MiniSelect :model-value="curServerIp?.address" :options="ipOptions" :placeholder="$t('settings.sys.server')"
-          @change="onSelectIPByAddress" />
+        <MiniSelect :model-value="curServerIp?.address" :options="ipOptions" align="end"
+          :placeholder="$t('settings.sys.server')" @change="onSelectIPByAddress" />
       </template>
     </van-field>
 
-    <van-field center :label="$t(item.tooltip)" label-width="12.3em" v-for="item in perferences"
+    <van-field center input-align="right" :label="$t(item.tooltip)" label-width="12.3em" v-for="item in perferences"
       v-model="commonStore.serverConfig[item.key]" :readonly="item.readonly ? true : item.readonly"
-      :error-message="!commonStore.serverConfig['portValid'] && item.tooltip == 'settings.sys.port' ? $t('settings.sys.portError') : null">
-      <template #right-icon>
-        <van-switch v-if="item.hasStatus" style="margin-top: 5px;" :model-value="!!commonStore.serverConfig.status"
-          @update:model-value="(val: boolean) => commonStore.serverConfig.status = val"></van-switch>
-      </template>
-    </van-field>
+      :error-message="!commonStore.serverConfig['portValid'] && item.tooltip == 'settings.sys.port' ? $t('settings.sys.portError') : null" />
 
     <van-cell v-if="!isWeb">
       <template #value>
@@ -45,7 +40,6 @@ import MiniSelect from '../components/MiniSelect.vue'
 type SettingPreference = {
   key: string
   tooltip: string
-  hasStatus?: boolean
   statusKey?: string
   readonly?: boolean
 }
@@ -57,6 +51,8 @@ const isWeb = window.isWeb
 // 经 /settings 路由直达时上层是 router-view 而非 Proxy，没有 provider；
 // 此时「关闭设置」无意义，留一枚本地 ref 而不是让保存流程抛错
 const showSettings = inject<Ref<boolean>>('showSettings', ref(false))
+// 经 /settings 路由直达时没有 popup 可收，回落成只清本地标记即可
+const closeSettings = inject<() => void>('closeSettings', () => { showSettings.value = false })
 const protocol = ref(0)
 
 const ipOptions = computed(() =>
@@ -71,13 +67,6 @@ let perferences = [
   { tooltip: 'settings.sys.port', key: 'port', readonly: isWeb },
   { tooltip: 'settings.sys.updateServer', key: 'updateServer', readonly: isWeb },
   { tooltip: 'settings.sys.apiDefineServer', key: 'apiDefineServer', readonly: isWeb },
-  { tooltip: 'settings.sys.statRuleServer', key: 'statRuleServer', readonly: isWeb },
-  {
-    tooltip: 'settings.sys.dataProxyServer',
-    key: 'dataServer',
-    hasSave: true,
-    hasStatus: true,
-  },
 ] as Array<SettingPreference>
 
 onMounted(() => {
@@ -113,7 +102,7 @@ async function onSave() {
       // 服务可能因端口/协议变化而重启，以主进程返回的配置为准同步渲染层与推送连接
       commonStore.updateServerConfig(config)
     }
-    showSettings.value = false
+    closeSettings()
   } catch (err: any) {
     showNotify({ type: 'warning', message: t('settings.sys.saveConfigFailed', { reason: err?.message ?? err }) })
   }

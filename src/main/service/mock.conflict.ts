@@ -108,7 +108,8 @@ function warningRank(type: MockMatchWarning['type']): number {
 }
 
 interface Entry {
-  record: ProxyMock.MockRecord
+  // 冲突扫描只针对已落库记录，入口已过滤 id 为空的草稿
+  record: ProxyMock.MockRecord & { id: string }
   match: MockMatchRule
   order: number
   // 冲突扫描是 O(n²)，规范串与条件签名必须在进循环前算好，不能每对重算
@@ -128,7 +129,7 @@ export function detectMatchWarnings(records: ProxyMock.MockRecord[]): MockMatchW
   const warnings = new Map<string, MockMatchWarning>()
 
   ;(records ?? []).forEach((record, index) => {
-    if (record == null) return
+    if (record == null || record.id == null) return
     if (record.match == null || record.matchInvalid != null) {
       warnings.set(record.id, {
         recordId: record.id,
@@ -141,7 +142,8 @@ export function detectMatchWarnings(records: ProxyMock.MockRecord[]): MockMatchW
     if (match.enabled === false) return
     const hasBody = hasBodyConditions(match)
     entries.push({
-      record,
+      // 入口已排除 id 为空的草稿，这里收窄成已落库记录
+      record: record as Entry['record'],
       match,
       order: index,
       canonical: canonicalMatch(match),
@@ -187,7 +189,7 @@ export function detectMatchWarnings(records: ProxyMock.MockRecord[]): MockMatchW
 
   const shadowCandidates = entries.filter(it => !shadowExcluded.has(it.record.id))
   for (const target of shadowCandidates) {
-    let cover: Entry = null
+    let cover: Entry | null = null
     for (const candidate of shadowCandidates) {
       if (candidate === target) continue
       if (candidate.canonical === target.canonical) continue

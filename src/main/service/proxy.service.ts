@@ -1,4 +1,3 @@
-import axios from 'axios'
 import { Request, Response } from 'express'
 import http from 'http'
 import https from 'https'
@@ -9,9 +8,9 @@ import zlib from 'zlib'
 import type { MockHitMeta, MockMissDiagnostic } from '@shared/mock.models'
 import {
   HOP_BY_HOP_HEADERS, isHeaderName, MOCK_HOST_HEADER, MOCK_UID_HEADER, pickHeader,
-  splitConnectionTokens,
+  splitConnectionTokens, VERIFY_CONN_ID_HEADER,
 } from '@shared/http-header'
-import { stripTrailingSlash, toAbsoluteTarget } from '@shared/url'
+import { statIngestUrl, statRequestPath, stripTrailingSlash, toAbsoluteTarget } from '@shared/url'
 import { ProxyMock } from '@shared/proxy.models'
 import { IOC_TYPES } from '../constants'
 import { BizNetwork } from '../misc/utils'
@@ -92,6 +91,12 @@ export class ProxyService {
   private static MAX_REQUEST_BODY: number = 50 * 1024 * 1024
   private _sessionId: number
   private proxyConfigs: Map<string, ProxyMock.ProxyConfig>
+  // 埋点规则服务地址由 CommonService 在配置加载/保存时同步过来，避免两服务互相构造注入
+  private statRuleServer: string | undefined
+  // 埋点请求的归类路径，同样来自设置；为空表示不识别任何埋点请求
+  private statRequestPath: string | null = null
+  // 打开埋点转发的窗口（按 viewer uid 记）：列表顶部「埋点」勾选是每个窗口各自的状态
+  private statForwardUids: Set<string> = new Set()
 
   @inject(IOC_TYPES.MocksService)
   private mockService: MockService
@@ -108,7 +113,7 @@ export class ProxyService {
     this.proxyConfigs = new Map()
   }
 
-  public getDataProxyServer(uid: string): ProxyMock.ProxyConfig {
+  public getDataProxyServer(uid: string): ProxyMock.ProxyConfig | undefined {
     return this.proxyConfigs.get(uid)
   }
 
@@ -132,43 +137,102 @@ export class ProxyService {
 
   public clearClientState(uid: string) {
     this.proxyConfigs.delete(uid)
+    this.statForwardUids.delete(uid)
   }
 
-  public async handleStatRequest(req: any, resp: Response) {
-    zlib.unzip(Buffer.from(req.rawbody) as any, async (err: any, buffer: any) => {
-      if (!err) {
-        const at = new Date().getTime()
-        this.pushService.sendProxyMessage(req.header(MOCK_UID_HEADER), statRecord(at, JSON.parse(buffer.toString())))
+  public setStatRuleServer(server?: string) {
+    const value = String(server ?? '').trim()
+    this.statRuleServer = value.length > 0 ? value : undefined
+  }
 
-        let originHost = req.header(MOCK_HOST_HEADER) != null ? req.header(MOCK_HOST_HEADER) : req.header('host')
-        let headers = Object.assign({}, req.headers)
-        delete headers['host']
-        delete headers[MOCK_HOST_HEADER]
-        delete headers[MOCK_UID_HEADER]
+  /** 勾选来自某个窗口：设备请求按归属的 viewer 查同一份状态 */
+  public setStatForward(uid: string | null, enabled: boolean) {
+    if (uid == null || uid === '') return
+    const owner = this.pushService.resolveOwnerUid(uid)
+    if (owner == null) return
+    if (enabled === true) {
+      this.statForwardUids.add(owner)
+    } else {
+      this.statForwardUids.delete(owner)
+    }
+  }
 
-        let options = {
-          url: originHost + req.path,
-          method: req.method,
-          headers: headers,
-          data: req.rawbody
-        }
-        await axios(options)
-      } else {
-        console.error('stat', err)
+  private isStatForwardEnabled(uid: string | null): boolean {
+    if (uid == null || uid === '') return false
+    const owner = this.pushService.resolveOwnerUid(uid)
+    return owner != null && this.statForwardUids.has(owner)
+  }
+
+  public setStatRequestUrl(url?: string) {
+    const path = statRequestPath(url ?? '')
+    // 根路径会把管理接口与静态页一并当成埋点，按未配置处理
+    this.statRequestPath = path === '/' ? null : path
+  }
+
+  /** 请求路径等于配置的埋点地址，或落在它的子路径下，即视为埋点上报 */
+  public isStatRequest(req: Request): boolean {
+    const prefix = this.statRequestPath
+    if (prefix == null) return false
+    const path = req.path ?? ''
+    if (prefix === '/') return path === '/'
+    return path === prefix || path.startsWith(`${prefix}/`)
+  }
+
+  /**
+   * 埋点上报与普通代理请求走同一条转发链路：原样转发给服务端，同时把原始上报体
+   * 以 JSON 形式 POST 到设置里的埋点抓包服务 /et/api/verify/ingest，并用 X-Verify-Conn-Id
+   * 关联当前连接；列表与详情都按通用请求记录呈现。
+   */
+  public async handleStatRequest(req: Request, resp: Response) {
+    const uid = pickHeader(req.headers, MOCK_UID_HEADER)
+    const at = new Date().getTime()
+    const startMono = nowMono()
+
+    let rawBody: Buffer | undefined
+    try {
+      rawBody = await this.readRequestBody(req)
+    } catch (err: any) {
+      this.diagnosticService.recordError({
+        uid: uid ?? '',
+        url: req.url,
+        host: pickHeader(req.headers, MOCK_HOST_HEADER) ?? '',
+        error: err?.message ?? 'request body error',
+      })
+      if (!resp.headersSent) {
+        resp.status(413).json({ code: 9000, msg: err.message || 'request body error' })
       }
-    })
-    resp.end()
+      return
+    }
+
+    const preview = this.statPreview(req, rawBody)
+    const requestInfo: Partial<ProxyMock.ProxyRequestRecord> = {
+      url: req.url,
+      method: req.method,
+      headers: req.headers,
+      requestData: req.method.toLowerCase() === 'get' && Object.keys(req.query).length > 0 ? req.query : null,
+      requestBodySize: rawBody?.length ?? 0,
+      data: preview.data,
+    }
+    this.pushService.sendProxyMessage(uid ?? '', statRecord(at, preview.statistics, requestInfo))
+
+    this.forwardStatRuleRequest(uid, preview.body)
+    await this.forwardStatRequest(req, resp, uid, at, startMono, rawBody, preview.statistics, requestInfo)
   }
 
   public async handleRequest(req: Request, resp: Response) {
+    if (this.isStatRequest(req)) {
+      await this.handleStatRequest(req, resp)
+      return
+    }
+
     const uid = pickHeader(req.headers, MOCK_UID_HEADER)
     // 清理无效配置（viewer 与通过注册地址接入的设备都算有效客户端）
-    if (!this.pushService.hasClient(uid)) this.proxyConfigs.delete(uid)
+    if (uid != null && !this.pushService.hasClient(uid)) this.proxyConfigs.delete(uid)
 
     const startTime = new Date().getTime()
     const startMono = nowMono()
     const sessionId = ++this._sessionId
-    const delay = this.proxyConfigs.get(uid)?.delay ?? 0
+    const delay = (uid == null ? undefined : this.proxyConfigs.get(uid))?.delay ?? 0
     const host = pickHeader(req.headers, MOCK_HOST_HEADER) ?? ''
     // 接入向导依赖这里判断请求是否来自已注册的设备
     this.diagnosticService.recordRequest({
@@ -191,7 +255,7 @@ export class ProxyService {
       return
     }
 
-    let rawBody: Buffer
+    let rawBody: Buffer | undefined
     if (mockActive) {
       try {
         rawBody = await this.readRequestBody(req)
@@ -204,7 +268,7 @@ export class ProxyService {
       }
     }
 
-    let requestData = null
+    let requestData: any = null
     if (req.method.toLowerCase() === 'get' && Object.keys(req.query).length > 0) {
       requestData = req.query
     }
@@ -228,7 +292,7 @@ export class ProxyService {
       return
     }
 
-    let miss: MockMissDiagnostic = null
+    let miss: MockMissDiagnostic | null = null
     try {
       const attempt = await this.mockService.mock(sessionId, uid,
         { method: req.method, url: req.url, headers: req.headers, body: rawBody }, startTime, delay)
@@ -242,7 +306,7 @@ export class ProxyService {
       // 匹配引擎异常不能让请求失败，继续转发
       console.warn('mock failed, fallback to proxy:', err?.message ?? err)
     }
-    await this.proxy(sessionId, req, resp, startTime, startMono, delay, rawBody, miss)
+    await this.proxy(sessionId, req, resp, startTime, startMono, delay, rawBody, miss ?? undefined)
   }
 
   private sendMockResponse(resp: Response, mockResp: ProxyMock.MockResponse, delay: number) {
@@ -382,7 +446,7 @@ export class ProxyService {
    * 无 Mock 规则时的请求体旁路：边转发边保留 RECORD_BODY_LIMIT 以内的预览。
    * 预览通过第二次 REQUEST_START 补齐（同 id 覆盖），响应已结束时不再推送，避免把记录打回进行中。
    */
-  private streamRequestBody(uid: string, req: Request, upstreamReq: http.ClientRequest, resp: Response,
+  private streamRequestBody(uid: string | null, req: Request, upstreamReq: http.ClientRequest, resp: Response,
     sessionId: number, startTime: number, state: { endPushed: boolean }) {
     const chunks: Buffer[] = []
     let collected = 0
@@ -434,7 +498,7 @@ export class ProxyService {
   }
 
   private relayResponse(
-    uid: string,
+    uid: string | null,
     sessionId: number,
     req: Request,
     resp: Response,
@@ -498,7 +562,7 @@ export class ProxyService {
       clearTimeout(timer)
       state.endPushed = true
       this.diagnosticService.recordError({
-        uid,
+        uid: uid ?? undefined,
         url: req.url,
         host: pickHeader(req.headers, MOCK_HOST_HEADER) ?? '',
         error: state.clientGone ? 'client closed' : err.message,
@@ -599,8 +663,8 @@ export class ProxyService {
     return timings
   }
 
-  private resolveTarget(req: Request, uid: string) {
-    const proxyConfig = this.proxyConfigs.get(uid)
+  private resolveTarget(req: Request, uid: string | null) {
+    const proxyConfig = uid == null ? undefined : this.proxyConfigs.get(uid)
     let base = pickHeader(req.headers, MOCK_HOST_HEADER)
     if (proxyConfig?.status && proxyConfig.dataServer != null) base = proxyConfig.dataServer
     // 不能用代理自身的 host 兜底，否则会转发给自己，客户端只能拿到代理页面 404
@@ -656,7 +720,7 @@ export class ProxyService {
     return skip
   }
 
-  private formatRecordData(data: any, headers: any, truncated = false, totalBytes?: number): string {
+  private formatRecordData(data: any, headers: any, truncated = false, totalBytes?: number): string | null {
     if (data == null) return null
 
     const body = Buffer.isBuffer(data) ? data : Buffer.from(data)
@@ -759,7 +823,7 @@ export class ProxyService {
     return Number.isFinite(value) && value > 0 ? value : 0
   }
 
-  private readRequestBody(req: Request): Promise<Buffer> {
+  private readRequestBody(req: Request): Promise<Buffer | undefined> {
     if (Buffer.isBuffer(req.body)) {
       return Promise.resolve(req.body.length > 0 ? req.body : undefined)
     }
@@ -770,7 +834,7 @@ export class ProxyService {
       || req.headers['content-length'] != null
     if (!hasBody || req.readableEnded) return Promise.resolve(undefined)
 
-    return new Promise<Buffer>((resolve, reject) => {
+    return new Promise<Buffer | undefined>((resolve, reject) => {
       const chunks: Buffer[] = []
       let size = 0
       let tooLarge = false
@@ -794,8 +858,210 @@ export class ProxyService {
     })
   }
 
+  /** 埋点正文按上报约定是压缩后的 JSON；解不开时仍保留请求，只把预览降级为二进制标记 */
+  private statPreview(req: Request, rawBody?: Buffer): {
+    statistics: ProxyMock.ProxyStatRecord['statistics']
+    data: any
+    body?: Buffer
+  } {
+    const empty: ProxyMock.ProxyStatRecord['statistics'] = { bps: [] }
+    if (rawBody == null || rawBody.length === 0) return { statistics: empty, data: null }
+
+    const contentType = String(req.headers['content-type'] ?? '')
+    const encoding = String(req.headers['content-encoding'] ?? '').trim().toLowerCase()
+    let body = rawBody
+    if (encoding && encoding !== 'identity') {
+      try {
+        body = this.decodeContent(rawBody, encoding)
+      } catch (err) {
+        return {
+          statistics: empty,
+          data: JSON.stringify(`[binary ${rawBody.length} bytes, ${encoding}]`),
+          body: rawBody,
+        }
+      }
+    }
+
+    const truncated = body.length > ProxyMock.RECORD_BODY_LIMIT
+    const text = this.decodeText(body.subarray(0, ProxyMock.RECORD_BODY_LIMIT), contentType)
+    const preview = truncated ? `${text}\n...[truncated ${rawBody.length} bytes]` : text
+    try {
+      const parsed = JSON.parse(text)
+      if (parsed != null && Array.isArray(parsed.bps)) {
+        return { statistics: parsed, data: preview, body }
+      }
+      if (Array.isArray(parsed)) {
+        return { statistics: { bps: parsed }, data: preview, body }
+      }
+    } catch (err) {
+      // 不是 JSON 也照常转发，列表只少了事件摘要
+    }
+    return { statistics: empty, data: preview, body }
+  }
+
+  /** 把原始上报体转发到设置里的埋点抓包服务；规则服务只认 JSON 正文与连接 id，不透传原请求头 */
+  private forwardStatRuleRequest(uid: string | null, reportBody?: Buffer) {
+    const base = this.statRuleServer
+    if (base == null || !this.isStatForwardEnabled(uid)) return
+
+    const target = statIngestUrl(base)
+    if (target == null) {
+      console.warn('stat rule server invalid:', base)
+      return
+    }
+
+    const body = reportBody ?? Buffer.alloc(0)
+    const headers = {
+      'Content-Type': 'application/json',
+      'Content-Length': String(body.length),
+      [VERIFY_CONN_ID_HEADER]: uid ?? '',
+    }
+    const transport = target.protocol === 'https:' ? https : http
+    const statReq = transport.request({
+      protocol: target.protocol,
+      hostname: target.hostname.replace(/^\[(.*)\]$/, '$1'),
+      port: target.port || (target.protocol === 'https:' ? 443 : 80),
+      method: 'POST',
+      path: `${target.pathname}${target.search}`,
+      headers,
+    }, (statResp) => statResp.resume())
+    statReq.setTimeout(ProxyService.PROXY_DEF_TIMEOUT, () => statReq.destroy(new Error('stat rule timeout')))
+    statReq.on('error', (err) => console.warn('stat rule forward failed:', err.message))
+    statReq.end(body)
+  }
+
+  /** 原服务端转发沿用真实代理的响应回写方式，记录改为通用请求字段，详情页直接复用请求详情组件 */
+  private forwardStatRequest(req: Request, resp: Response, uid: string | null, at: number,
+    startMono: number, rawBody: Buffer | undefined, statistics: ProxyMock.ProxyStatRecord['statistics'],
+    requestInfo: Partial<ProxyMock.ProxyRequestRecord>): Promise<void> {
+    return new Promise<void>((resolve) => {
+      let responded = false
+      let finished = false
+      let endPushed = false
+
+      const complete = () => {
+        if (finished) return
+        finished = true
+        resolve()
+      }
+
+      const pushEnd = (statusCode: number, responseHeaders: any, responseData: any,
+        responseBodySize: number) => {
+        if (endPushed) return
+        endPushed = true
+        this.pushService.sendProxyMessage(uid ?? '', statRecord(at, statistics, {
+          ...requestInfo,
+          statusCode,
+          responseHeaders,
+          responseData,
+          responseBodySize,
+          time: Math.round(nowMono() - startMono),
+          isMock: false,
+        }))
+      }
+
+      const fail = (err: Error) => {
+        if (responded) {
+          complete()
+          return
+        }
+        this.diagnosticService.recordError({
+          uid: uid ?? '',
+          url: req.url,
+          host: pickHeader(req.headers, MOCK_HOST_HEADER) ?? '',
+          error: err.message,
+        })
+        const responseData = JSON.stringify({ error: err.message })
+        pushEnd(-100, null, responseData, Buffer.byteLength(responseData))
+        if (!resp.headersSent) {
+          resp.status(502).json({ code: 9000, msg: `proxy error: ${err.message}` })
+        }
+        complete()
+      }
+
+      let upstreamReq: http.ClientRequest
+      try {
+        const target = this.resolveTarget(req, uid ?? '')
+        const headers = this.buildUpstreamHeaders(req, rawBody, target.host)
+        const transport = target.protocol === 'https:' ? https : http
+        upstreamReq = transport.request({
+          protocol: target.protocol,
+          hostname: target.hostname,
+          port: target.port,
+          method: req.method,
+          path: target.path,
+          headers,
+        }, (upstreamResp) => {
+          clearTimeout(timer)
+          responded = true
+          const status = upstreamResp.statusCode ?? 502
+          const responseHeaders = upstreamResp.headers
+          const skip = this.skipResponseHeaders(responseHeaders)
+          if (req.httpVersionMajor < 2 && upstreamResp.statusMessage) resp.statusMessage = upstreamResp.statusMessage
+          resp.statusCode = status
+          for (const name in responseHeaders) {
+            if (skip.has(name)) continue
+            const value = responseHeaders[name]
+            if (value != null) resp.setHeader(name, value as any)
+          }
+
+          const chunks: Buffer[] = []
+          let collected = 0
+          let received = 0
+          let truncated = false
+          upstreamResp.on('data', (chunk: Buffer) => {
+            received += chunk.length
+            const keep = ProxyMock.RECORD_BODY_LIMIT - collected
+            if (keep <= 0) {
+              truncated = true
+              return
+            }
+            if (chunk.length > keep) {
+              chunks.push(chunk.subarray(0, keep))
+              collected += keep
+              truncated = true
+            } else {
+              chunks.push(chunk)
+              collected += chunk.length
+            }
+          })
+          upstreamResp.on('end', () => {
+            pushEnd(status, responseHeaders,
+              this.formatRecordData(concatChunks(chunks), responseHeaders, truncated, received), received)
+            complete()
+          })
+          upstreamResp.on('error', (err) => {
+            pushEnd(-100, responseHeaders, JSON.stringify({ error: err.message }), received)
+            if (resp.headersSent) resp.destroy(err)
+            else resp.status(502).json({ code: 9000, msg: `proxy error: ${err.message}` })
+            complete()
+          })
+          upstreamResp.pipe(resp)
+        })
+      } catch (err: any) {
+        fail(err)
+        return
+      }
+
+      const timer = setTimeout(() => upstreamReq.destroy(new Error('proxy timeout')),
+        ProxyService.PROXY_DEF_TIMEOUT)
+      upstreamReq.on('error', (err) => {
+        clearTimeout(timer)
+        fail(err)
+      })
+      resp.on('close', () => {
+        if (resp.writableEnded) return
+        clearTimeout(timer)
+        upstreamReq.destroy()
+      })
+
+      if (rawBody != null) upstreamReq.end(rawBody)
+      else upstreamReq.end()
+    })
+  }
+
   /** 未命中时只带诊断，避免 UI 把普通转发误判为命中 */
-  private missMeta(miss?: MockMissDiagnostic): MockHitMeta {
+  private missMeta(miss?: MockMissDiagnostic | null): MockHitMeta | undefined {
     return miss != null ? { hit: false, miss } : undefined
   }
 }

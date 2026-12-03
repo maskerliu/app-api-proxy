@@ -200,7 +200,7 @@ function globToPattern(glob: string): string {
 function compileRegex(pattern: string, flags: string): RegExp | null {
   const key = `${flags}/${pattern}`
   if (REGEX_CACHE.has(key)) {
-    const cached = REGEX_CACHE.get(key)
+    const cached = REGEX_CACHE.get(key) ?? null
     REGEX_CACHE.delete(key)
     REGEX_CACHE.set(key, cached)
     return cached
@@ -217,7 +217,7 @@ function compileRegex(pattern: string, flags: string): RegExp | null {
   REGEX_CACHE.set(key, compiled)
   while (REGEX_CACHE.size > REGEX_CACHE_LIMIT) {
     const oldest = REGEX_CACHE.keys().next().value
-    REGEX_CACHE.delete(oldest)
+    if (oldest != null) REGEX_CACHE.delete(oldest)
   }
   return compiled
 }
@@ -286,7 +286,7 @@ function conditionSpecificityCount(match: MockMatchRule): number {
 }
 
 export function compileRecord(record: ProxyMock.MockRecord): CompiledMatchRecord | null {
-  if (record?.match == null || record.match.enabled === false || record.matchInvalid != null) return null
+  if (record?.match == null || record.id == null || record.match.enabled === false || record.matchInvalid != null) return null
   const match = normalizeMatchRule(record.match)
   const queryConditions = prepareConditions(match.query.conditions)
   const parsedHost = match.host === '' ? null : splitHostPort(normalizeHost(match.host))
@@ -331,7 +331,7 @@ function matchesValue(value: string, expected: string, ignoreCase: boolean): boo
   return ignoreCase ? value.toLowerCase() === expected.toLowerCase() : value === expected
 }
 
-function evaluateCondition(condition: PreparedCondition, entry: NormalizedQueryValue,
+function evaluateCondition(condition: PreparedCondition, entry: NormalizedQueryValue | undefined,
   multiValue: 'any' | 'all'): boolean {
   // 忽略行永不进判定：落到末尾的 regex 兜底分支会被当成非法正则，整条规则静默永不命中
   if (condition.op === 'ignore') return true
@@ -546,7 +546,7 @@ function compareCandidates(a: CompiledMatchRecord, b: CompiledMatchRecord): { or
 }
 
 export function findBestMatch(records: CompiledMatchRecord[], request: NormalizedRequest): MatchedCandidate | null {
-  let best: CompiledMatchRecord = null
+  let best: CompiledMatchRecord | null = null
   let ordering: MockMatchOrdering = 'record-id'
 
   for (const compiled of records) {
@@ -568,7 +568,7 @@ export function findBestMatch(records: CompiledMatchRecord[], request: Normalize
 
 // ---------------- 命中解释 ----------------
 
-function formatQueryActual(entry: NormalizedQueryValue): string {
+function formatQueryActual(entry: NormalizedQueryValue | undefined): string {
   if (entry == null) return '(缺失)'
   if (entry.values.length === 0) return entry.hasEquals ? '' : '(无值)'
   return entry.values.join(', ')
@@ -970,7 +970,7 @@ export function diagnoseMiss(records: CompiledMatchRecord[], request: Normalized
     pushTopCandidate(top, { compiled, score: scoreCandidate(compiled, request, requestProfile) })
   }
 
-  let best: ScoredCandidate = null
+  let best: ScoredCandidate | null = null
   for (const candidate of top) {
     const sourceSegments = recordPathProfile(candidate.compiled.match).segments
     const requestSegments = requestProfile.segments
@@ -1007,7 +1007,7 @@ export function matchRecords(records: ProxyMock.MockRecord[], request: Normalize
   const compiled = (records ?? []).map(compileRecord).filter(it => it != null)
   const hit = findBestMatch(compiled, request)
   if (hit == null) {
-    return { matched: false, miss: diagnoseMiss(compiled, request) }
+    return { matched: false, miss: diagnoseMiss(compiled, request) ?? undefined }
   }
 
   const elapsedMs = options?.elapsedMs ?? 0

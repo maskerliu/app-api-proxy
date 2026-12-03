@@ -1,10 +1,10 @@
 <template>
   <van-row class="mgr-content">
-    <!-- 这一页是 position=right 的抽屉，popup 从视口 y=0 起，右侧直接压在系统画的最小化/最大化/关闭上
-         （MainApp.ts 的 titleBarOverlay），所以桌面端首行要让开 App.vue .drag-bar 那 32px 再留一档间距；
-         Web 分支没有窗口控制件，让位为 0。 -->
+    <!-- 这一页是 position=left 的抽屉，popup 从视口 y=0 起，顶端仍压在 App.vue .drag-bar 那条 32px
+         拖拽区之下（遮罩出现时 drag-bar 还会提到 9999 层，盖在抽屉上），首行控件落在带内就点不到。
+         所以桌面端首行整段让开 32px 再留一档间距；Web 分支没有拖拽区，让位为 0。 -->
     <van-row class="border-bg top-bar" justify="start" style="width: calc(100% - var(--app-card-gutter) * 2);"
-      :style="{ paddingTop: isWeb ? '0' : 'calc(10px + var(--app-sp-md))' }">
+      :style="{ paddingTop: isWeb ? '0' : 'calc(2px + var(--app-sp-md))' }">
       <van-col class="rule-search-col" :style="searchColStyle">
         <van-popover class="rule-search-popover" v-model:show="showSearchResult" trigger="manual"
           placement="bottom-start" :show-arrow="false" :offset="[0, 2]">
@@ -50,11 +50,12 @@
               </van-tag>
               <!-- 备份同理：导出弹窗关掉之后任务仍在主进程里跑，这枚浮标把它带回「备份位置」那一档。
                    两条浮标共用同一档样式，同时出现的窗口很窄（导出与备份各自锁着对方的按钮） -->
-              <van-tag v-if="backupRunning" class="rule-progress-tag" plain type="primary" @click="openExport('backup')">
+              <van-tag v-if="backupRunning" class="rule-progress-tag" plain type="primary"
+                @click="openExport('backup')">
                 {{ $t('settings.share.runningTag') }}
               </van-tag>
               <span class="rule-head-desc truncate" v-tip="curRule?.desc">{{ curRule?.desc || $t('mock.rule.desc')
-                }}</span>
+              }}</span>
             </van-row>
           </template>
           <template #value>
@@ -127,10 +128,10 @@
             ? $t('mock.list.limitReject', { count: curRule.limitState.count, limit: MOCK_RECORD_REJECT_LIMIT })
             : $t('mock.list.limitWarn', { count: curRule.limitState.count })" />
         <RecordListPanel ref="recordListRef" :rule-id="curRule._id" :record-rows="recordRows"
-          :record-total="recordTotal" :record-loading="recordLoading" :record-has-more="recordHasMore"
-          :is-new="isNew" :draft="draft" :cur-record-id="curRecordId" :flash-record-id="flashRecordId"
-          :warning-title="warningTitle" @select="onRecordSelected" @delete="onRecordDelete"
-          @load-more="loadRecords()" @clear-filter="recordKeyword = ''"
+          :record-total="recordTotal" :record-loading="recordLoading" :record-has-more="recordHasMore" :is-new="isNew"
+          :draft="draft" :cur-record-id="curRecordId" :flash-record-id="flashRecordId" :warning-title="warningTitle"
+          @select="onRecordSelected" @delete="onRecordDelete" @load-more="loadRecords()"
+          @clear-filter="recordKeyword = ''"
           @focus-draft="recordEditorRef?.focusField({ code: 'urlEmpty', field: 'url' })"
           @clear-draft="clearEditorState" />
       </van-col>
@@ -190,6 +191,7 @@
 <script lang="ts" setup>
 import { MOCK_RECORD_REJECT_LIMIT } from '@shared'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { perfMark } from '../../../common/perf'
 import MiniSelect from '../../components/MiniSelect.vue'
 import MockExportDialog from './MockExportDialog.vue'
 import MockImportDialog from './MockImportDialog.vue'
@@ -244,6 +246,14 @@ const {
   locateRecord,
 })
 
+// 记录首行出现是用户真正看到内容的时刻：只记第一次非空，之后筛选/翻页不再打点
+let recordsMarked = false
+watch(recordRows, (rows) => {
+  if (recordsMarked || rows.length === 0) return
+  recordsMarked = true
+  perfMark('mockmgr:records', 'mockmgr:detail')
+}, { flush: 'post' })
+
 // 顶部搜索框与左侧记录列表同宽：列表宽度受窗口宽度影响，测量后回写给搜索列，再让出搜索列那条注释里算的
 // 那点 inset，两颗「+」才对得齐。
 // 必须用 min() 封顶：主体在 @container mgr (max-width: 60em) 以下改成上下堆叠，列表变成满宽，
@@ -263,6 +273,8 @@ function updateSearchWidth() {
 }
 
 onMounted(() => {
+  // 组件挂载即打点：与 Proxy 的 mockmgr:open 配对，量出 chunk 下载 + 首帧渲染的耗时
+  perfMark('mockmgr:mount', 'mockmgr:open')
   window.addEventListener('resize', updateSearchWidth)
   updateSearchWidth()
 

@@ -73,7 +73,10 @@ export function useRecordList(options: RecordListOptions) {
       const page = await getMockRecords(rule._id, recordOffset.value, RECORD_PAGE_SIZE)
       if (seq !== recordLoadSeq || curRule.value?._id !== rule._id) return
       if (rule.requests == null) rule.requests = new Map()
-      for (const record of page?.items ?? []) rule.requests.set(record.id, record)
+      for (const record of page?.items ?? []) {
+        if (record.id == null) continue
+        rule.requests.set(record.id, record)
+      }
       recordOffset.value += page?.items?.length ?? 0
       recordHasMore.value = page?.hasMore === true
     } catch (err) {

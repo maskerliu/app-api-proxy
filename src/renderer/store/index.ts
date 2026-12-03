@@ -9,7 +9,7 @@ import { $t } from '../../lang'
 
 export { ProxyRecordStore } from './proxyRecords'
 
-let pushClient: PushClient = null
+let pushClient: PushClient | null = null
 
 const GRAYS = ['#333333', '#646566', '#969799', '#c8c9cc', '#dcdee0', '#ebedf0', '#f2f3f5', '#f5f6f8']
 
@@ -123,7 +123,7 @@ export const CommonStore = defineStore('Common', {
           || (window.isWeb && window.localStorage.getItem('onboarded') === '1')
         this.updateServerConfig()
       } catch (err) {
-        showNotify(err)
+        showNotify(String((err as Error)?.message ?? err))
       }
 
       this.inited = true
@@ -163,7 +163,7 @@ export const CommonStore = defineStore('Common', {
       this.showQrCode = show
     },
     sendMessage(params: ProxyMock.PushMsg<any>) {
-      pushClient.send(params)
+      pushClient?.send(params)
     },
     updateServerConfig(config?: LocalServerConfig) {
       this.serverConfig = config ? config : this.serverConfig
@@ -176,9 +176,9 @@ export const CommonStore = defineStore('Common', {
       this.buildRegisterUrl()
 
       if (window.isWeb) {
-        pushClient.start(`${this.serverConfig.protocol}://${ip}:${this.serverConfig.port}`)
+        pushClient?.start(`${this.serverConfig.protocol}://${ip}:${this.serverConfig.port}`)
       } else {
-        pushClient.start(`${this.serverConfig.protocol}://localhost:${this.serverConfig.port}`)
+        pushClient?.start(`${this.serverConfig.protocol}://localhost:${this.serverConfig.port}`)
       }
     },
     // 注册成功后使用服务端分配的 uid，旧 uid 不再复用

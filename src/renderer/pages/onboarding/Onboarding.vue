@@ -583,7 +583,7 @@ pre.snippet {
   height: calc(var(--van-font-size-md) * 11.5);
   padding: var(--app-sp-md);
   box-sizing: border-box;
-  border: 1px solid var(--van-gray-3);
+  border: 1px solid var(--van-border-color);
   border-radius: var(--app-radius-md);
   background-color: var(--van-gray-1);
   color: var(--van-text-color);
@@ -594,9 +594,22 @@ pre.snippet {
 }
 
 .onboarding-foot {
+  position: relative;
   flex: none;
   margin-top: var(--app-sp-3xl);
   padding-top: var(--app-sp-2xl);
-  border-top: 1px solid var(--van-gray-2);
+}
+
+/* 底部操作区上边界与 Vant 单元格分割线同款：1px 经 scaleY(.5) 落在视觉 0.5px */
+.onboarding-foot::before {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  border-top: 1px solid var(--van-border-color);
+  transform: scaleY(.5);
+  transform-origin: 0 0;
+  pointer-events: none;
+  content: '';
 }
 </style>

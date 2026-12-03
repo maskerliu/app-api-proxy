@@ -269,8 +269,11 @@ const {
 /* 文件那一格改用 cell（只读值 + 动作，不是输入框）之后的两条补偿：
    1) cell 的标题列默认与值列各 flex:1（各占一半），会和上下两行 field 那 6.2em 的固定标签列错开，
       所以照 field 的同一份 token 对齐，标签右缘与上下两行落在同一条竖线上；
-   2) 标题色：field 的标签由 global.css 统一成 text-2，cell 标题仍是主文本色，同屏会读出两档深浅。 */
-.import-file-cell :deep(.van-cell__title) {
+   2) 标题色：field 的标签由 global.css 统一成 text-2，cell 标题仍是主文本色，同屏会读出两档深浅。
+   限定在 .import-block 内：选源屏「文件 / 选择文件」那行（ImportLocationPicker）同名带 import-file-cell，
+   但标题必须 flex:1 才能把按钮顶到行尾；不限定的话这条 flex:none + 固定标签宽会按样式注入顺序压过子组件
+   自己的 .import-pick-cell，按钮就贴到标签后面去了。 */
+.import-block .import-file-cell :deep(.van-cell__title) {
   color: var(--van-text-color-2);
   flex: none;
   margin-right: var(--van-padding-sm);
@@ -279,7 +282,7 @@ const {
 
 /* 值列默认右对齐 + 次级灰，那是给「值文本」定的；这一格放的是控件，
    由文件名自己吃满剩余宽度把按钮顶到右沟道上。min-width:0 让窄弹窗里先让文件名截断，而不是把按钮挤出描边。 */
-.import-file-cell :deep(.van-cell__value) {
+.import-block .import-file-cell :deep(.van-cell__value) {
   min-width: 0;
   text-align: left;
 }

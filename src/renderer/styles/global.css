@@ -62,8 +62,8 @@
   --app-action-square: calc(var(--van-font-size-md) * 2);
 
   /* 弹层宽度档位 */
-  --app-popup-w-lg: min(80vw, 1200px);
-  --app-popup-w-md: min(70vw, 960px);
+  --app-popup-w-lg: min(85vw, 1200px);
+  --app-popup-w-md: min(40vw, 960px);
   /* 表单档：几行配置 + 一块明细区的居中弹窗（导入规则包）。600 是照着 960 那版的分段读数反推的——md13
      最长的「导入方式」一行（6.2em 标签 + 两枚 radio + 右端的场景名 hint）连沟道要 519px，md14 按同乘数
      推是 559px，再窄就要把 radio 挤到第二行；而 md 档的 960 会让 hint 与它指认的 radio 之间空出一大段，
@@ -157,15 +157,32 @@ body {
 
 /* ---- 折叠面板容器（ProxyRequestDetail / SocketDetail / MockResponseForm 共用） ---- */
 
-/* 卡片外观唯一来源：一圈描边 + cell-group 底色，与各面板里的消息区、字段区同款；
-   站点只允许改 margin，加边框或换底色都会在这里改掉。 */
+/* 卡片外观唯一来源：一圈发丝描边 + cell-group 底色，与各面板里的消息区、字段区同款；
+   站点只允许改 margin，加边框或换底色都会在这里改掉。
+   描边走 Vant 单元格分割线同款：1px 线经 scale(.5) 落在视觉 0.5px（见 ::after）。 */
 .header-collapse {
+  position: relative;
   margin: var(--van-padding-md);
   box-sizing: border-box;
   overflow: hidden;
-  border: 1px solid var(--van-border-color);
+  border: 0;
   border-radius: var(--van-radius-lg);
   background: var(--van-cell-group-background);
+}
+
+.header-collapse::after {
+  position: absolute;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  width: 200%;
+  height: 200%;
+  border: 1px solid var(--van-border-color);
+  border-radius: calc(var(--van-radius-lg) * 2);
+  transform: scale(.5);
+  transform-origin: 0 0;
+  pointer-events: none;
+  content: '';
 }
 
 /* ---- 描边分区卡片：面板内部的一块区域 ---- */
@@ -176,25 +193,43 @@ body {
    站点只允许保留自己的 margin / padding / width，边框和底色不要再写回去。
    与 .header-collapse 的区别是刻意的：那条是折叠面板的外框，本条是面板里的分区，两者不互换。 */
 .section-card {
+  position: relative;
   box-sizing: border-box;
   padding: var(--app-sp-lg);
-  border: 1px solid var(--van-border-color);
+  --section-card-border-color: var(--van-border-color);
   border-radius: var(--van-radius-lg);
   background: var(--van-background-2);
 }
 
+/* 外框与 Vant 单元格分割线同款：1px 线经 scale(.5) 落在视觉 0.5px，颜色读 --section-card-border-color
+   （is-* 状态卡只换这个变量）。 */
+.section-card::after {
+  position: absolute;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  width: 200%;
+  height: 200%;
+  border: 1px solid var(--section-card-border-color);
+  border-radius: calc(var(--van-radius-lg) * 2);
+  transform: scale(.5);
+  transform-origin: 0 0;
+  pointer-events: none;
+  content: '';
+}
+
 .section-card.is-primary {
-  border-color: var(--van-primary-color);
+  --section-card-border-color: var(--van-primary-color);
   background: color-mix(in srgb, var(--van-primary-color) 8%, transparent);
 }
 
 .section-card.is-success {
-  border-color: var(--van-success-color);
+  --section-card-border-color: var(--van-success-color);
   background: color-mix(in srgb, var(--van-success-color) 8%, transparent);
 }
 
 .section-card.is-warning {
-  border-color: var(--van-warning-color);
+  --section-card-border-color: var(--van-warning-color);
   background: color-mix(in srgb, var(--van-warning-color) 8%, transparent);
 }
 
@@ -391,7 +426,7 @@ body {
 /* ---- 行内输入控件：与 .btn-icon-only 同一档高度的下划线输入框 ---- */
 
 /* Mock 匹配 tab 里六格 van-field（Host / Path、优先级、条件表的键列与值列、试匹配 URL，分属四条规则）
-   外加 WebSocket 详情页的消息搜索框，共七格，原先各抄了一遍这六条声明，外加压掉发丝线、把高度交进 Field 内部三层的适配。
+   外加 WebSocket 详情页的消息搜索框，共七格，原先各抄了一遍这六条声明，外加把高度交进 Field 内部三层的适配。
    外观与适配在此单源；
    各站点自己的 flex / width / min-width 留下——那是这一格在行里占多宽，不属于这一格长什么样。
    口径从四边描边的盒子收成一枚下划线：留定高与左右内边距（行高不变，和同行的下拉仍然等高），
@@ -410,18 +445,18 @@ body {
      这一句是那道防线。 */
   align-items: center;
   padding: 0 var(--app-sp-lg);
-  border-bottom: 1px solid var(--van-border-color);
 }
 
-/* 这条下划线用根上的 1px 实线，而不是把 Vant cell 的发丝线放回来，两件事决定的：
-   1) 权重——同一行右侧的 MiniSelect 下拉、外面那圈 .section-card 都是 1px solid --van-border-color，
-      发丝线是 scaleY(0.5)，摆在旁边会轻一档；下拉这批改不了（影响六个页面），就输入框这边对齐。
-   2) 位置——发丝线的左右缩进读 --van-cell-horizontal-padding（md*1.2），和本类的 sp-lg（md*0.6）不是一档，
-      线会比文字两头各晚起笔 7.8px；自己画线才能和控件自己的内边距同一个来源。
-   条件表值列的禁用态还靠改这条 border-style 出虚线（见 MockMatchTab 的 .condition-value），所以留着实线机制。
-   与 .van-cell:after 同为 (0,1,1)，压掉它靠的还是注入顺序。 */
+/* 下划线统一到 Vant 单元格分割线：直接用 cell 自带那条 :after 发丝线（1px 经 scaleY(.5) 落在 0.5px），
+   只把左右缩进拉回控件自己的边界——Vant 读 --van-cell-horizontal-padding（md*1.2），与本类的 sp-lg
+   （md*0.6）不同源，不拉回线会比文字两头各晚起笔。条件表值列的禁用态仍靠这条线出虚线
+   （见 ConditionTable / BodyConditionPanel 的 .condition-value）。与 .van-cell:after 同为 (0,1,1)，
+   以注入顺序压回 display / inset。 */
 .control-field::after {
-  display: none;
+  display: block;
+  left: 0;
+  right: 0;
+  border-bottom-color: var(--van-border-color);
 }
 
 /* Field 在里面还套了 value / body / control 三层：只定外框的高会让文字贴顶、光标比框矮一截。
@@ -704,12 +739,29 @@ body {
 
 /* 浮在白色抽屉头部上时，Vant 默认那一档读不出边界：外缘只有 0 2px 12px rgba(50,50,51,.12) 一层淡投影、
    没有描边，箭头又是纯白三角（颜色就是弹层底色本身）。描边补全站同一条 --van-border-color，
-   与 .header-collapse / .section-card 同款，跟着主题灰阶走；投影仍留 Vant 那层，不加 --app-shadow-float。
+   与 .header-collapse / .section-card 同款——1px 经 scale(.5) 落在视觉 0.5px，跟着主题灰阶走；
+   投影仍留 Vant 那层，不加 --app-shadow-float。
    箭头是 0×0 的 CSS 三角，上不了 border，只能用同色 drop-shadow 把两条斜边勾出来。
    box-sizing 显式写 border-box：Vant 这层没声明，不写就整块弹层多撑 2px，右对齐时左缘跟着偏。 */
 .head-menu-popover .van-popover__content {
+  position: relative;
   box-sizing: border-box;
+  border: 0;
+}
+
+.head-menu-popover .van-popover__content::after {
+  position: absolute;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  width: 200%;
+  height: 200%;
   border: 1px solid var(--van-border-color);
+  border-radius: calc(var(--van-popover-radius) * 2);
+  transform: scale(.5);
+  transform-origin: 0 0;
+  pointer-events: none;
+  content: '';
 }
 
 .head-menu-popover .van-popover__arrow {

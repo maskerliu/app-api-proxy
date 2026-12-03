@@ -17,6 +17,9 @@ import { DiagnosticService } from './diagnostic.service'
 import { PushService } from './push.service'
 import { requestEnd } from './proxy.record'
 
+// 单测直接跑源码时没有 webpack 的 __DEV__ 注入，这里做一次安全取值
+const DEV = typeof __DEV__ !== 'undefined' && __DEV__
+
 
 export interface MockAttemptRequest {
   method?: string
@@ -26,11 +29,9 @@ export interface MockAttemptRequest {
 }
 
 /** 代理链路结果：matched=false 表示继续转发，miss 供 REQUEST_END 展示 */
-export interface MockAttemptResult {
-  matched: boolean
-  response?: ProxyMock.MockResponse
-  meta: MockHitMeta
-}
+export type MockAttemptResult =
+  | { matched: true; response: ProxyMock.MockResponse; meta: MockHitMeta }
+  | { matched: false; meta: MockHitMeta }
 
 const NO_MATCH_META: MockHitMeta = { hit: false }
 
@@ -66,7 +67,7 @@ export class MockService {
 
   private clientMockStatus: Map<string, string> = new Map()
   // 重启后新 viewer 会拿到新 uid，用最后启用的场景兜底恢复
-  private lastActiveRuleId: string = null
+  private lastActiveRuleId: string | null = null
 
   public async init() {
     await this.mockRepo.init()
@@ -75,7 +76,7 @@ export class MockService {
     this.lastActiveRuleId = await this.mockRepo.getLastActiveRuleId()
   }
 
-  public async mock(sessionId: number, uid: string, request: MockAttemptRequest,
+  public async mock(sessionId: number, uid: string | null, request: MockAttemptRequest,
     startTime: number, delay: number): Promise<MockAttemptResult> {
 
     // Mock 开关由 viewer 控制；设备请求沿用其所属 viewer 的启用状态
@@ -119,19 +120,22 @@ export class MockService {
   }
 
   /** 当前生效规则：本会话显式选择优先，尚未选择过时回退到上次持久化的启用规则 */
-  private activeRuleOf(uid: string): string {
-    if (uid != null && this.clientMockStatus.has(uid)) return this.clientMockStatus.get(uid)
+  private activeRuleOf(uid: string | null): string | null {
+    if (uid != null) {
+      const active = this.clientMockStatus.get(uid)
+      if (active != null) return active
+    }
     if (this.clientMockStatus.size === 0) return this.lastActiveRuleId
     return null
   }
 
   /** 设备请求沿用所属 viewer 的启用状态，代理侧分流与匹配必须共用这一口径 */
-  private activeRuleIdOf(uid: string): string {
-    return this.activeRuleOf(uid == null ? null : this.pushService.resolveOwnerUid(uid))
+  private activeRuleIdOf(uid: string | null): string | null {
+    return this.activeRuleOf(this.pushService.resolveOwnerUid(uid))
   }
 
   /** 代理请求体分流用：无生效规则时无需为匹配缓冲请求体 */
-  public hasActiveRule(uid: string): boolean {
+  public hasActiveRule(uid: string | null): boolean {
     return this.activeRuleIdOf(uid) != null
   }
 
@@ -139,7 +143,7 @@ export class MockService {
     const ignoredKeys = ignoredKeysOf(record.match?.query?.conditions)
     return {
       hit: true,
-      recordId: record.id,
+      recordId: record.id ?? undefined,
       level: record.match != null ? levelOf(record.match) : undefined,
       variantId: record.activeVariantId ?? undefined,
       ignoredKeys: ignoredKeys.length > 0 ? ignoredKeys : undefined,
@@ -235,19 +239,28 @@ export class MockService {
   }
 
   async getMockRuleDetail(uid: string, ruleId: string) {
+    const started = Date.now()
     let result = await this.mockRepo.getRule(ruleId)
     if (result == null) throw new MockError('ruleMissing')
     result.isMock = this.activeRuleOf(uid) === result._id
-    return Object.assign(result, { limitState: await this.mockCache.getLimitState(ruleId) })
+    const detail = Object.assign(result, { limitState: await this.mockCache.getLimitState(ruleId) })
+    if (DEV) {
+      console.debug(`[mock] getMockRuleDetail rule=${ruleId} records=${detail.limitState?.count ?? 0} ${Date.now() - started}ms`)
+    }
+    return detail
   }
 
   async getMockRecords(ruleId: string, offset?: string, limit?: string) {
+    const started = Date.now()
     const pageOffset = Number.parseInt(String(offset ?? '0'))
     const pageSize = Number.parseInt(String(limit ?? '100'))
     const page = await this.mockRepo.listRecords(ruleId,
       Number.isFinite(pageOffset) ? pageOffset : 0,
       Number.isFinite(pageSize) ? pageSize : 100)
     await this.attachWarnings(ruleId, page.items)
+    if (DEV) {
+      console.debug(`[mock] getMockRecords rule=${ruleId} items=${page.items.length} hasMore=${page.hasMore} ${Date.now() - started}ms`)
+    }
     return page
   }
 
@@ -264,6 +277,7 @@ export class MockService {
       grouped.set(warning.recordId, list)
     }
     for (const item of items) {
+      if (item.id == null) continue
       const list = grouped.get(item.id)
       if (list != null) item.matchWarnings = list
     }
@@ -314,7 +328,8 @@ export class MockService {
     // 旧编辑器只保存 url：写入时就派生 match（含 E2 噪声键忽略），避免游离开匹配引擎
     const normalized = normalizeMockRecord(record)
     if (normalized.match == null) {
-      normalized.match = deriveMatch(normalized, normalized.url || normalized.source?.url || '')
+      const derived = deriveMatch(normalized, normalized.url || normalized.source?.url || '')
+      if (derived != null) normalized.match = derived
     }
     return this.mockRepo.saveRecord(normalized, expected)
   }
@@ -356,7 +371,7 @@ export class MockService {
 
     return {
       matched: true,
-      recordId: record.id,
+      recordId: record.id ?? undefined,
       record,
       explain: result.explain,
       meta: this.hitMeta(record, result),
@@ -367,7 +382,7 @@ export class MockService {
   async analyzeMockMatch(_uid: string, request: AnalyzeMockRequest): Promise<AnalyzeMockResponse> {
     if (request?.ruleId == null) throw new MockError('ruleMissing')
 
-    let record: ProxyMock.MockRecord
+    let record: ProxyMock.MockRecord | null = null
     if (request.recordId != null) {
       record = await this.mockRepo.getRecordById(request.recordId)
       if (record == null) throw new MockError('recordMissing')

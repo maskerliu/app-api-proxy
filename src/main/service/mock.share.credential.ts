@@ -31,14 +31,14 @@ import { USER_DATA_DIR } from '../constants'
 
 /** 可注入的加密面：单测换假件就能在不碰 Electron 的前提下走完「解不开」那一族分支 */
 export interface MockShareSecretCrypto {
-  available(): boolean
-  encrypt(plain: string): Buffer
+  available(): Promise<boolean>
+  encrypt(plain: string): Promise<Buffer>
   decrypt(blob: Buffer): Promise<string>
 }
 
 const systemCrypto: MockShareSecretCrypto = {
-  available: () => safeStorage.isEncryptionAvailable(),
-  encrypt: (plain) => safeStorage.encryptString(plain),
+  available: () => safeStorage.isAsyncEncryptionAvailable(),
+  encrypt: (plain) => safeStorage.encryptStringAsync(plain),
   decrypt: async (blob) => (await safeStorage.decryptStringAsync(blob)).result,
 }
 
@@ -87,7 +87,7 @@ export class MockShareCredentialStore {
     }
     // 密钥链此刻不可用而文件在：不能假装解得开，也不能顺手删——钥匙环只是暂时没解锁时，
     // 删掉就是把用户唯一的凭据删了。报「读不出来」，把处置权留给人。
-    if (!crypto.available()) {
+    if (!(await crypto.available())) {
       throw new MockError('remoteForbidden', shareErrorDetailOf('read', 'credential=unavailable'))
     }
     let plain: string
@@ -103,7 +103,7 @@ export class MockShareCredentialStore {
 
   /** 读方向唯一出口（§7 那张表的第三行）：形状里没有位置放口令，脱敏也只在这一个函数里做。 */
   async state(channel: 'webdav' | 's3', runtime: MockShareCredentialRuntime = {}): Promise<MockShareCredentialState> {
-    const encryptionAvailable = this.cryptoOf(runtime).available()
+    const encryptionAvailable = await this.cryptoOf(runtime).available()
     const remembered = this.memory.get(channel)
     if (remembered != null) return shareCredentialStateOf(channel, { ...remembered } as MockShareCredential, encryptionAvailable)
     let credential: MockShareCredential | null
@@ -169,7 +169,7 @@ export class MockShareCredentialStore {
   /** 落盘或留内存。加密可用时一律落盘；不可用时只留本次会话的内存（界面据 `encryptionAvailable` 说明）。 */
   private async saveCredential(credential: MockShareCredential, runtime: MockShareCredentialRuntime): Promise<MockShareCredentialState> {
     const crypto = this.cryptoOf(runtime)
-    if (!crypto.available()) {
+    if (!(await crypto.available())) {
       this.memory.set(credential.channel, credential)
       return shareCredentialStateOf(credential.channel, credential, false)
     }
@@ -199,7 +199,7 @@ export class MockShareCredentialStore {
     const staging = `${target}.part`
     let blob: Buffer
     try {
-      blob = crypto.encrypt(shareCredentialJsonOf(credential))
+      blob = await crypto.encrypt(shareCredentialJsonOf(credential))
     } catch (err) {
       throw new MockError('remoteWriteFailed', shareErrorDetailOf('write', `credential crypto=${(err as Error).message}`))
     }
@@ -229,6 +229,6 @@ export class MockShareCredentialStore {
     } catch (err) {
       throw new MockError('remoteWriteFailed', shareErrorDetailOf('write', `credential errno=${(err as Error).message}`))
     }
-    return shareCredentialStateOf(channel, null, this.cryptoOf(runtime).available())
+    return shareCredentialStateOf(channel, null, await this.cryptoOf(runtime).available())
   }
 }

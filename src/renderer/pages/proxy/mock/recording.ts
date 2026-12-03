@@ -28,14 +28,14 @@ export interface RecordRequestResult {
 }
 
 export interface RecordLookup {
-  record: ProxyMock.MockRecord
+  record: ProxyMock.MockRecord | null
   degraded: boolean
 }
 
-export async function findRecordByUrl(ruleId: string, url: string): Promise<ProxyMock.MockRecord> {
+export async function findRecordByUrl(ruleId: string, url: string): Promise<ProxyMock.MockRecord | null> {
   if (ruleId == null || url == null || url === '') return null
   try {
-    return await getMockRecordByUrl(ruleId, url, { silentError: true })
+    return await getMockRecordByUrl(ruleId, url, { silentError: true }) ?? null
   } catch (err) {
     // 检测失败不阻塞录制，交给保存时的服务端校验兜底
     return null
@@ -103,11 +103,12 @@ export async function recordRequestToRule(options: RecordRequestOptions): Promis
   }
 
   const saved = await saveMockRecord(record, existing?.updatedAt, { silentError: true })
+  if (saved == null) throw new Error('保存记录未返回结果')
   record.id = saved.id
   record.updatedAt = saved.updatedAt
 
   let enabled = false
-  let enableError: string
+  let enableError: string | undefined
   if (enable) {
     try {
       await saveMockRule({ ...rule, isMock: true })

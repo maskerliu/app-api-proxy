@@ -84,7 +84,7 @@ export interface MockRecordImportOptions {
 @injectable()
 export class MockRepo extends BaseRepo<ProxyMock.MockRule> {
 
-  private initTask: Promise<void> = null
+  private initTask: Promise<void> | null = null
   private migrationPending = false
   // 后台迁移时只阻止尚未迁移完成的规则写入，已处理规则可继续保存
   private migrationRuleIds = new Set<string>()
@@ -212,7 +212,7 @@ export class MockRepo extends BaseRepo<ProxyMock.MockRule> {
     return result as unknown as ProxyMock.MockRule[]
   }
 
-  public async getRule(ruleId: string): Promise<ProxyMock.MockRule> {
+  public async getRule(ruleId: string): Promise<ProxyMock.MockRule | null> {
     if (ruleId == null) return null
     const doc = await this.getDoc<MockRuleDoc>(ruleId)
     if (doc == null || doc.type !== RULE_TYPE) return null
@@ -397,7 +397,7 @@ export class MockRepo extends BaseRepo<ProxyMock.MockRule> {
   }
 
   /** @deprecated R1 匹配引擎接入后仅作历史兜底：按 ruleId + url 取单条记录 */
-  public async getRecord(ruleId: string, url: string): Promise<ProxyMock.MockRecord> {
+  public async getRecord(ruleId: string, url: string): Promise<ProxyMock.MockRecord | null> {
     if (ruleId == null || url == null) return null
     const docs = await this.find({
       selector: { type: RECORD_TYPE, ruleId, url },
@@ -409,7 +409,7 @@ export class MockRepo extends BaseRepo<ProxyMock.MockRule> {
     return docToRecord(doc)
   }
 
-  public async getRecordById(recordId: string): Promise<ProxyMock.MockRecord> {
+  public async getRecordById(recordId: string): Promise<ProxyMock.MockRecord | null> {
     if (recordId == null) return null
     const doc = await this.getDoc<MockRecordDoc>(recordId)
     if (doc == null || doc.type !== RECORD_TYPE) return null
@@ -423,14 +423,14 @@ export class MockRepo extends BaseRepo<ProxyMock.MockRule> {
    */
   public async saveRecord(
     record: ProxyMock.MockRecord,
-    expectedUpdatedAt?: number
+    expectedUpdatedAt?: number | null
   ): Promise<ProxyMock.MockRecordSaveResult> {
     if (record?.ruleId == null) throw new MockError('ruleMissing')
 
     // 落库字段（url 回落、match 规范化、指纹、name 回落）只在 mock.docs 定义一次，导入路径接上后同走这里
     const fields = recordFieldsOf(record)
     const normalized = fields.normalized
-    const ruleId = normalized.ruleId
+    const ruleId = fields.ruleId
 
     // 同一规则的查重与写入串行化，避免并发保存绕过指纹唯一校验
     return this.enqueueSave(ruleId, async () => {
@@ -717,7 +717,7 @@ export class MockRepo extends BaseRepo<ProxyMock.MockRule> {
     return result
   }
 
-  public async getDoc<T extends DocMeta>(id: string): Promise<T> {
+  public async getDoc<T extends DocMeta>(id: string): Promise<T | null> {
     try {
       return await this.pouchdb.get<T>(id)
     } catch (err: any) {
@@ -778,7 +778,7 @@ export class MockRepo extends BaseRepo<ProxyMock.MockRule> {
     throw new Error('删除规则记录超时')
   }
 
-  public async getMeta(): Promise<MockMetaDoc> {
+  public async getMeta(): Promise<MockMetaDoc | null> {
     return this.getDoc<MockMetaDoc>(META_ID)
   }
 

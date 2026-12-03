@@ -343,6 +343,7 @@ async function onUndoRecord(entry: MockRecordHistoryEntry) {
         return
       }
       const restored = cloneRecord(entry.previous)
+      if (restored == null) return
       restored.id = latest.id
       restored.updatedAt = latest.updatedAt
       await saveMockRecord(restored, latest.updatedAt, { silentError: true })
@@ -418,10 +419,26 @@ onUnmounted(() => {
 }
 
 .record-rule-list {
+  position: relative;
   max-height: 160px;
   margin-top: var(--app-sp-sm);
-  border: 1px solid var(--van-border-color);
   border-radius: var(--van-radius-md);
+}
+
+/* 列表外框与 Vant 单元格分割线同款：1px 经 scale(.5) 落在视觉 0.5px */
+.record-rule-list::after {
+  position: absolute;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  width: 200%;
+  height: 200%;
+  border: 1px solid var(--van-border-color);
+  border-radius: calc(var(--van-radius-md) * 2);
+  transform: scale(.5);
+  transform-origin: 0 0;
+  pointer-events: none;
+  content: '';
 }
 
 .record-rule-list :deep(.van-cell) {
@@ -492,9 +509,22 @@ onUnmounted(() => {
 }
 
 .record-history {
+  position: relative;
   margin-top: var(--app-sp-xl);
   padding-top: var(--app-sp-lg);
+}
+
+/* 历史区上边界与 Vant 单元格分割线同款：1px 经 scaleY(.5) 落在视觉 0.5px */
+.record-history::before {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
   border-top: 1px solid var(--van-border-color);
+  transform: scaleY(.5);
+  transform-origin: 0 0;
+  pointer-events: none;
+  content: '';
 }
 
 .record-history-head {

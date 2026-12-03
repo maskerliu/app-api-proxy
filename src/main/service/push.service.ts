@@ -16,6 +16,8 @@ export class PushService {
 
   // 连接断开/重新注册时由外部清理该 uid 对应的代理与 Mock 状态
   public onClientClosed?: (uid: string) => void
+  // 渲染层切换「埋点」勾选时通知主进程，按发起窗口的 uid 记转发开关
+  public onStatForwardChange?: (uid: string, enabled: boolean) => void
 
   constructor() {
     this.pushClients = new Map()
@@ -42,7 +44,7 @@ export class PushService {
     callback?.()
   }
 
-  public sendMessage(clientUid: string, data: ProxyMock.PushMsg<any>) {
+  public sendMessage(clientUid: string | null, data: ProxyMock.PushMsg<any>) {
     this.safeWrite(this.resolveOwnerUid(clientUid), data)
   }
 
@@ -58,7 +60,7 @@ export class PushService {
     this.safeBroadcast(msg)
   }
 
-  public sendProxyMessage(clientUid: string,
+  public sendProxyMessage(clientUid: string | null,
     data: ProxyMock.ProxyRequestRecord | ProxyMock.ProxyStatRecord | ProxyMock.SocketRecord) {
 
     let pushMsg: ProxyMock.PushMsg<ProxyMock.ProxyRequestRecord | ProxyMock.ProxyStatRecord | ProxyMock.SocketRecord> = {
@@ -86,11 +88,13 @@ export class PushService {
   }
 
   // 设备 uid 的推送统一交给所属 viewer，保证请求记录展示在扫码的桌面端
-  public resolveOwnerUid(uid: string): string {
+  public resolveOwnerUid(uid: string | null): string | null {
+    if (uid == null) return null
     return this.devices.get(uid)?.ownerUid ?? uid
   }
 
-  public hasClient(uid: string): boolean {
+  public hasClient(uid: string | null): boolean {
+    if (uid == null) return false
     return this.pushClients.has(uid) || this.devices.has(uid)
   }
 
@@ -227,7 +231,8 @@ export class PushService {
     return uid
   }
 
-  private safeWrite(uid: string, payload: any) {
+  private safeWrite(uid: string | null | undefined, payload: any) {
+    if (uid == null) return
     const client = this.pushClients.get(uid)
     if (client == null) return
     try {
@@ -263,6 +268,7 @@ export class PushService {
   }
 
   private handleCMD(conn: Connection, msg: ProxyMock.PushMsg<any>) {
+    if (msg.payload == null) return
     switch (msg.payload.type) {
       case ProxyMock.CMDType.REGISTER:
         this.registerClient(conn, this.registerUsername(msg.payload.content))
@@ -281,6 +287,7 @@ export class PushService {
   }
 
   private handleTXT(conn: any, msg: ProxyMock.PushMsg<any>) {
+    if (msg.payload == null) return
     switch (msg.payload.type) {
       case ProxyMock.BizType.IM: {
         if (msg.to == null) { // broadcast to everyone
@@ -288,6 +295,10 @@ export class PushService {
         } else {
           this.safeWrite(this.resolveOwnerUid(msg.to), msg)
         }
+        break
+      }
+      case ProxyMock.BizType.StatForward: {
+        this.onStatForwardChange?.(msg.from ?? '', msg.payload?.content === true)
         break
       }
     }

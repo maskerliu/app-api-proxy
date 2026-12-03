@@ -46,4 +46,19 @@ function open(path: string) {
   height: 100dvh;
   background-color: var(--van-gray-1);
 }
+
+/* Vant 的 .van-field 默认 flex-wrap: wrap，抽屉被窗口拉窄时，标签加取值的内容宽度一旦超出，
+   取值整块会折到第二行。设置页所有行保持单行：标签不折行，取值区允许压到 0。
+   拖到很窄时由各控件自己收尾（输入框裁剪、MiniSelect 省略号）。 */
+.settings :deep(.van-field) {
+  flex-wrap: nowrap;
+}
+
+.settings :deep(.van-field__label) {
+  white-space: nowrap;
+}
+
+.settings :deep(.van-cell__value) {
+  min-width: 0;
+}
 </style>

@@ -11,14 +11,14 @@ import './ipc-handlers'
 import { APP_NAME, IS_DEV, TITLE_BAR_LIGHT, USER_DATA_DIR } from './constants'
 import { MainServer } from './MainServer'
 
-const BUILD_CONFIG = JSON.parse(process.env.BUILD_CONFIG)
+const BUILD_CONFIG = JSON.parse(process.env.BUILD_CONFIG!)
 
 const VUE_PLUGIN = os.platform() == 'darwin' ? '/Users/chris/Downloads/vue-devtools/7.6.8_0' : 'D:/vue-devtools/7.6.5_0'
 
 export default class MainApp {
-  private mainWindow: BrowserWindow = null
-  private devToolsWin: BrowserWindow = null
-  private tray: Tray = null
+  private mainWindow: BrowserWindow | null = null
+  private devToolsWin: BrowserWindow | null = null
+  private tray: Tray | null = null
   private winURL: string = IS_DEV ? `${BUILD_CONFIG.protocol}://localhost:9080` : `file://${__dirname}/index.html`
   private staticDir: string
   private trayIconPath: string
@@ -72,7 +72,7 @@ export default class MainApp {
       // dev 下跑的是裸 Electron.app，BrowserWindow 的 icon 在 mac 上被忽略，Dock 只能运行时覆盖。
       // 用 icon-mac.png（tools/gen-mac-icon.cjs 按 Apple 网格留边重排版）；nativeImage 不解 icns，喂了是空图
       if (IS_DEV && os.platform() === 'darwin') {
-        app.dock.setIcon(nativeImage.createFromPath(path.join(this.staticDir, 'icon-mac.png')))
+        app.dock?.setIcon(nativeImage.createFromPath(path.join(this.staticDir, 'icon-mac.png')))
       }
 
       globalShortcut.register('CommandOrControl+q', () => {
@@ -170,10 +170,11 @@ export default class MainApp {
     this.mainWindow.loadURL(this.winURL)
     this.mainWindow.setVibrancy('window')
     this.mainWindow.webContents.session.setSpellCheckerEnabled(false)
+    const win = this.mainWindow
 
-    this.mainWindow.on('resize', () => {
+    win.on('resize', () => {
       if (os.platform() == 'darwin')
-        this.mainWindow.setWindowButtonPosition({ x: this.mainWindow.getBounds().width - 70, y: 10 })
+        win.setWindowButtonPosition({ x: win.getBounds().width - 70, y: 10 })
     })
 
     this.mainWindow.on('closed', () => {
@@ -192,9 +193,9 @@ export default class MainApp {
       console.error('[FATAL] renderer unresponsive')
     })
 
-    this.mainWindow.on('ready-to-show', () => {
-      this.mainWindow.show()
-      this.mainWindow.focus()
+    win.on('ready-to-show', () => {
+      win.show()
+      win.focus()
       if (IS_DEV) this.openDevTools()
     })
   }
@@ -202,7 +203,8 @@ export default class MainApp {
   // detach 的 devtools 是 Chromium 原生窗口，不在 BrowserWindow.getAllWindows() 里也没有尺寸入口；
   // 用 setDevToolsWebContents 把它装进自建的固定大小窗口托管
   private openDevTools() {
-    const wc = this.mainWindow.webContents
+    const wc = this.mainWindow?.webContents
+    if (wc == null) return
     if (this.devToolsWin == null || this.devToolsWin.isDestroyed()) {
       this.devToolsWin = new BrowserWindow({
         width: 980,
@@ -214,7 +216,7 @@ export default class MainApp {
       wc.setDevToolsWebContents(this.devToolsWin.webContents)
       // 快捷键手动重开 devtools 时也走这对事件，把托管窗口带回来/收下去
       wc.on('devtools-opened', () => {
-        if (this.devToolsWin != null && !this.devToolsWin.isDestroyed()) this.devToolsWin.show()
+        this.showDevToolsBehindApp()
       })
       wc.on('devtools-closed', () => {
         if (this.devToolsWin != null && !this.devToolsWin.isDestroyed()) this.devToolsWin.hide()
@@ -224,8 +226,16 @@ export default class MainApp {
         if (!wc.isDestroyed()) wc.closeDevTools()
       })
     }
-    this.devToolsWin.show()
+    this.showDevToolsBehindApp()
     wc.openDevTools({ mode: 'detach', activate: false })
+  }
+
+  // devtools 只是辅助窗口，不抢应用的层级：无焦点显示后把应用窗口提回最前
+  private showDevToolsBehindApp() {
+    if (this.devToolsWin == null || this.devToolsWin.isDestroyed()) return
+    this.devToolsWin.showInactive()
+    if (this.mainWindow == null || this.mainWindow.isDestroyed()) return
+    this.mainWindow.moveTop()
   }
 
   private createTrayMenu() {

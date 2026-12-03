@@ -78,16 +78,33 @@ const emit = defineEmits<{
   transform: scaleY(0.5);
 }
 
-/* 远端场景整块收进一枚圆角虚线框：配置区不再用一条通栏横线收尾，区块边界由这枚框划出 */
+/* 远端场景整块收进一枚圆角框：配置区不再用一条通栏横线收尾，区块边界由这枚框划出；
+   线型与 Vant 单元格分割线一致——1px 经 scale(.5) 落在视觉 0.5px，不再单用虚线 */
 .share-scenes {
+  position: relative;
   box-sizing: border-box;
   display: grid;
   grid-template-columns: var(--van-field-label-width) minmax(0, 1fr);
   column-gap: var(--van-padding-sm);
   font-size: var(--van-font-size-md);
   padding: var(--app-sp-xs) var(--van-padding-sm) var(--app-sp-sm);
-  border: 1px dashed var(--van-border-color);
+  border: 0;
   border-radius: var(--van-radius-md);
+}
+
+.share-scenes::after {
+  position: absolute;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  width: 200%;
+  height: 200%;
+  border: 1px solid var(--van-border-color);
+  border-radius: calc(var(--van-radius-md) * 2);
+  transform: scale(.5);
+  transform-origin: 0 0;
+  pointer-events: none;
+  content: '';
 }
 
 /* 标题行横跨两列：标签占表单那条标签沟道，摘要紧跟着它排在值列。

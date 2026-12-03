@@ -317,8 +317,8 @@ export function createShareWebDavClient(credential: MockShareWebDavCredential, r
       let attempt = 0
       for (;;) {
         abortIfRequested(signal)
-        let res: MockShareWebDavResponse = null
-        let failure: MockError = null
+        let res: MockShareWebDavResponse | null = null
+        let failure: MockError | null = null
         try {
           res = await transport({ method, url, headers, body: options.body }, { signal, maxBytes })
           // 探测那一档：状态码是读数而不是失败，`allow` 里的一概原样交回调用方
@@ -328,7 +328,10 @@ export function createShareWebDavClient(credential: MockShareWebDavCredential, r
         } catch (err) {
           failure = toShareWebDavError(err, signal)
         }
-        if (failure == null) return res
+        if (failure == null) {
+          if (res == null) continue
+          return res
+        }
         if (failure.code !== 'remoteUnreachable' || !READ_ONLY_METHODS.includes(method)
           || attempt >= MOCK_SHARE_GET_RETRIES) throw failure
         await wait(MOCK_SHARE_WEBDAV_RETRY_BASE_MS * 2 ** attempt, signal)
@@ -402,8 +405,8 @@ export const defaultShareWebDavTransport: MockShareWebDavTransport = (request, {
     let settled = false
     let hops = 0
     // 连接那一档在收到响应头（或又一次重定向）时就交还；读那一档管到正文到手
-    let connectTimer: NodeJS.Timeout = null
-    let readTimer: NodeJS.Timeout = null
+    let connectTimer: NodeJS.Timeout | null = null
+    let readTimer: NodeJS.Timeout | null = null
     const onAbort = () => fail(shareAbortError())
 
     const req = net.request({

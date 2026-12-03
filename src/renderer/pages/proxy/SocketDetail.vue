@@ -402,10 +402,25 @@ onUnmounted(() => {
   flex: 1;
   min-height: 0;
   margin: var(--van-padding-md) var(--van-padding-md) 0;
-  border: 1px solid var(--van-border-color);
   border-radius: var(--van-radius-lg);
   background: var(--van-cell-group-background);
   overflow: hidden;
+}
+
+/* 报文区外框与 Vant 单元格分割线同款：1px 经 scale(.5) 落在视觉 0.5px */
+.socket-messages::after {
+  position: absolute;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  width: 200%;
+  height: 200%;
+  border: 1px solid var(--van-border-color);
+  border-radius: calc(var(--van-radius-lg) * 2);
+  transform: scale(.5);
+  transform-origin: 0 0;
+  pointer-events: none;
+  content: '';
 }
 
 .msg-toolbar {

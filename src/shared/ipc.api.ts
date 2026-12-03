@@ -14,6 +14,7 @@ export const MAIN_API_CMD = {
   SelectFile: 'selectFile',
   SelectFolder: 'selectFolder',
   OpenFolder: 'openFolder',
+  OpenExternal: 'openExternal',
   SaveFileAs: 'saveFile',
   SelectSavePath: 'selectSavePath',
   ExportMockPack: 'exportMockPack',
@@ -38,7 +39,7 @@ export const MAIN_API_CMD = {
   GetBizConfig: 'getBizConfig',
   UpdateBizConfig: 'updateBizConfig',
   SetAppTheme: 'setAppTheme',
-  SetTitleBarMask: 'setTitleBarMask',
+  SetTitleBarDim: 'setTitleBarDim',
   DownloadUpdate: 'downloadUpdate',
   CancelUpdate: 'cancelUpdate',
   WriteClipboard: 'writeClipboard'
@@ -148,6 +149,9 @@ export interface IMainAPI {
 
   openFolder(path: string): void
 
+  /** 用系统默认浏览器打开 http/https 页面（设置页跳转埋点规则服务） */
+  openExternal(url: string): void
+
   saveFile(title: string, fileName: string, file: string | ArrayBuffer, silent?: boolean): Promise<SaveFileResult>
 
   selectSavePath(title: string, fileName: string): Promise<SelectSavePathResult>
@@ -175,10 +179,11 @@ export interface IMainAPI {
   setAppTheme(theme: ('system' | 'light' | 'dark')): void
 
   /**
-   * 弹框遮罩是否铺满窗口。Windows 的窗口控制按钮由系统绘制在网页之上，DOM 遮罩盖不住它，
-   * 遮罩期间只能把覆盖层底色一并压暗，视觉上才连成一片。
+   * 弹框遮罩的等效不透明度（0~1，0 表示没有遮罩）。Windows 的窗口控制按钮由系统绘制在网页之上，
+   * DOM 遮罩盖不住它，只能按这个强度把覆盖层底色一并压暗；遮罩有淡入淡出，所以这里收的是连续值，
+   * 首尾各来一次布尔翻转会让按钮区比遮罩暗/亮半拍。
    */
-  setTitleBarMask(masked: boolean): void
+  setTitleBarDim(dim: number): void
 
   onDownloadUpdate(callback: any): void
 

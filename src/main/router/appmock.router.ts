@@ -39,7 +39,7 @@ export class AppMockRouter extends BaseRouter {
   private diagnosticService: DiagnosticService
 
   private _clients: Map<string, ReqResp> = new Map()
-  private _heartbeat: ReturnType<typeof setInterval> = null
+  private _heartbeat: ReturnType<typeof setInterval> | null = null
   // 连接号与事件号只在 SSE 演示通道内自增，用于演示里的 Last-Event-ID 与在线连接标识
   private _connSeq = 0
   private _eventSeq = 0

@@ -26,9 +26,10 @@ export namespace BizNetwork {
 }
 
 export function getLocalIPs(): LocalIP[] {
-  let ips = []
+  const ips: LocalIP[] = []
   for (let devName in networkInterfaces()) {
-    let iface: NetworkInterfaceInfo[] = networkInterfaces()[devName]
+    let iface: NetworkInterfaceInfo[] | undefined = networkInterfaces()[devName]
+    if (iface == null) continue
     for (let i = 0; i < iface.length; i++) {
       let alias: NetworkInterfaceInfo = iface[i]
       if (alias.family === "IPv4" && alias.address !== "127.0.0.1" &&
@@ -101,7 +102,7 @@ export function parseContext(req: Request): BizContext {
 
   let context: BizContext = {
     scheme,
-    token: pickHeader(req.headers, BizNetwork.BIZ_HEADER_TOKEN),
+    token: pickHeader(req.headers, BizNetwork.BIZ_HEADER_TOKEN) ?? undefined,
     did: pickHeader(req.headers, BizNetwork.BIZ_HEADER_DEVICE),
     network: netType,
     deviceInfo,

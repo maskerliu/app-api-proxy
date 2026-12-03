@@ -24,9 +24,9 @@
 
     <van-popup round v-model:show="dialogVisible" closeable close-icon="close" teleport="#app">
       <van-cell-group inset class="client-detail" :title="$t('settings.broadcast.clientDetail')">
-        <van-field label="client id" :model-value="selectClient.uid" readonly />
-        <van-field label="client key" :model-value="selectClient.connId" readonly />
-        <van-field label="client ip" :model-value="`${selectClient.ip}:${selectClient.port}`" readonly />
+        <van-field label="client id" input-align="right" :model-value="selectClient.uid" readonly />
+        <van-field label="client key" input-align="right" :model-value="selectClient.connId" readonly />
+        <van-field label="client ip" input-align="right" :model-value="`${selectClient.ip}:${selectClient.port}`" readonly />
 
         <van-field :placeholder="$t('settings.broadcast.placeholder')" v-model="imMsg">
           <template #right-icon>

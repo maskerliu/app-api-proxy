@@ -14,7 +14,7 @@ registerHooks({
   resolve(specifier, context, nextResolve) {
     if (specifier === 'electron') {
       return {
-        url: 'data:text/javascript,export const app={getPath:()=>""};export const safeStorage={isEncryptionAvailable:()=>false,encryptString:()=>"",decryptStringAsync:async()=>({shouldReEncrypt:false,result:""})}',
+        url: 'data:text/javascript,export const app={getPath:()=>""};export const safeStorage={isAsyncEncryptionAvailable:async()=>false,encryptStringAsync:async()=>"",decryptStringAsync:async()=>({shouldReEncrypt:false,result:""})}',
         shortCircuit: true,
       }
     }
@@ -45,8 +45,8 @@ function fakeCrypto(initial: { available?: boolean; boundTo?: string } = {}) {
   return {
     box,
     crypto: {
-      available: () => box.available,
-      encrypt: (plain: string) => {
+      available: async () => box.available,
+      encrypt: async (plain: string) => {
         box.encrypted.push(plain)
         return Buffer.from(`${box.boundTo}|${plain}`, 'utf8')
       },

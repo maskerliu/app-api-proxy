@@ -62,7 +62,7 @@ export default class BaseRepo<T extends PouchDB.Core.RemoveDocument> {
     }
   }
 
-  public async update(item: T): Promise<string> {
+  public async update(item: T): Promise<string | null> {
     try {
       let getResult = await this.get('_id', item._id, ['_rev'])
       let result: PouchDB.Core.Response

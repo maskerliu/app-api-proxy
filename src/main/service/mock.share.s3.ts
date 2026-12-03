@@ -279,8 +279,8 @@ export function createShareS3Client(config: MockShareS3Config, credential: MockS
       let attempt = 0
       for (;;) {
         abortIfRequested(signal)
-        let res: MockShareS3Response = null
-        let failure: MockError = null
+        let res: MockShareS3Response | null = null
+        let failure: MockError | null = null
         try {
           res = await transport({ method, url: urlText, headers, body }, { signal, maxBytes })
           if (options.allow?.includes(res.status)) return res
@@ -289,7 +289,10 @@ export function createShareS3Client(config: MockShareS3Config, credential: MockS
         } catch (err) {
           failure = toShareNetError(err, signal)
         }
-        if (failure == null) return res
+        if (failure == null) {
+          if (res == null) continue
+          return res
+        }
         // 写侧一次都不自动重试（与 WebDAV 同一条纪律）；只有幂等的 GET/HEAD 退避
         if (failure.code !== 'remoteUnreachable' || !READ_ONLY_METHODS.includes(method)
           || attempt >= MOCK_SHARE_GET_RETRIES) throw failure

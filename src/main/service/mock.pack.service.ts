@@ -240,7 +240,7 @@ export async function exportMockPackToFile(filePath: string, source: MockPackSou
   const stagingPath = `${filePath}.part`
   const stream = createWriteStream(stagingPath)
   let buffer = ''
-  let failed: Error = null
+  let failed: Error | null = null
   // 写盘的错误是异步抛的：不接住它，半截文件会被当成导出成功
   stream.on('error', (err) => { failed = err })
 

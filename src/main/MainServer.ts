@@ -12,11 +12,11 @@ import type { LocalServerConfig } from '@shared/base.models'
 import { bizContainer } from './IocContainer'
 import { IOC_TYPES, IS_DEV } from './constants'
 import { AppMockRouter, ProxyRouter } from './router'
-import { CommonService, MockService, ProxyService, PushService, SocketProxyService } from './service'
+import { CommonService, DEFAULT_PORT, MockService, ProxyService, PushService, SocketProxyService } from './service'
 
 export class MainServer {
 
-  private httpServer: Server
+  private httpServer: Server | null = null
   private httpApp: Application
 
   private appmockRouter: AppMockRouter
@@ -35,6 +35,14 @@ export class MainServer {
     this.proxyService = bizContainer.get(IOC_TYPES.ProxyService)
     this.socketProxyService = bizContainer.get(IOC_TYPES.SocketProxyService)
     this.mockService = bizContainer.get(IOC_TYPES.MocksService)
+    // 构造期属性注入尚未完成，埋点相关地址在容器取齐后同步一次
+    this.proxyService.setStatRuleServer(this.commonService.serverConfig.statRuleServer)
+    this.proxyService.setStatRequestUrl(this.commonService.serverConfig.statRequestUrl)
+
+    // 列表顶部的「埋点」勾选决定是否把上报体转发到埋点规则服务：每个窗口（uid）各一份开关，不落配置
+    this.pushService.onStatForwardChange = (uid: string, enabled: boolean) => {
+      this.proxyService.setStatForward(uid, enabled)
+    }
 
     // uid 生命周期结束（断开/重新注册）时清掉该 uid 的代理与 Mock 状态，避免残留串到下一个客户端
     this.pushService.onClientClosed = (uid: string) => {
@@ -53,7 +61,7 @@ export class MainServer {
   }
 
   public async start() {
-    const port = this.commonService.serverConfig.port
+    const port = this.commonService.serverConfig.port ?? DEFAULT_PORT
     const portUsed = await tcpPortUsed.check(port, '127.0.0.1')
 
     let config = this.commonService.serverConfig
@@ -172,6 +180,15 @@ export class MainServer {
     this.httpApp.use(express.static(path.resolve(__dirname, '../web')))
     this.httpApp.use(cors(this.corsOpt))
 
+    // 埋点客户端可能直接连代理端口而不经过 /_proxy；归类路径读设置里的「埋点请求地址」，正文仍由 ProxyService 自行读取
+    this.httpApp.use((req: Request, resp: Response, next: any) => {
+      if (!this.proxyService.isStatRequest(req)) {
+        next()
+        return
+      }
+      this.proxyService.handleStatRequest(req, resp)
+    })
+
     const formParser = express.urlencoded({ limit: '50mb', extended: true, parameterLimit: 50000 })
     const textJsonParser = express.text({ type: 'application/json', limit: '50mb' })
     const jsonParser = express.json({ limit: '50mb' })
@@ -204,14 +221,17 @@ export class MainServer {
       HTTP = await import('http')
       this.httpServer = HTTP.createServer(this.httpApp)
     }
-    this.pushService.bindServer(this.httpServer)
-    this.socketProxyService.bindServer(this.httpServer)
+    const server = this.httpServer
+    // 两个分支都已赋值，这里只做类型收窄兜底
+    if (server == null) return
+    this.pushService.bindServer(server)
+    this.socketProxyService.bindServer(server)
 
-    this.httpServer.addListener('close', () => {
+    server.addListener('close', () => {
       console.log('close http server')
     })
 
-    this.httpServer.addListener('error', (e: any) => {
+    server.addListener('error', (e: any) => {
       if (e.code === 'EADDRINUSE') {
         console.error(`port[${this.commonService.serverConfig.port}] ${e.code}`)
         const config = this.commonService.serverConfig
@@ -227,7 +247,7 @@ export class MainServer {
         this.httpServer = null
         reject(err)
       }
-      this.httpServer.listen(this.commonService.serverConfig.port, () => {
+      server.listen(this.commonService.serverConfig.port, () => {
         this.httpServer?.removeListener('error', onListenError)
         console.log(`    http server bootstrap[${this.commonService.serverConfig.port}]`)
         const config = this.commonService.serverConfig
@@ -236,7 +256,7 @@ export class MainServer {
         resolve()
       })
       // 启动失败必须复位实例，否则下一次 start() 会以为服务仍在运行
-      this.httpServer.once('error', onListenError)
+      server.once('error', onListenError)
     })
   }
 

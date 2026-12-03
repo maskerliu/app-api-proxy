@@ -61,7 +61,7 @@ export function textToBase64(value: string): string {
 }
 
 // 不是合法 UTF-8（或不是 base64）时返回 null，由调用方保留原文
-export function base64ToText(value: string): string {
+export function base64ToText(value: string): string | null {
   try {
     const binary = atob(value ?? '')
     const bytes = Uint8Array.from(binary, ch => ch.charCodeAt(0))
@@ -489,10 +489,11 @@ export function canonicalMatch(match: MockMatchRule): string {
 }
 
 function normalizeQueryCondition(condition: Partial<MockQueryCondition>): MockQueryCondition {
+  const op = condition?.op
   return {
     key: String(condition?.key ?? ''),
-    op: (MOCK_QUERY_OPERATORS as readonly string[]).includes(condition?.op)
-      ? condition.op
+    op: op != null && (MOCK_QUERY_OPERATORS as readonly string[]).includes(op)
+      ? op
       : 'equals',
     value: condition?.value == null ? '' : String(condition.value),
     ignoreCase: !!condition?.ignoreCase,
@@ -501,10 +502,11 @@ function normalizeQueryCondition(condition: Partial<MockQueryCondition>): MockQu
 }
 
 function normalizeHeaderCondition(condition: Partial<MockHeaderCondition>): MockHeaderCondition {
+  const op = condition?.op
   return {
     name: String(condition?.name ?? ''),
-    op: (MOCK_QUERY_OPERATORS as readonly string[]).includes(condition?.op)
-      ? condition.op
+    op: op != null && (MOCK_QUERY_OPERATORS as readonly string[]).includes(op)
+      ? op
       : 'equals',
     value: condition?.value == null ? '' : String(condition.value),
     ignoreCase: !!condition?.ignoreCase,
@@ -517,7 +519,7 @@ function normalizeBodyCondition(condition: Partial<MockBodyCondition> | null | u
   const item = condition as Partial<{ path: string; key: string; op: string; value: string; ignoreCase: boolean }>
   const ignoreCase = !!item?.ignoreCase
   if (mode === 'json') {
-    const op = (MOCK_BODY_FIELD_OPERATORS as readonly string[]).includes(item?.op)
+    const op = (MOCK_BODY_FIELD_OPERATORS as readonly string[]).includes(item?.op ?? '')
       ? item.op as MockBodyFieldOperator
       : 'equals'
     return {
@@ -528,7 +530,7 @@ function normalizeBodyCondition(condition: Partial<MockBodyCondition> | null | u
     }
   }
   if (mode === 'form') {
-    const op = (MOCK_BODY_FIELD_OPERATORS as readonly string[]).includes(item?.op)
+    const op = (MOCK_BODY_FIELD_OPERATORS as readonly string[]).includes(item?.op ?? '')
       ? item.op as MockBodyFieldOperator
       : 'equals'
     return {
@@ -539,7 +541,7 @@ function normalizeBodyCondition(condition: Partial<MockBodyCondition> | null | u
     }
   }
   return {
-    op: (MOCK_BODY_TEXT_OPERATORS as readonly string[]).includes(item?.op)
+    op: (MOCK_BODY_TEXT_OPERATORS as readonly string[]).includes(item?.op ?? '')
       ? item.op as MockBodyValueOperator
       : 'equals',
     value: item?.value == null ? '' : String(item.value),
@@ -585,7 +587,7 @@ function normalizeDerivation(derivation?: Partial<MockMatchDerivation>): MockMat
 }
 
 /** 补齐默认值，保证旧文档读出后可直接进入 Matcher */
-export function normalizeMatchRule(match: Partial<MockMatchRule>): MockMatchRule {
+export function normalizeMatchRule(match?: Partial<MockMatchRule> | null): MockMatchRule {
   // 忽略名单还挂在顶层的旧形状（库里 v4 文档、规则包 v1 条目、外部手写包）在这里就地升成行：
   // 只让迁移 runner 搬的话，读一次就丢一次——大库后台分批迁移没搬完的那段窗口里，
   // 严格档规则会从「容忍那个键」变成「带上那个键就不命中」，而全程没有任何地方报一声。
@@ -594,13 +596,15 @@ export function normalizeMatchRule(match: Partial<MockMatchRule>): MockMatchRule
   const query = upgraded.query
   const headers = upgraded.headers
   const parameterizedIndex = Number(match?.parameterizedSegmentIndex)
+  const level = match?.level
+  const pathType = match?.pathType
 
   return {
     version: 1,
-    level: (MOCK_MATCH_LEVELS as readonly string[]).includes(match?.level) ? match.level : 'custom',
+    level: level != null && (MOCK_MATCH_LEVELS as readonly string[]).includes(level) ? level : 'custom',
     method: normalizeMethod(match?.method),
     host: normalizeHost(match?.host),
-    pathType: (MOCK_PATH_TYPES as readonly string[]).includes(match?.pathType) ? match.pathType : 'exact',
+    pathType: pathType != null && (MOCK_PATH_TYPES as readonly string[]).includes(pathType) ? pathType : 'exact',
     path: match?.path == null ? '' : String(match.path),
     pathIgnoreCase: !!match?.pathIgnoreCase,
     ignoreTrailingSlash: match?.ignoreTrailingSlash !== false,
@@ -658,13 +662,14 @@ export function normalizeMockRecord(record: Partial<ProxyMock.MockRecord>): Prox
   }
 }
 
-export function normalizeResponse(def: Partial<ProxyMock.MockResponseDef>): ProxyMock.MockResponseDef {
+export function normalizeResponse(def?: Partial<ProxyMock.MockResponseDef> | null): ProxyMock.MockResponseDef {
+  const bodyType = def?.bodyType
   return {
-    statusCode: Number.isInteger(Number(def?.statusCode)) ? Number(def.statusCode) : 200,
+    statusCode: Number.isInteger(Number(def?.statusCode)) ? Number(def?.statusCode) : 200,
     headers: def?.headers ?? {},
     body: typeof def?.body === 'string' ? def.body : '',
-    bodyType: BODY_TYPES.includes(def?.bodyType) ? def.bodyType : 'json',
+    bodyType: bodyType != null && BODY_TYPES.includes(bodyType) ? bodyType : 'json',
     bodyEncoding: def?.bodyType === 'binary' || def?.bodyEncoding === 'base64' ? 'base64' : undefined,
-    delayMs: Number.isFinite(Number(def?.delayMs)) ? Number(def.delayMs) : 0,
+    delayMs: Number.isFinite(Number(def?.delayMs)) ? Number(def?.delayMs) : 0,
   }
 }

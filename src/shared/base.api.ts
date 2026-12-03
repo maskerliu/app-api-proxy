@@ -1,5 +1,5 @@
 import axios from 'axios'
-import { BizCode, BizResponse, Version } from './base.models'
+import { BizCode, BizResponse, DEFAULT_UPDATE_SERVER, Version } from './base.models'
 import { MOCK_UID_HEADER } from './http-header'
 import { stripTrailingSlash } from './url'
 
@@ -8,9 +8,9 @@ import { showNotify } from 'vant'
 axios.defaults.timeout = 10000
 axios.defaults.withCredentials = false
 
-let clientUID: string = null
-let BASE_DOMAIN: string = null
-let UPDATE_SERVER: string = null
+let clientUID: string | null = null
+let BASE_DOMAIN: string | null = null
+let UPDATE_SERVER: string | null = null
 
 export interface RequestOptions {
   // 调用方自行处理失败提示时关闭全局 notify，避免同一错误弹两次
@@ -22,7 +22,7 @@ export interface RequestOptions {
 async function request<T>(method: string, path: string, baseURL?: string, headers?: any, params?: {}, data?: any,
   options?: RequestOptions) {
   const resp = await axios.request<BizResponse<T>>({
-    baseURL: baseURL ? baseURL : BASE_DOMAIN,
+    baseURL: baseURL ? baseURL : BASE_DOMAIN ?? undefined,
     url: path,
     method, params, data,
     // 只在这一次调用显式给了值时才覆盖，否则交回 axios.defaults.timeout：传 undefined 在 axios 的
@@ -80,13 +80,13 @@ export async function formPost<T>(path: string, baseURL?: string, params?: {}, d
 }
 
 export function updateUpdateServer(url?: string) {
-  const trimmed = stripTrailingSlash(url?.trim())
+  const trimmed = stripTrailingSlash(url?.trim() ?? '')
   UPDATE_SERVER = trimmed ? trimmed : null
 }
 
 export async function versionCheck(platform: string, arch: string, url?: string) {
   const baseURL = url?.trim() ? stripTrailingSlash(url.trim()) : UPDATE_SERVER
-  return request<Version>('GET', `/version-${platform}-${arch}.json`, baseURL ?? 'http://127.0.0.1:4000')
+  return request<Version>('GET', `/version-${platform}-${arch}.json`, baseURL ?? DEFAULT_UPDATE_SERVER)
 }
 
 export function updateClientUID(uid: string) {

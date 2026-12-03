@@ -47,7 +47,7 @@ interface SocketContext {
   ready: boolean
   closing: boolean
   closed: boolean
-  timer?: NodeJS.Timeout
+  timer?: NodeJS.Timeout | null
   frames: ProxyMock.SocketFrame[]
   pendingBytes: number
   deliveredFrames: number
@@ -60,7 +60,7 @@ interface SocketContext {
   upstreamQueueBytes: number
   errorCode?: string
   errorMessage?: string
-  onSocketGone?: () => void
+  onSocketGone?: (() => void) | null
 }
 
 @injectable()
@@ -355,6 +355,8 @@ export class SocketProxyService {
   private bridge(ctx: SocketContext) {
     const client = ctx.client
     const upstream = ctx.upstream
+    // bridge 只会在 client 与 upstream 都就绪后调用，这里兜底避免空引用
+    if (client == null) return
     ctx.ready = true
 
     if (ctx.onSocketGone != null) {
@@ -733,7 +735,7 @@ export class SocketProxyService {
 
   private failConnection(opts: {
     id: number
-    uid?: string
+    uid?: string | null
     startedAt: number
     url: string
     host: string
@@ -778,7 +780,7 @@ export class SocketProxyService {
   private rejectHandshake(req: IncomingMessage, socket: Duplex, status: number,
     code: string, message: string) {
     const uid = headerFirst(req.headers[MOCK_UID_HEADER])
-      ?? queryTokenOf(req.url, MOCK_UID_QUERY) ?? undefined
+      ?? queryTokenOf(req.url ?? '', MOCK_UID_QUERY) ?? undefined
     const startedAt = Date.now()
     this.failConnection({
       id: ++this.sessionId,
@@ -827,7 +829,7 @@ export class SocketProxyService {
 
   private resolveTarget(parsed: ParsedProxyRequest): ResolvedTarget {
     const config = parsed.uid != null ? this.proxyService.getProxyConfig(parsed.uid) : null
-    return resolveTargetUrl(parsed, config)
+    return resolveTargetUrl(parsed, config ?? undefined)
   }
 }
 

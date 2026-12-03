@@ -305,8 +305,9 @@ async function runSse(action: (uid: string) => Promise<string>) {
 <style scoped>
 .debug-panel {
   box-sizing: border-box;
-  width: 100%;
+  width: var(--app-popup-w-md);
   min-width: min(375px, 100vw);
+  max-width: 100vw;
   height: 100vh;
   height: 100dvh;
   padding: var(--app-sp-xl) 0;

@@ -26,7 +26,7 @@ export interface StabilityOptions {
 }
 
 export interface StabilityResult {
-  recordId: string
+  recordId: string | null
   match?: MockMatchRule
   derivation?: MockMatchDerivation
   autoIgnoredKeys: string[]
@@ -37,7 +37,7 @@ export interface StabilityResult {
 }
 
 export interface LevelChange {
-  match: MockMatchRule
+  match: MockMatchRule | undefined
   changed: boolean
   reason?: 'sourceMissing'
 }
@@ -230,8 +230,8 @@ function buildGroupAnalysis(entries: PreparedRecord[]): GroupAnalysis {
     parameterizedPositions.has(index) ? '*' : segment)
   const pathTemplate = pathOfSegments(templateSegments)
 
-  let singleRecordSuggestion: string
-  let singleRecordSuggestionIndex: number
+  let singleRecordSuggestion: string | undefined
+  let singleRecordSuggestionIndex: number | undefined
   if (entries.length === 1) {
     const index = entries[0].segments.findIndex((segment, position) =>
       position > 0 && isIdLikeSegment(segment))
@@ -255,6 +255,7 @@ function buildSuggestions(group: GroupAnalysis): { autoIgnoredKeys: string[]; su
 
   for (const key of keys) {
     const stat = group.keyStats.get(key)
+    if (stat == null) continue
     const lower = key.toLowerCase()
     const semantic = SEMANTIC_KEYS.has(lower)
     const highRisk = HIGH_RISK_KEYS.has(lower)
@@ -338,9 +339,10 @@ function applyAnalysis(entry: PreparedRecord, group: GroupAnalysis, options: Sta
 
   // 参数化时把模板作为建议 Path 返回，UI 需要它才能立即应用；单条记录建议同理
   const pathSuggested = parameterized ? group.pathTemplate : group.singleRecordSuggestion
-  if (pathSuggested != null) {
-    next.derivation.suggestions = [
-      ...next.derivation.suggestions,
+  const derivation = next.derivation
+  if (pathSuggested != null && derivation != null) {
+    derivation.suggestions = [
+      ...derivation.suggestions,
       {
         key: `path[${parameterized ? firstParameterized : group.singleRecordSuggestionIndex}]`,
         evidence: 'E3',
@@ -352,9 +354,9 @@ function applyAnalysis(entry: PreparedRecord, group: GroupAnalysis, options: Sta
   return {
     recordId: entry.record.id,
     match: next,
-    derivation: next.derivation,
-    autoIgnoredKeys: next.derivation.autoIgnoredKeys,
-    suggestions: next.derivation.suggestions,
+    derivation,
+    autoIgnoredKeys: derivation?.autoIgnoredKeys ?? [],
+    suggestions: derivation?.suggestions ?? [],
     pathParameterized: parameterized,
     pathOriginal: next.pathOriginal,
     pathSuggested,
@@ -368,7 +370,7 @@ function applyAnalysis(entry: PreparedRecord, group: GroupAnalysis, options: Sta
 export function analyzeMatchStability(records: ProxyMock.MockRecord[],
   options?: StabilityOptions): StabilityResult[] {
   const prepared = (records ?? []).map(prepareRecord)
-  const results = new Map<string, StabilityResult>()
+  const results = new Map<string | null, StabilityResult>()
 
   const groups = new Map<string, PreparedRecord[]>()
   for (const entry of prepared) {
@@ -386,7 +388,7 @@ export function analyzeMatchStability(records: ProxyMock.MockRecord[],
   })
 
   return (records ?? [])
-    .map(record => results.get(record?.id))
+    .map(record => results.get(record.id))
     .filter(it => it != null)
 }
 
@@ -396,7 +398,7 @@ export function analyzeMatchStability(records: ProxyMock.MockRecord[],
  */
 export function restoreStrict(record: ProxyMock.MockRecord, analyzedAt: number = 0): LevelChange {
   const normalized = normalizeMockRecord(record)
-  const source: ProxyMock.MockRecordSource = normalized.source?.url != null
+  const source: ProxyMock.MockRecordSource | null = normalized.source?.url != null
     ? normalized.source
     : normalized.url != null ? { url: normalized.url } : null
 

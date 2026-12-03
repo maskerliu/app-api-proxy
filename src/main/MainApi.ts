@@ -51,6 +51,9 @@ const mainApi: IMainAPI = {
   openFolder(path: string) {
     ipcRenderer.invoke(MAIN_API_CMD.OpenFolder, path)
   },
+  openExternal(url: string) {
+    ipcRenderer.invoke(MAIN_API_CMD.OpenExternal, url)
+  },
   async saveFile(title: string, fileName: string, file: string | ArrayBuffer, silent: boolean = false): Promise<SaveFileResult> {
     return ipcRenderer.invoke(MAIN_API_CMD.SaveFileAs, title, fileName, file, silent)
   },
@@ -125,8 +128,8 @@ const mainApi: IMainAPI = {
     ipcRenderer.invoke(MAIN_API_CMD.SetAppTheme, theme)
   },
 
-  setTitleBarMask(masked: boolean) {
-    ipcRenderer.invoke(MAIN_API_CMD.SetTitleBarMask, masked)
+  setTitleBarDim(dim: number) {
+    ipcRenderer.invoke(MAIN_API_CMD.SetTitleBarDim, dim)
   },
 
   onOpenMockRuleMgr(callback: any): () => void {

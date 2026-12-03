@@ -1,5 +1,6 @@
 import { spawn } from 'child_process'
 import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, shell } from 'electron'
+import type { OpenDialogOptions } from 'electron'
 import fse from 'fs-extra'
 import os from 'os'
 import path from 'path'
@@ -94,24 +95,28 @@ ipcMain.handle(MAIN_API_CMD.Relaunch, (_) => {
 })
 
 ipcMain.handle(MAIN_API_CMD.SelectFile, async (): Promise<string | undefined> => {
-  let result = await dialog.showOpenDialog(BrowserWindow.getFocusedWindow(), {
-    properties: ['openFile',],
+  const options: OpenDialogOptions = {
+    properties: ['openFile'],
     filters: [
       {
         name: 'Image',
         extensions: ['png', 'jpg', 'jpeg', 'gif', 'bmp', 'webp']
       }
     ]
-  })
+  }
+  const win = BrowserWindow.getFocusedWindow()
+  let result = win == null ? await dialog.showOpenDialog(options) : await dialog.showOpenDialog(win, options)
 
   if (result.canceled || result.filePaths.length === 0) return undefined
   return os.platform() == 'darwin' ? `file://${result.filePaths[0]}` : result.filePaths[0]
 })
 
 ipcMain.handle(MAIN_API_CMD.SelectFolder, async (): Promise<string | undefined> => {
-  let result = await dialog.showOpenDialog(BrowserWindow.getFocusedWindow(), {
-    properties: ['openDirectory',],
-  })
+  const options: OpenDialogOptions = {
+    properties: ['openDirectory'],
+  }
+  const win = BrowserWindow.getFocusedWindow()
+  let result = win == null ? await dialog.showOpenDialog(options) : await dialog.showOpenDialog(win, options)
 
   if (result.canceled || result.filePaths.length === 0) return undefined
   return os.platform() == 'darwin' ? `file://${result.filePaths[0]}` : result.filePaths[0]
@@ -120,6 +125,13 @@ ipcMain.handle(MAIN_API_CMD.SelectFolder, async (): Promise<string | undefined> 
 ipcMain.handle(MAIN_API_CMD.OpenFolder, async (_, target: string) => {
   if (!target) return
   await shell.openPath(target)
+})
+
+// 渲染层只应打开网页：限制协议，避免把 file:// 或自定义协议交给系统执行
+ipcMain.handle(MAIN_API_CMD.OpenExternal, async (_, url: string) => {
+  const target = String(url ?? '').trim()
+  if (!/^https?:\/\//i.test(target)) return
+  await shell.openExternal(target)
 })
 
 ipcMain.handle(MAIN_API_CMD.WriteClipboard, (_, text: string) => {
@@ -225,24 +237,37 @@ ipcMain.handle(MAIN_API_CMD.OpenDevTools, (_, args?: any) => {
 // 不透明底色 + 跟随主题的符号色，透明会让 Windows 退回系统主题，导致浅色页面上白图标、
 // 悬停高亮不可见
 let appTitleTheme: ('system' | 'light' | 'dark') = 'light'
-// 弹框遮罩是否铺满窗口。窗口控制按钮由系统画在网页之上，DOM 遮罩盖不住它，
-// 遮罩期间只能把覆盖层调成遮罩压暗后的近似色，让右上角不再是一块亮色
-let appTitleMasked = false
+// 弹框遮罩的等效不透明度（0~1）。窗口控制按钮由系统画在网页之上，DOM 遮罩盖不住它，
+// 只能按这个强度把覆盖层底色一起压暗。遮罩有 0.3s 的淡入淡出，渲染层逐帧推连续值——
+// 首尾只翻一次布尔开关的话，按钮区会比页面早/晚半拍，看着就是恢复不同步。
+let appTitleDim = 0
 
-// Vant 遮罩是 rgba(0, 0, 0, 0.7)，与页面顶部底色 --van-gray-1（浅 #f5f6f8 / 深 #333333）
-// 合成后的中性色：0.3 倍底色，四舍五入到 8 位
-const TITLE_BAR_MASK_LIGHT = { color: '#4a4a4a', symbolColor: '#ffffff' }
-const TITLE_BAR_MASK_DARK = { color: '#0f0f0f', symbolColor: '#ffffff' }
+// 把主题底色按遮罩强度往黑色压：0 是原色，1 是全黑
+function darken(hex: string, alpha: number) {
+  const value = parseInt(hex.slice(1), 16)
+  const k = 1 - Math.min(Math.max(alpha, 0), 1)
+  const rgb = [16, 8, 0].map(shift => Math.round(((value >> shift) & 0xff) * k))
+  return `#${rgb.map(channel => channel.toString(16).padStart(2, '0')).join('')}`
+}
+
+// 只刷覆盖层、不动窗口底色：遮罩过渡期间每帧都会调到这里
+function applyTitleBarOverlay(win: BrowserWindow, dark: boolean) {
+  if (os.platform() === 'darwin') return
+  const base = dark ? TITLE_BAR_DARK : TITLE_BAR_LIGHT
+  if (appTitleDim <= 0.001) {
+    win.setTitleBarOverlay(base)
+    return
+  }
+  win.setTitleBarOverlay({
+    color: darken(base.color, appTitleDim),
+    // 压暗过半（浅色底约 #7b7b7b）才换白图标：更早换，淡入开头的白图标在浅底上看不见
+    symbolColor: appTitleDim > 0.5 ? '#ffffff' : base.symbolColor,
+  })
+}
 
 function applyTitleBarTheme(win: BrowserWindow, theme: ('system' | 'light' | 'dark')) {
   const dark = theme === 'dark' || (theme === 'system' && nativeTheme.shouldUseDarkColors)
-  if (os.platform() !== 'darwin') {
-    if (appTitleMasked) {
-      win.setTitleBarOverlay(dark ? TITLE_BAR_MASK_DARK : TITLE_BAR_MASK_LIGHT)
-    } else {
-      win.setTitleBarOverlay(dark ? TITLE_BAR_DARK : TITLE_BAR_LIGHT)
-    }
-  }
+  applyTitleBarOverlay(win, dark)
   win.setBackgroundColor(dark ? '#1a1a1a' : '#f2f3f5')
 }
 
@@ -266,10 +291,13 @@ ipcMain.handle(MAIN_API_CMD.SetAppTheme, (event, theme: ('system' | 'light' | 'd
   })
 })
 
-ipcMain.handle(MAIN_API_CMD.SetTitleBarMask, (event, masked: boolean) => {
-  appTitleMasked = !!masked
+ipcMain.handle(MAIN_API_CMD.SetTitleBarDim, (event, dim: number) => {
+  appTitleDim = Math.min(Math.max(Number(dim) || 0, 0), 1)
   const win = BrowserWindow.fromWebContents(event.sender) ?? getAppWindow()
-  if (win) applyTitleBarTheme(win, appTitleTheme)
+  if (win && !win.isDestroyed()) {
+    applyTitleBarOverlay(win, appTitleTheme === 'dark'
+      || (appTitleTheme === 'system' && nativeTheme.shouldUseDarkColors))
+  }
 })
 
 ipcMain.handle(MAIN_API_CMD.DownloadUpdate, async (_, newVersion: Version) => {

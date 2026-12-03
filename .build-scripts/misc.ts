@@ -3,9 +3,10 @@ import { NetworkInterfaceInfo, networkInterfaces } from 'os'
 const ipRegex = /(192|169)\.(172|168|254)\.(99|59|164)\.[1-9]\d{0,2}/
 
 export function getLocalIPs(): Array<any> {
-  let ips = []
+  const ips: Array<any> = []
   for (let devName in networkInterfaces()) {
-    let iface: NetworkInterfaceInfo[] = networkInterfaces()[devName]
+    let iface: NetworkInterfaceInfo[] | undefined = networkInterfaces()[devName]
+    if (iface == null) continue
     for (let i = 0; i < iface.length; i++) {
       let alias: NetworkInterfaceInfo = iface[i]
       if (alias.family === "IPv4" && alias.address !== "127.0.0.1" &&

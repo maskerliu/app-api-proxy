@@ -293,10 +293,27 @@ async function copyLink() {
   z-index: 99;
 }
 
-/* 吸顶时 URL 卡片要浮在滚动内容之上：描边与投影取全站浮层口径（居中弹窗、MiniSelect 下拉同款） */
+/* 吸顶时 URL 卡片要浮在滚动内容之上：描边与投影取全站浮层口径（居中弹窗、MiniSelect 下拉同款），
+   描边走 Vant 单元格分割线同款发丝线——1px 经 scale(.5) 落在视觉 0.5px */
 .url-bar :deep(.van-cell-group--inset) {
-  border: 1px solid var(--van-border-color);
+  position: relative;
+  border: 0;
   box-shadow: var(--app-shadow-float);
+}
+
+.url-bar :deep(.van-cell-group--inset::after) {
+  position: absolute;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  width: 200%;
+  height: 200%;
+  border: 1px solid var(--van-border-color);
+  border-radius: calc(var(--van-radius-lg) * 2);
+  transform: scale(.5);
+  transform-origin: 0 0;
+  pointer-events: none;
+  content: '';
 }
 
 /* 长 URL 不换行时标题项默认不收缩，会把右侧录制按钮挤出 van-cell（其 overflow:hidden 会直接裁掉） */

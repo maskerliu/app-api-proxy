@@ -50,34 +50,56 @@ const offset = ref({
 })
 
 // Windows 的窗口控制按钮由系统绘制在网页之上，弹框遮罩盖不住右上角那块原生区域，
-// 只能把这层状态告诉主进程，让覆盖层一起压暗。Vant 的遮罩统一是 .van-overlay。
+// 只能按遮罩的实际不透明度把覆盖层一起压暗。Vant 的遮罩统一是 .van-overlay，
+// 底色 rgba(0, 0, 0, .7)，元素自身还有一层 opacity，两者相乘才是压在页面上的强度。
 let maskObserver: MutationObserver | null = null
 let maskRaf = 0
+let maskStableTicks = 0
+let maskLastDim = -1
+let maskSentDim = 0
 const titleBarMasked = ref(false)
 
-function hasVisibleOverlay() {
-  const overlays = document.querySelectorAll('.van-overlay')
-  for (const el of Array.from(overlays)) {
-    const style = getComputedStyle(el)
-    if (style.display === 'none' || style.visibility === 'hidden') continue
-    // 元素自身 display 不是 none，但祖先可能是 display:none（关掉的 popup），
-    // 此时 getClientRects 为空；只看 display 会把关闭的弹框也算成有遮罩。
-    // 不看 opacity：淡入首帧、淡出尾帧的 opacity 会是 0，但这两段正是遮罩应该算数的时候。
-    if (el.getClientRects().length === 0) continue
-    return true
-  }
-  return false
+function alphaOf(color: string) {
+  if (!color.startsWith('rgba(')) return 1
+  const parts = color.slice(5, -1).split(',')
+  return parts.length === 4 ? Number(parts[3]) : 1
 }
 
+function overlayDim() {
+  let dim = 0
+  for (const el of Array.from(document.querySelectorAll('.van-overlay'))) {
+    // 关掉的 popup 是自己或祖先 display:none；checkVisibility 会连祖先一起看，
+    // 也不像 getClientRects 那样每帧触发同步布局。别按 opacity 判可见性，淡入首帧它就是 0。
+    if (!el.checkVisibility()) continue
+    const style = getComputedStyle(el)
+    dim = Math.max(dim, alphaOf(style.backgroundColor) * Number(style.opacity))
+  }
+  return dim
+}
+
+// 遮罩的淡入淡出是 CSS 动画，动画过程中没有新的 DOM 变动：只在变动点同步的话，
+// 遮罩已经消失、按钮区还停在暗色，看着就是恢复不同步。这里开采样循环跟着实际不透明度走，
+// 连续若干帧不再变化就停，期间只在数值真的变了才发 IPC。
 function syncTitleBarMask() {
+  if (maskSentDim === 0 && !document.querySelector('.van-overlay')) return
   if (maskRaf) return
-  maskRaf = requestAnimationFrame(() => {
+  maskStableTicks = 0
+  maskLastDim = -1
+  const tick = () => {
     maskRaf = 0
-    const masked = hasVisibleOverlay()
-    if (masked === titleBarMasked.value) return
-    titleBarMasked.value = masked
-    window.mainApi?.setTitleBarMask(masked)
-  })
+    const dim = overlayDim()
+    maskStableTicks = dim === maskLastDim ? maskStableTicks + 1 : 0
+    maskLastDim = dim
+    // 归零必须发出去，否则拖拽条会一直停在抬升状态
+    const changed = dim === 0 ? maskSentDim !== 0 : Math.abs(dim - maskSentDim) >= 0.01
+    if (changed) {
+      maskSentDim = dim
+      titleBarMasked.value = dim > 0.001
+      window.mainApi?.setTitleBarDim(dim)
+    }
+    if (maskStableTicks < 20) maskRaf = requestAnimationFrame(tick)
+  }
+  maskRaf = requestAnimationFrame(tick)
 }
 
 async function onConfigReady(config?: LocalServerConfig) {

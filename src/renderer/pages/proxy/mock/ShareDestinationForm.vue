@@ -59,7 +59,7 @@
         <van-field :model-value="s3RegionDraft" @update:model-value="emit('update:s3RegionDraft', $event)" input-align="right" :label="$t('settings.share.s3RegionLabel')" :placeholder="$t('settings.share.s3RegionPlaceholder')" />
         <van-field :model-value="s3BucketDraft" @update:model-value="emit('update:s3BucketDraft', $event)" input-align="right" :label="$t('settings.share.s3BucketLabel')" :placeholder="$t('settings.share.s3BucketPlaceholder')" />
         <van-field :model-value="s3PrefixDraft" @update:model-value="emit('update:s3PrefixDraft', $event)" input-align="right" :label="$t('settings.share.s3PrefixLabel')" :placeholder="$t('settings.share.s3PrefixPlaceholder')" />
-        <van-cell class="share-control-cell" :title="$t('settings.share.s3PathStyleLabel')">
+        <van-cell class="share-control-cell" center :title="$t('settings.share.s3PathStyleLabel')">
           <template #right-icon>
             <!-- 盒高档位与全站开关同档，读 global.css 的 --app-switch-size -->
             <van-switch :model-value="s3PathStyleDraft" @update:model-value="emit('update:s3PathStyleDraft', $event)"

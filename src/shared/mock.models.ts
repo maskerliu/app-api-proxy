@@ -400,7 +400,7 @@ export function ignoredKeysOf(rows?: ReadonlyArray<{ key?: string; op?: string }
   if (cached != null) return cached
   const keys: string[] = []
   for (const row of rows) {
-    if (row?.op === 'ignore') keys.push(row.key)
+    if (row?.op === 'ignore' && row.key != null) keys.push(row.key)
   }
   const ignored = uniqueStrings(keys)
   IGNORED_KEYS_CACHE.set(rows, ignored)

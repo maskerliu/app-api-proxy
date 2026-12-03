@@ -132,11 +132,24 @@ function onValueUpdate(condition: MockBodyCondition, value: string) {
   font-size: var(--van-font-size-md);
 }
 
-/* 虚线只作为分组的上边界：留一档给上一组收尾、贴紧下一组，上下各留一档会把这一组推离标题 */
+/* 分组上边界统一走 Vant 单元格分割线：1px 线经 scaleY(.5) 落在视觉 0.5px，与单元格之间的线同款；
+   留一档给上一组收尾、贴紧下一组，上下各留一档会把这一组推离标题 */
 .sub-block {
+  position: relative;
   margin-top: var(--app-sp-lg);
   padding-top: var(--app-sp-lg);
-  border-top: 1px dashed var(--van-border-color);
+}
+
+.sub-block::before {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  border-top: 1px solid var(--van-border-color);
+  transform: scaleY(.5);
+  transform-origin: 0 0;
+  pointer-events: none;
+  content: '';
 }
 
 /* 匹配条件用折叠面板，标题行贴合区块样式，内容区不额外缩进 */
@@ -190,7 +203,7 @@ function onValueUpdate(condition: MockBodyCondition, value: string) {
 /* 无值运算符（存在/不存在/忽略）下值列的下划线改虚线：Vant 的禁用只灰文本（--van-field-input-disabled-text-color），
    线照旧会看着像待填。只改下边那一条——其余三边没画线，写 border-style 会把它们按默认 medium 长出 3px 虚框。
    不用 opacity 收——.is-inert 行已经压了 0.55，再乘一次这格就没了。 */
-.condition-value.van-field--disabled {
+.condition-value.van-field--disabled::after {
   border-bottom-style: dashed;
 }
 
