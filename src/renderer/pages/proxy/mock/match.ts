@@ -213,14 +213,16 @@ export function previewLevel(level: MockMatchLevel, record: ProxyMock.MockRecord
   const next = normalizeMatchRule({
     ...current,
     query: {
-      mode: conditions.some(it => it.op !== 'ignore') ? 'match' : 'ignore',
+      // 标准档的语义是 Query 参与匹配、允许多余参数。来源里没有 Query 取值时条件表为空，
+      // 若把 mode 落回 ignore，结构就成了宽松档，单选框和摘要都停在宽松，点「应用」看起来没生效。
+      mode: 'match',
       conditions,
       allowExtra: true,
       multiValue: current.query.multiValue,
     },
     headers: { conditions: [] },
   })
-  // 回填实际档位：来源里没有稳定参数时条件为空，写死 standard 会和摘要上的档位打架
+  // 回填实际档位：Path 类型不是 exact/glob 时结构仍可能落回 custom，不能写死 standard
   next.level = levelOf(next)
   return { level, match: next, diff: diffOf(current, next), changed: true }
 }

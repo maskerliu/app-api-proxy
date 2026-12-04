@@ -229,7 +229,7 @@ async function showConfirm(message: string) {
      组标题的默认内衬是恒定 16px（左右那份会把标题从卡片的内容左缘推出去，且不跟字号），
      所以块间距与「标题—首行」的下距都写进这把 padding 的三个支（上 sp-md、下 sp-xs），
      站点不再另给 .block-head 补 margin；行高取相对档；cell 的横向内衬归零——卡片已给过 sp-lg，
-     而 global.css 的 .van-cell:after 读的正是这个变量，缩进为 0 时分割线才仍是整行宽。
+     而分割线自 2026-12-04 起全站顶齐单元格两端，不再读这个变量。
      纵向收到 sp-xs 是让单行格落在原先 --app-control-height 那一档高度上。 */
   --van-cell-group-title-padding: var(--app-sp-md) 0 var(--app-sp-xs);
   --van-cell-group-title-line-height: 1.5;

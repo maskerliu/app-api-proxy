@@ -12,7 +12,7 @@
     <van-floating-bubble v-if="enableDebug" :offset="offset" axis="xy" :gap="10" magnetic="x" icon="fire-o"
       @click="onOpenDebugPanel" />
 
-    <van-popup v-model:show="commonStore.showDebugPanel" position="left" closeable close-icon="close">
+    <van-popup v-model:show="commonStore.showDebugPanel" position="left">
       <debug-panel />
     </van-popup>
 
@@ -49,9 +49,11 @@ const offset = ref({
   y: window.innerHeight - 150
 })
 
-// Windows 的窗口控制按钮由系统绘制在网页之上，弹框遮罩盖不住右上角那块原生区域，
-// 只能按遮罩的实际不透明度把覆盖层一起压暗。Vant 的遮罩统一是 .van-overlay，
-// 底色 rgba(0, 0, 0, .7)，元素自身还有一层 opacity，两者相乘才是压在页面上的强度。
+// Windows 的窗口控制按钮由系统绘制在网页之上，弹框遮罩盖不住右上角那块原生区域。覆盖层的底色
+// 被做成几乎全透明（见主进程 constants），遮罩因此直接透上去、淡入淡出天然同帧；这里推过去的
+// 强度只用来决定浅色主题下黑图标何时翻白——遮罩压到过半时黑图标就糊进暗底了。
+// Vant 的遮罩统一是 .van-overlay，底色 rgba(0, 0, 0, .7)，元素自身还有一层 opacity，
+// 两者相乘才是此刻压在页面上的强度。
 let maskObserver: MutationObserver | null = null
 let maskRaf = 0
 let maskStableTicks = 0
@@ -65,6 +67,7 @@ function alphaOf(color: string) {
   return parts.length === 4 ? Number(parts[3]) : 1
 }
 
+// 遮罩此刻的强度（含淡入淡出的 opacity）：取所有可见遮罩里最强的那层
 function overlayDim() {
   let dim = 0
   for (const el of Array.from(document.querySelectorAll('.van-overlay'))) {
@@ -72,24 +75,19 @@ function overlayDim() {
     // 也不像 getClientRects 那样每帧触发同步布局。别按 opacity 判可见性，淡入首帧它就是 0。
     if (!el.checkVisibility()) continue
     const style = getComputedStyle(el)
-    dim = Math.max(dim, alphaOf(style.backgroundColor) * Number(style.opacity))
+    const current = alphaOf(style.backgroundColor) * Number(style.opacity)
+    if (current > dim) dim = current
   }
   return dim
 }
 
-// 遮罩的淡入淡出是 CSS 动画，动画过程中没有新的 DOM 变动：只在变动点同步的话，
-// 遮罩已经消失、按钮区还停在暗色，看着就是恢复不同步。这里开采样循环跟着实际不透明度走，
-// 连续若干帧不再变化就停，期间只在数值真的变了才发 IPC。
 function syncTitleBarMask() {
   if (maskSentDim === 0 && !document.querySelector('.van-overlay')) return
   if (maskRaf) return
   maskStableTicks = 0
-  maskLastDim = -1
   const tick = () => {
     maskRaf = 0
     const dim = overlayDim()
-    maskStableTicks = dim === maskLastDim ? maskStableTicks + 1 : 0
-    maskLastDim = dim
     // 归零必须发出去，否则拖拽条会一直停在抬升状态
     const changed = dim === 0 ? maskSentDim !== 0 : Math.abs(dim - maskSentDim) >= 0.01
     if (changed) {
@@ -97,9 +95,37 @@ function syncTitleBarMask() {
       titleBarMasked.value = dim > 0.001
       window.mainApi?.setTitleBarDim(dim)
     }
-    if (maskStableTicks < 20) maskRaf = requestAnimationFrame(tick)
+    maskStableTicks = dim === maskLastDim ? maskStableTicks + 1 : 0
+    maskLastDim = dim
+    if (maskStableTicks < 12) maskRaf = requestAnimationFrame(tick)
   }
   maskRaf = requestAnimationFrame(tick)
+}
+
+// 规则管理器抽屉的右缘要顶住标题栏最小化按钮的左边界：窗口控制件（titleBarOverlay）画在网页之上，
+// 它占掉的宽度随窗口状态与系统缩放变化，只能现场量。标题栏区从 x=0 起、右缘就是最小化按钮左边界时，
+// 它的宽度正是「视口宽 - 控制件宽」；值写到 documentElement 上，弹层 teleport 到 body 之后也读得到。
+// Web 没有控制件，量不到就撤掉这条内联值，回落到 global.css 里的兜底档。
+type WindowControlsOverlayLike = {
+  visible: boolean
+  getTitlebarAreaRect(): DOMRect
+  addEventListener?: (type: 'geometrychange', listener: () => void) => void
+  removeEventListener?: (type: 'geometrychange', listener: () => void) => void
+}
+
+function windowControlsOverlay(): WindowControlsOverlayLike | undefined {
+  return (navigator as Navigator & { windowControlsOverlay?: WindowControlsOverlayLike }).windowControlsOverlay
+}
+
+function syncDrawerWidth() {
+  const overlay = windowControlsOverlay()
+  const rect = overlay?.visible ? overlay.getTitlebarAreaRect() : null
+  // 控制件在右侧（Windows/Linux）时右缘才是最小化按钮的左边界；macOS 红绿灯在左侧，不套这一档。
+  if (rect != null && rect.x <= 0) {
+    document.documentElement.style.setProperty('--app-drawer-width', `${Math.ceil(rect.width)}px`)
+  } else {
+    document.documentElement.style.removeProperty('--app-drawer-width')
+  }
 }
 
 async function onConfigReady(config?: LocalServerConfig) {
@@ -121,7 +147,12 @@ onMounted(async () => {
   window.addEventListener('resize', () => {
     offset.value.x = window.innerWidth - 42
     offset.value.y = window.innerHeight - 150
+    syncDrawerWidth()
   })
+
+  // 最大化/还原只改标题栏区尺寸时不一定触发 window resize，几何变化要单独跟
+  syncDrawerWidth()
+  windowControlsOverlay()?.addEventListener?.('geometrychange', syncDrawerWidth)
 
   window.mainApi?.onOpenOnboarding(() => router.push('/onboarding'))
 
@@ -144,6 +175,7 @@ onBeforeUnmount(() => {
   if (maskRaf) cancelAnimationFrame(maskRaf)
   maskObserver?.disconnect()
   maskObserver = null
+  windowControlsOverlay()?.removeEventListener?.('geometrychange', syncDrawerWidth)
 })
 
 function onOpenDebugPanel() {
@@ -251,5 +283,4 @@ function onOpenDebugPanel() {
      字号 13/14 档实测窄过内容 7.4/8.4px，最右那枚「更多」图标被裁掉半枚。 */
   flex: 0 0 auto !important;
 }
-
 </style>

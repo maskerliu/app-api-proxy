@@ -11,7 +11,7 @@
               :class="{ 'is-live': recordStore.activeSocketCount > 0 }" />
           </van-checkbox>
           <div class="proxy-type-stat">
-            <van-checkbox shape="square" name="5020">
+            <van-checkbox shape="square" name="5020" style="margin-right: 4px;">
               <van-icon class="iconfont icon-statistics proxy-type-icon" v-tip="$t('proxy.statForwardHint')" />
             </van-checkbox>
             <span class="proxy-type-stat-split"></span>

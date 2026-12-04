@@ -117,4 +117,13 @@ describe('ignoredKeysOf · 忽略集的唯一派生', () => {
     assert.deepEqual(ignoredKeysOf(undefined), [])
     assert.deepEqual(ignoredKeysOf([null, { key: 'ts', op: 'ignore' } as never]), ['ts'])
   })
+
+  it('就地增删忽略行后立即反映，不按数组身份缓存', () => {
+    const match = makeMatch({ conditions: [condition('role', 'admin')] })
+    assert.deepEqual(ignoredKeysOf(match.query.conditions), [])
+    match.query.conditions.unshift(condition('ts', '', 'ignore'))
+    assert.deepEqual(ignoredKeysOf(match.query.conditions), ['ts'])
+    match.query.conditions.splice(0, 1)
+    assert.deepEqual(ignoredKeysOf(match.query.conditions), [])
+  })
 })

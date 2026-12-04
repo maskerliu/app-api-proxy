@@ -1,6 +1,6 @@
 <template>
   <van-cell-group inset :title="$t('settings.broadcast.onlineClient') + '[' + clients.length + ']'">
-    <van-field :placeholder="$t('settings.broadcast.placeholder')" v-model="broadcastMsg">
+    <van-field :border="false" :placeholder="$t('settings.broadcast.placeholder')" v-model="broadcastMsg">
       <template #right-icon>
         <van-button plain size="small" type="primary" @click="sendBroadcastMsg">
           {{ $t('settings.broadcast.btnSend') }}
@@ -22,11 +22,13 @@
       </van-grid>
     </OverlayScrollbarsComponent>
 
-    <van-popup round v-model:show="dialogVisible" closeable close-icon="close" teleport="#app">
-      <van-cell-group inset class="client-detail" :title="$t('settings.broadcast.clientDetail')">
+    <van-popup class="client-popup" round v-model:show="dialogVisible" teleport="#app">
+      <div class="client-popup-head">{{ $t('settings.broadcast.clientDetail') }}</div>
+      <van-cell-group class="client-detail">
         <van-field label="client id" input-align="right" :model-value="selectClient.uid" readonly />
         <van-field label="client key" input-align="right" :model-value="selectClient.connId" readonly />
-        <van-field label="client ip" input-align="right" :model-value="`${selectClient.ip}:${selectClient.port}`" readonly />
+        <van-field label="client ip" input-align="right" :model-value="`${selectClient.ip}:${selectClient.port}`"
+          readonly />
 
         <van-field :placeholder="$t('settings.broadcast.placeholder')" v-model="imMsg">
           <template #right-icon>
@@ -38,10 +40,10 @@
   </van-cell-group>
 </template>
 <script lang="ts" setup>
-import { showNotify } from 'vant'
-import { OverlayScrollbarsComponent } from 'overlayscrollbars-vue'
-import { computed, onMounted, ref } from 'vue'
 import { ProxyMock, getAllPushClients } from '@shared'
+import { OverlayScrollbarsComponent } from 'overlayscrollbars-vue'
+import { showNotify } from 'vant'
+import { computed, onMounted, ref } from 'vue'
 import { scrollOptions } from '../../common/scroll'
 import { CommonStore } from '../../store'
 
@@ -100,11 +102,29 @@ function showOpMenu(client: ProxyMock.ClientInfo): void {
   max-height: 50vh;
 }
 
-/* 详情弹层的宽与沟道走全局档位。带标题不只为了署名：标题行把首行数据顶到右上角 ✕ 之下，
-   原先 ✕ 正好压在 client id 那一行的纵向带里，读起来像那一行的清除按钮 */
-.client-detail {
+/* 详情弹层的宽走全局档位 */
+.client-popup {
   width: var(--app-popup-w-sm);
-  margin: var(--app-sp-3xl);
+}
+
+/* 标题从 cell-group 的灰色小标题换成弹层自己的标题行：主文本色、加粗、与字段同一条 24px 沟道；
+   右侧留出 Vant 关闭按钮的位置，避免 ✕ 压住标题 */
+.client-popup-head {
+  padding: var(--van-padding-md) calc(var(--van-popup-close-icon-margin) * 2 + var(--van-popup-close-icon-size)) var(--van-padding-sm) var(--app-dialog-gutter);
+  color: var(--van-text-color);
+  font-size: var(--van-font-size-lg);
+  font-weight: var(--van-font-bold);
+  line-height: var(--van-line-height-lg);
+}
+
+/* 去掉 inset 的二次缩进：字段与标题落在同一条沟道上，底部留一档收边 */
+.client-detail {
+  padding-bottom: var(--van-padding-md);
+}
+
+.client-detail :deep(.van-cell) {
+  padding-left: var(--app-dialog-gutter);
+  padding-right: var(--app-dialog-gutter);
 }
 
 /* 卡片高度与图标尺寸改为随字号缩放：原先 80px + 30px 图标 + 120px 文本轨三重冻结，

@@ -52,7 +52,7 @@ const BASE_THEME_VARS: ConfigProviderThemeVars = {
   searchInputHeight: 'calc(var(--van-font-size-md) * 2.6)',
   popupRoundRadius: '8px',
   popupCloseIconMargin: '23px',
-  borderWidth: '1.4px',
+  borderWidth: '1px',
   radiusMd: '8px',
   dialogRadius: '8px',
   floatingBubbleBackground: '#f04b1e',

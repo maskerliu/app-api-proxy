@@ -64,6 +64,9 @@
   /* 弹层宽度档位 */
   --app-popup-w-lg: min(85vw, 1200px);
   --app-popup-w-md: min(40vw, 960px);
+  /* 规则管理器抽屉宽度：桌面端由 App.vue 按窗口控制件位置改写到 documentElement，
+     右缘顶住标题栏最小化按钮的左边界；Web 或量不到控制件时回落到弹层大档。 */
+  --app-drawer-width: var(--app-popup-w-lg);
   /* 表单档：几行配置 + 一块明细区的居中弹窗（导入规则包）。600 是照着 960 那版的分段读数反推的——md13
      最长的「导入方式」一行（6.2em 标签 + 两枚 radio + 右端的场景名 hint）连沟道要 519px，md14 按同乘数
      推是 559px，再窄就要把 radio 挤到第二行；而 md 档的 960 会让 hint 与它指认的 radio 之间空出一大段，
@@ -326,6 +329,32 @@ body {
   font-size: var(--app-glyph-size);
 }
 
+/* ---- 线框按钮：描边收敛到全站发丝线口径 ---- */
+
+/* Vant 的描边按钮画的是实体边（线宽还读 --van-border-width），比各处 0.5px 发丝线重一倍，
+   设置页的「发送」这类线框按钮因此和卡片、单元格的分隔线对不上。
+   把实边收成 0 宽、保留 border-color 的计算值，再由 ::after 继承同一颜色按 200% + scale(.5) 画 0.5px；
+   primary / success / warning / danger / default 各自沿用 Vant 的类型色，不另立色表。 */
+.van-button--plain {
+  border-width: 0;
+}
+
+.van-button--plain::after {
+  position: absolute;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  width: 200%;
+  height: 200%;
+  border: 1px solid;
+  border-color: inherit;
+  border-radius: calc(var(--van-button-radius) * 2);
+  transform: scale(.5);
+  transform-origin: 0 0;
+  pointer-events: none;
+  content: '';
+}
+
 /* ---- 行内图标动作：不带按钮外壳的裸图标 ---- */
 
 /* 「删掉这一行 / 撤销 / 关闭」这类行末动作：热区靠内边距撑开，而不是定边长的方格；
@@ -433,8 +462,7 @@ body {
    去掉上/左/右三条边、圆角与底色。底色撤掉不影响观感——十五个落点全在卡片面上（匹配 tab 的 .section-card、
    编辑器头部所在的弹窗 .card-container、消息列表所在的 .socket-messages、记录列表的筛选行、变体编辑行、
    响应表单的状态码/延迟行），那层 background 本来就没画出东西。
-   两处刻意没进来：.priority-input 走的是 Vant 默认的下划线（自己的 cell 发丝线）；
-   Proxy 的 .delay-input 内边距更紧、要用 flex 排 label 与单位后缀，而且今天没压 Vant 的发丝线。 */
+   一处刻意没进来：Proxy 的 .delay-input 内边距更紧、要用 flex 排 label 与单位后缀，而且今天没压 Vant 的发丝线。 */
 .control-field {
   box-sizing: border-box;
   height: var(--app-control-height);
@@ -447,15 +475,14 @@ body {
   padding: 0 var(--app-sp-lg);
 }
 
-/* 下划线统一到 Vant 单元格分割线：直接用 cell 自带那条 :after 发丝线（1px 经 scaleY(.5) 落在 0.5px），
-   只把左右缩进拉回控件自己的边界——Vant 读 --van-cell-horizontal-padding（md*1.2），与本类的 sp-lg
-   （md*0.6）不同源，不拉回线会比文字两头各晚起笔。条件表值列的禁用态仍靠这条线出虚线
-   （见 ConditionTable / BodyConditionPanel 的 .condition-value）。与 .van-cell:after 同为 (0,1,1)，
-   以注入顺序压回 display / inset。 */
-.control-field::after {
+/* 下划线统一到 Vant 单元格分割线：直接用 cell 自带那条 :after 发丝线（1px 经 scaleY(.5) 落在 0.5px）。
+   左右顶齐已由全局 .van-cell:after 统一成 0，这里只把颜色钉回 --van-border-color；
+   条件表值列的禁用态仍靠这条线出虚线（见 ConditionTable / BodyConditionPanel 的 .condition-value）。
+   选择器必须写成 .van-cell.control-field 以压过 Vant 的 `.van-cell:last-child:after{display:none}`
+   （同为 (0,2,0)，靠 renderer.js 晚于 vant.js 注入生效）：Mock 匹配 tab 的 Host / Path 两格
+   都是所在 van-row 的最后一个子元素，用单类 (0,1,0) 会被那条规则静默吃掉，底下就没有线了。 */
+.van-cell.control-field::after {
   display: block;
-  left: 0;
-  right: 0;
   border-bottom-color: var(--van-border-color);
 }
 
@@ -474,15 +501,17 @@ body {
   height: var(--app-control-height);
 }
 
-/* ---- 单元格分割线：左右缩进跟着单元格自己的横向内边距 ---- */
-/* Vant 把这条线钉在恒定的 --van-padding-md（16px）上，内容的缩进却是 --van-cell-horizontal-padding
-   （store 里 = md*1.2，随字号在 13.2~16.8px 之间）：字号两头本来就错开 0.8~2.8px，组件一旦自定义内边距
-   差得更明显（Mock 编辑器变体行的元信息列，线比标签文字晚起笔 9.5px）。改读同一个来源后缩进只剩一处定义、
-   跟着字号缩放，把内边距交给这条变量声明的字段自动同列。默认单元格只收紧 0.4px（16→15.6），肉眼看不出来。
+/* ---- 单元格分割线：左右顶齐单元格两端 ---- */
+/* Vant 把这条线钉在恒定的 --van-padding-md（16px）上，与内容缩进（--van-cell-horizontal-padding，
+   随字号在 13.2~16.8px 之间）并不同源，字号两头本来就错开 0.8~2.8px；自定义内边距的控件差得更明显
+   （Mock 编辑器变体行的元信息列，线比标签文字晚起笔 9.5px）。全站 field / cell 的分割线一律拉满到
+   单元格自身的边界，不再跟随任何内边距，同屏里也不再有「有的通栏、有的缩进」两种线型。
+   设置页是例外：那页的 cell 分割线由 Settings.vue 的 scoped 规则压回 Vant 原生缩进（左右 --van-padding-md），
+   用户要的是 Vant 列表观感，不是顶满。
    与 Vant 同特异度，靠 vant.js 先于 renderer.js 注入生效（见 dist/electron/index.html 的 script 顺序）。 */
 .van-cell:after {
-  left: var(--van-cell-horizontal-padding);
-  right: var(--van-cell-horizontal-padding);
+  left: 0;
+  right: 0;
 }
 
 /* ---- 表单字段标签：与行标签同一档置灰 ---- */
@@ -681,24 +710,41 @@ body {
   border-top-width: 0;
 }
 
-/* Vant 在这两个类上写死 flex:1 / border:0 / border-radius:0，靠这里的双类选择器压回去 */
+/* Vant 在这两个类上写死 flex:1 / border:0 / border-radius:0，靠这里的双类选择器压回去；
+   描边色留在 border-color 上，由下面统一的 ::after 继承。 */
 .van-dialog__footer .van-button {
   flex: none;
   width: auto;
-  border: 1px solid var(--van-border-color);
+  border-color: var(--van-border-color);
   border-radius: var(--van-radius-md);
 }
 
-.van-dialog__footer .van-button::after {
-  border-left-width: 0;
+/* 弹窗里的按钮描边与全站发丝线同一口径：实体边收成 0 宽、颜色留在 border-color 上，
+   再由 ::after 继承它按 200% + scale(.5) 画 0.5px。删除类确认的红色描边只改 border-color，一并生效。 */
+.van-dialog .van-button {
+  border-width: 0;
+}
+
+.van-dialog .van-button::after {
+  position: absolute;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  width: 200%;
+  height: 200%;
+  border: 1px solid;
+  border-color: inherit;
+  border-radius: calc(var(--van-button-radius) * 2);
+  transform: scale(.5);
+  transform-origin: 0 0;
+  pointer-events: none;
+  content: '';
 }
 
 /* 删除类确认弹窗的「确定」走 danger 那一档色（用法是往 van-dialog 上挂 .dialog--danger，
    函数式的 showConfirmDialog 走同名 className）。Vant 的 Dialog 只有 confirm-button-color（拿到的是
    写字号内联色）而没有 confirm-button-type，所以危险档只能填它自己的文字色变量；描边另补一条——
-   上面把 footer 两枚改成了描边按钮，只染文字会让这枚与旁边的「取消」差不出危险级，
-   红字红边才与「取消导入」那枚 plain type="danger" 同款观感。不写 ::after：Vant 这一版把按钮描边
-   画在元素自身（.van-button--default 的 border），没有 ::after 那圈可染。 */
+   上面把弹窗按钮的描边统一收敛到发丝线，颜色继承 border-color，这里只换这个颜色就得到红边。 */
 .dialog--danger {
   --van-dialog-confirm-button-text-color: var(--van-danger-color);
 }
@@ -710,7 +756,7 @@ body {
 /* 弹窗内只有一档按钮：footer 那两枚走 --van-dialog-button-height（store 里指到控件基准）与正文字号，
    而内容区自排的动作行（保存冲突）跟着 van-button size="small" 那一档，同族按钮高差 4px、字号差 2px、
    左右内边距差 7.6px。压在这里而不是改组件的 size：尺寸档位仍由使用方声明，只是弹窗内一律收到同一档。
-   边框与圆角不用管——Vant 的描边按钮本来就是 --van-radius-md + 1px 边，与 footer 那两枚同款。 */
+   边框与圆角不用管——描边已在上面统一收敛到发丝线，圆角读 --van-button-radius。 */
 .van-dialog .van-button {
   height: var(--app-control-height);
   padding: 0 var(--app-sp-3xl);

@@ -64,7 +64,7 @@
           <van-tag v-for="item in querySuggestions" :key="item.key" type="primary"
             class="suggest-tag query-suggest truncate" v-tip="`${item.key}=${item.value}`"
             @click="addQuerySuggestion(item)">
-            {{ item.key }}={{ item.value }}
+            {{ item.key }}
           </van-tag>
         </van-row>
       </van-collapse-item>

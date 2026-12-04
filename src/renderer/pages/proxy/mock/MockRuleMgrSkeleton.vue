@@ -29,7 +29,7 @@ const isWeb = window.isWeb
 .mgr-skeleton {
   display: flex;
   flex-direction: column;
-  width: var(--app-popup-w-lg);
+  width: var(--app-drawer-width);
   min-width: min(375px, 100vw);
   max-width: 100vw;
   height: 100vh;

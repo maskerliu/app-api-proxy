@@ -6,11 +6,12 @@ export const USER_DATA_DIR = app.getPath('userData')
 export const APP_NAME = 'AppApiProxy'
 
 // 窗口控制件覆盖层（Windows/Linux）的配色：只跟应用主题走，不跟系统主题走——应用是浅色时
-// 系统是深色也不能画成深色按钮条。底色必须不透明，alpha 为 0 时系统会退回按系统主题绘制
-// 按钮，浅色页面上出现白图标、悬停高亮也一并看不见。取值与页面顶部底色 --van-gray-1 一致
-// （store 的 GRAYS：浅色 #f5f6f8、深色 #333333），让覆盖层与页面无缝衔接。
-export const TITLE_BAR_LIGHT = { color: '#f5f6f8', symbolColor: 'black' }
-export const TITLE_BAR_DARK = { color: '#333333', symbolColor: 'white' }
+// 系统是深色也不能画成深色按钮条。底色刻意取「几乎全透明」（实际只压暗 1%），让网页连同弹框
+// 遮罩一起透到按钮区：遮罩有 0.3s 淡入淡出，底色透明时按钮区天然同帧跟随，不用逐帧重设覆盖层
+// （逐帧重设会让整条原生按钮区跟着重绘，看着就是闪）。不能取 alpha=0，全透明时 Windows 会退回
+// 按系统主题绘制按钮，symbolColor 连同悬停高亮一起失效。
+export const TITLE_BAR_LIGHT = { color: 'rgba(0, 0, 0, 0.01)', symbolColor: 'black' }
+export const TITLE_BAR_DARK = { color: 'rgba(0, 0, 0, 0.01)', symbolColor: 'white' }
 
 export const IOC_TYPES = {
   AppMockRouter: Symbol.for('AppMockRouter'),

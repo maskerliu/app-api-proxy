@@ -18,30 +18,26 @@
     <p class="level-hint hint">{{ $t(`mock.match.levelHint.${currentLevel}`) }}</p>
   </div>
 
-  <van-row v-if="pending != null" class="section-card is-primary level-preview" align="center" :wrap="false">
-    <div v-if="pending.reason === 'sourceMissing'" class="preview-warn">
-      {{ $t('mock.match.sourceMissing') }}
-    </div>
-    <div v-else-if="diffLines.length === 0" class="preview-empty hint">{{ $t('mock.match.diffEmpty') }}</div>
-    <van-row v-else class="preview-tags">
-      <span v-for="(line, idx) in diffLines" :key="idx" class="preview-tag">{{ line }}</span>
-    </van-row>
-    <van-row class="preview-actions" :wrap="false">
-      <van-button size="mini" plain class="match-mini-button" @click="emit('cancel')">{{ $t('common.cancel')
-        }}</van-button>
-      <van-button size="mini" type="primary" class="match-mini-button" :disabled="pending.reason === 'sourceMissing'"
-        @click="applyPending">
-        {{ $t('mock.match.apply') }}
-      </van-button>
-    </van-row>
-  </van-row>
+  <!-- 切档的二次确认原先是一行内嵌预览条，与档位卡挤在同一条阅读流里，说明和按钮抢宽度；
+       改成弹框确认后，差异清单有整宽可读。文案交给 van-dialog 的 message 渲染，
+       才能吃到全站统一的标题/正文沟道与行高，点遮罩等同取消 -->
+  <van-dialog
+    v-model:show="confirmVisible"
+    :title="confirmTitle" show-cancel-button close-on-click-overlay message-align="left"
+    :message="confirmMessage"
+    :confirm-button-text="$t('mock.match.apply')" :cancel-button-text="$t('common.cancel')"
+    :confirm-button-disabled="pending?.reason === 'sourceMissing'"
+    class="level-confirm"
+    @confirm="applyPending" @cancel="emit('cancel')" />
 </template>
 
 <script lang="ts" setup>
 import type { MockMatchLevel } from '@shared/mock.models'
+import { ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import type { LevelPresetPreview } from './match'
 
-defineProps<{
+const props = defineProps<{
   enabled: boolean
   levels: readonly MockMatchLevel[]
   currentLevel: MockMatchLevel
@@ -53,6 +49,33 @@ defineProps<{
 }>()
 
 const emit = defineEmits<{ cancel: [] }>()
+const { t } = useI18n()
+
+// 弹框的标题/正文在收起时要跟着 Vant 的离场动画一起淡出，不能一置空就抽走内容；
+// 所以这里缓存最后一份文案，pending 只负责触发显隐
+const confirmVisible = ref(false)
+const confirmTitle = ref('')
+const confirmMessage = ref('')
+
+// message 走 Van 的正文槽：有标题时顶距、左右沟道、行距都由全站统一的那套接管，逐条差异各占一行
+watch(() => props.pending, preview => {
+  if (preview == null) {
+    confirmVisible.value = false
+    return
+  }
+  confirmTitle.value = t('mock.match.confirmTitle', { level: t(`mock.match.level.${preview.level}`) })
+  confirmMessage.value = preview.reason === 'sourceMissing'
+    ? t('mock.match.sourceMissing')
+    : props.diffLines.length === 0
+      ? t('mock.match.diffEmpty')
+      : props.diffLines.map(line => `· ${line}`).join('\n')
+  confirmVisible.value = true
+}, { immediate: true })
+
+// 弹框自己收起（点遮罩 / 取消 / 按钮）时回抛取消，由档位组合逻辑清掉待应用预览
+watch(confirmVisible, value => {
+  if (!value) emit('cancel')
+})
 </script>
 
 <style scoped>
@@ -84,41 +107,6 @@ const emit = defineEmits<{ cancel: [] }>()
 
 .level-hint {
   margin: var(--app-sp-sm) 0 0;
-}
-
-.level-preview {
-  gap: var(--app-sp-md);
-  /* 外框、圆角、底色读 global.css 的 .section-card + is-primary；这里只留这一块的密排内边距 */
-  padding: var(--app-sp-sm) var(--app-sp-md);
-}
-
-.preview-warn {
-  flex: 1;
-  color: var(--van-warning-color);
-  font-size: var(--van-font-size-sm);
-}
-
-.preview-empty {
-  flex: 1;
-}
-
-.preview-tags {
-  flex: 1;
-  gap: var(--app-sp-xs);
-}
-
-.preview-tag {
-  padding: var(--app-sp-xs) var(--app-sp-lg);
-  border-radius: var(--van-radius-sm);
-  background: color-mix(in srgb, var(--van-primary-color) 12%, transparent);
-  color: var(--van-text-color-2);
-  font-size: var(--van-font-size-xs);
-  line-height: 1.5;
-}
-
-.preview-actions {
-  gap: var(--app-sp-xs);
-  flex-shrink: 0;
 }
 
 .switch-row {

@@ -37,7 +37,7 @@
            开关单独套一层与上方下拉同宽的列：开关盒只有 1.8em + 4px，直接排在标签后会把数字框整体往左推，
            右邻的输入框就对不上 Host / Path 的左缘。
            输入框一并换到全局 .control-field：同组里不能出现两种下划线，Vant 单元格默认那条是 scaleY(.5)
-           的半像素线、还按 --van-cell-horizontal-padding 缩进，比相邻两行的 1px 实线短一截。
+           的半像素线，比相邻两行的实线又轻又短（左右缩进自 2026-12-04 起已全站拉满，不再有长短差）。
            说明文字常驻一整句（开关侧不再有 v-else 换控件）：开着说方向，关着说这条规则按什么排。 -->
       <van-row class="field-row identity-row switch-row" align="center" :wrap="false">
         <span class="row-label">{{ $t('mock.match.priority') }}</span>

@@ -219,9 +219,9 @@ const {
 /* 这一组的分隔线由 import-block 自己画，两种状态同源。交给 cell 画不出来：Vant 有一条
    `.van-cell:last-child:after,.van-cell--borderless:after{display:none}`，没有副说明时这枚 cell 正好是组的
    最后一个子元素，线被静默吃掉（2026-11-22 实拍发现「选择文件」底下没有线）；有说明时线又必须压在说明下面，
-   而不是夹在行与说明之间。几何照 global.css 的 `.van-cell:after`：左右读同一条 --van-cell-horizontal-padding、
-   颜色读 --van-cell-border-color，才和上下 field 行的线落在同一对沟道上。不用 van-hairline--bottom，
-   那条是四边 -50% + scale(.5) 的满宽线，两头不吃沟道。position: relative 是给这条伪元素找锚点，
+   而不是夹在行与说明之间。几何照 global.css 的 `.van-cell:after`：左右顶齐容器两端、
+   颜色读 --van-cell-border-color，才和上下 field 行的线落在同一条沟道上。不用 van-hairline--bottom，
+   那条是四边 -50% + scale(.5) 的满宽线，颜色另读 --van-border-color，与行线不同源。position: relative 是给这条伪元素找锚点，
    没有它线会按弹窗定位。 */
 .import-block {
   position: relative;
@@ -232,10 +232,10 @@ const {
   bottom: 0;
   box-sizing: border-box;
   content: " ";
-  left: var(--van-cell-horizontal-padding);
+  left: 0;
   pointer-events: none;
   position: absolute;
-  right: var(--van-cell-horizontal-padding);
+  right: 0;
   transform: scaleY(0.5);
 }
 

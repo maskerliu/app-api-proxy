@@ -61,4 +61,11 @@ function open(path: string) {
 .settings :deep(.van-cell__value) {
   min-width: 0;
 }
+
+/* 设置页的 cell 分割线保留 Vant 原生口径：左右各缩进一档（--van-padding-md），
+   不跟随全站 .van-cell:after 的顶满写法——这页是密排的读数与开关列表，通栏线会切碎卡片圆角。 */
+.settings :deep(.van-cell:after) {
+  left: var(--van-padding-md);
+  right: var(--van-padding-md);
+}
 </style>

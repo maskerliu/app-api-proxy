@@ -120,8 +120,9 @@ const emit = defineEmits<{
   /* 行内尺寸随全局字号缩放：正文 md 为基准，配色块按 md 的 0.77 倍跟随 */
   --record-line-font: var(--van-font-size-md);
   --record-chip-font: calc(var(--record-line-font) * 0.8);
+  --record-row-pad-x: calc(var(--record-line-font) * 0.8);
   font-size: var(--record-line-font);
-  padding: calc(var(--record-line-font) * 0.5) calc(var(--record-line-font) * 0.8);
+  padding: calc(var(--record-line-font) * 0.5) var(--record-row-pad-x);
   min-height: calc(var(--record-line-font) * 3.7);
 }
 
@@ -132,6 +133,14 @@ const emit = defineEmits<{
 .record-row :deep(.van-cell__label) {
   margin-top: calc(var(--record-line-font) * 0.4);
   min-width: 0;
+}
+
+/* 记录 item 的分割线与行内元素同一起点：左右各留本行自己的横向内边距，
+   而不是 Vant 默认的 --van-padding-md——这行的 padding 已被收窄到 0.8em，
+   照 16px 缩进会让线比方法色块晚起笔。 */
+.record-row:after {
+  left: var(--record-row-pad-x);
+  right: var(--record-row-pad-x);
 }
 
 .record-line {

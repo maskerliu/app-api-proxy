@@ -488,6 +488,7 @@ const zhCN = {
         custom: '当前为手动调整的条件；切换预设档位会重新生成条件'
       },
       diffEmpty: '条件无变化',
+      confirmTitle: '切换到「{level}」档位？',
       diffAdd: '增加条件：{keys}',
       diffRemove: '移除条件：{keys}',
       diffIgnore: '新增忽略：{keys}',

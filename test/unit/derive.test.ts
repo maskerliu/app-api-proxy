@@ -255,14 +255,14 @@ describe('档位切换', () => {
     assert.equal(preview.changed, true)
   })
 
-  it('AC-R1-13 · 来源里没有 Query 时 standard 不保留旧取值条件', () => {
+  it('AC-R1-13 · 来源里没有 Query 时 standard 不保留旧取值条件但仍落在标准档', () => {
     const preview = previewLevel('standard', makeRecord({ match: base(), url: '/v1/users' }))
     // 忽略行不属于「旧条件」：它记的是用户已经表过态的一件事，重建取值行时不该顺手抹掉
     assert.deepEqual(ignoredOf(preview.match), ['ts'])
     assert.deepEqual(keysOf(preview.match), [])
-    assert.equal(preview.match.query.mode, 'ignore')
-    // 取值条件为空时档位回填为 loose，避免单选框与实际摘要打架
-    assert.equal(preview.match.level, 'loose')
+    // 条件为空也要保持 Query 参与：退成 ignore 会把档位回填成宽松，用户点「应用」看不到变化
+    assert.equal(preview.match.query.mode, 'match')
+    assert.equal(preview.match.level, 'standard')
   })
 })
 

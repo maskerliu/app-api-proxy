@@ -71,9 +71,9 @@ const emit = defineEmits<{
   box-sizing: border-box;
   content: ' ';
   pointer-events: none;
-  right: var(--van-cell-horizontal-padding);
+  right: 0;
   bottom: 0;
-  left: var(--van-cell-horizontal-padding);
+  left: 0;
   border-bottom: 1px solid var(--van-cell-border-color);
   transform: scaleY(0.5);
 }

@@ -69,10 +69,8 @@
     </div>
   </div>
 
-  <van-dialog v-model:show="confirming" width="var(--app-popup-w-sm)" :show-confirm-button="false">
-    <template #title>
-      <div class="share-confirm-head">{{ $t('settings.share.confirmTitle') }}</div>
-    </template>
+  <van-dialog v-model:show="confirming" width="var(--app-popup-w-sm)" :show-confirm-button="false"
+    :title="$t('settings.share.confirmTitle')">
     <div class="share-confirm">
       <div class="share-confirm-location">
         <span>{{ locationTitle }}</span>
@@ -297,27 +295,41 @@ function onRestore() {
   white-space: nowrap;
 }
 
-.share-confirm-head {
-  text-align: center;
-}
-
+/* 标题走 van-dialog 自带的 header（全站统一左对齐、加粗、同一条沟道），
+   正文与保存冲突弹窗同口径：次级文本色 + 正文档字号，不再继承弹窗根的 lg 字号和主文本色 */
 .share-confirm {
   display: grid;
   gap: var(--app-sp-sm);
-  padding: var(--app-sp-sm) var(--app-dialog-gutter);
+  padding: var(--van-padding-xs) var(--app-dialog-gutter);
+  color: var(--van-text-color-2);
+  font-size: var(--van-font-size-md);
+  line-height: var(--van-line-height-md);
 }
 
+/* 位置标题与地址同一行：标题定宽不折，地址吃满剩余宽度后截断（完整值在 title 里） */
 .share-confirm-location {
+  align-items: baseline;
   display: flex;
-  flex-direction: column;
-  gap: 2px;
+  gap: var(--app-sp-sm);
   min-width: 0;
 }
 
+.share-confirm-location>span:first-child {
+  flex: none;
+  white-space: nowrap;
+}
+
+.share-confirm-location>.truncate {
+  flex: 1;
+  min-width: 0;
+}
+
+/* #footer 插槽会整个替换 Vant 的 .van-dialog__footer，读不到全局那条内边距，这里按同一口径补齐：
+   上 8、左右沟道、下 16，按钮才和全站弹窗落在同一位置 */
 .share-confirm-actions {
   display: flex;
   justify-content: flex-end;
   gap: var(--app-sp-sm);
-  padding: 0 var(--app-dialog-gutter) var(--app-sp-sm);
+  padding: var(--van-padding-xs) var(--app-dialog-gutter) var(--van-padding-md);
 }
 </style>

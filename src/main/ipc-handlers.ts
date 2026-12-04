@@ -233,41 +233,31 @@ ipcMain.handle(MAIN_API_CMD.OpenDevTools, (_, args?: any) => {
   getAppWindow()?.webContents.openDevTools({ mode: 'detach', activate: false })
 })
 
-// 配色只看应用主题（'system' 时才回落到系统），与 MainApp 创建窗口时同一口径；
-// 不透明底色 + 跟随主题的符号色，透明会让 Windows 退回系统主题，导致浅色页面上白图标、
-// 悬停高亮不可见
+// 配色只看应用主题（'system' 时才回落到系统），与 MainApp 创建窗口时同一口径；覆盖层底色是
+// 近乎全透明的固定值（见 constants），弹框遮罩直接透上来，这里只负责按遮罩强度决定符号色。
 let appTitleTheme: ('system' | 'light' | 'dark') = 'light'
-// 弹框遮罩的等效不透明度（0~1）。窗口控制按钮由系统画在网页之上，DOM 遮罩盖不住它，
-// 只能按这个强度把覆盖层底色一起压暗。遮罩有 0.3s 的淡入淡出，渲染层逐帧推连续值——
-// 首尾只翻一次布尔开关的话，按钮区会比页面早/晚半拍，看着就是恢复不同步。
+// 弹框遮罩的等效不透明度（0~1），由渲染层逐帧推过来。底色透明后按钮区自己会跟着遮罩变暗，
+// 这个值只用于判断黑图标什么时候该翻白；浅色主题下遮罩压到过半时，黑图标就糊进暗底了。
 let appTitleDim = 0
+// 上一次写进覆盖层的配色。遮罩淡入淡出期间渲染层每帧都会推送，DWM 那边每次调用都要重绘整条
+// 按钮区，所以只有在符号色真的变了才下发。
+let titleBarOverlayKey = ''
 
-// 把主题底色按遮罩强度往黑色压：0 是原色，1 是全黑
-function darken(hex: string, alpha: number) {
-  const value = parseInt(hex.slice(1), 16)
-  const k = 1 - Math.min(Math.max(alpha, 0), 1)
-  const rgb = [16, 8, 0].map(shift => Math.round(((value >> shift) & 0xff) * k))
-  return `#${rgb.map(channel => channel.toString(16).padStart(2, '0')).join('')}`
-}
-
-// 只刷覆盖层、不动窗口底色：遮罩过渡期间每帧都会调到这里
-function applyTitleBarOverlay(win: BrowserWindow, dark: boolean) {
+function applyTitleBarOverlay(win: BrowserWindow, dark: boolean, force = false) {
   if (os.platform() === 'darwin') return
   const base = dark ? TITLE_BAR_DARK : TITLE_BAR_LIGHT
-  if (appTitleDim <= 0.001) {
-    win.setTitleBarOverlay(base)
-    return
-  }
-  win.setTitleBarOverlay({
-    color: darken(base.color, appTitleDim),
-    // 压暗过半（浅色底约 #7b7b7b）才换白图标：更早换，淡入开头的白图标在浅底上看不见
-    symbolColor: appTitleDim > 0.5 ? '#ffffff' : base.symbolColor,
-  })
+  const symbolColor = !dark && appTitleDim > 0.45 ? '#ffffff' : base.symbolColor
+  const key = `${base.color}|${symbolColor}`
+  if (!force && key === titleBarOverlayKey) return
+  titleBarOverlayKey = key
+  win.setTitleBarOverlay({ color: base.color, symbolColor })
 }
 
 function applyTitleBarTheme(win: BrowserWindow, theme: ('system' | 'light' | 'dark')) {
   const dark = theme === 'dark' || (theme === 'system' && nativeTheme.shouldUseDarkColors)
-  applyTitleBarOverlay(win, dark)
+  // 主题切换后系统会异步重绘一次标题栏按钮，可能把刚写进去的配色盖回默认；这次重写必须真的
+  // 落到原生侧，不能因为配色没变就被上面的缓存挡掉。
+  applyTitleBarOverlay(win, dark, true)
   win.setBackgroundColor(dark ? '#1a1a1a' : '#f2f3f5')
 }
 

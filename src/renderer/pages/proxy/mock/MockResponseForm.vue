@@ -501,6 +501,9 @@ defineExpose({ focusField })
    压掉公共内边距靠站点 scoped 选择器的 (0,3,0)（类 + data-v）盖过 global.css 的 .icon-action (0,1,0)，
    机制同 MockMatchTab 的 .row-delete；盒型仍不会被挤扁——flex: none 也在 .icon-action 里。 */
 .tool-btn {
+  /* 裸图标没有自带字色，不显式给就一路继承到 body 的 UA 黑：浅色下看着正常，暗色压在 #1c1c1e 上等于消失。
+     这里按主文本档上色，与同排 .hint 的体积读数保持「动作比说明重」的层次。 */
+  color: var(--van-text-color);
   padding: 0;
   width: var(--van-cell-line-height);
   height: var(--van-cell-line-height);

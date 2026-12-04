@@ -12,7 +12,7 @@ import { useRecordDraft } from './useRecordDraft'
 import { useRecordList } from './useRecordList'
 import { useRuleSearch } from './useRuleSearch'
 
-export interface RuleMgrOptions {
+export interface RuleManagerOptions {
   /** 校验失败后的字段聚焦，由组件持有编辑器实例后回传 */
   focusField: (issue: { code: string; field?: string }) => void
   /** 列表滚动定位依赖组件里的列表 DOM，由组件回传 */
@@ -23,7 +23,7 @@ export interface RuleMgrOptions {
  * 规则管理器这一页的状态与动作：规则检索、当前规则、规则增删改与开关、导入导出入口。
  * 记录草稿与记录列表分别下沉到 useRecordDraft / useRecordList，这里只做它们的编排。
  */
-export function useRuleMgr(options: RuleMgrOptions) {
+export function useRuleManager(options: RuleManagerOptions) {
   const { t } = useI18n()
   const curRule = ref<ProxyMock.MockRule>(new ProxyMock.MockRule())
 

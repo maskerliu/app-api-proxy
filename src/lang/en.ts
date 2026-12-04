@@ -488,6 +488,7 @@ const en = {
         custom: 'Conditions were edited manually; switching to a preset regenerates them.'
       },
       diffEmpty: 'No condition changes',
+      confirmTitle: 'Switch match level to "{level}"?',
       diffAdd: 'Add conditions: {keys}',
       diffRemove: 'Remove conditions: {keys}',
       diffIgnore: 'Ignore keys: {keys}',

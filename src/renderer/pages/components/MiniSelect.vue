@@ -75,6 +75,7 @@ const selectedTag = computed(() => selected.value?.tag ?? '')
 
 // Vant 的 DropdownItem 把 toggle 暴露出来，自制选项行要点开后才收起面板
 const itemRef = ref<{ toggle: (show?: boolean) => void }>()
+let scrollRaf = 0
 
 function pick(value: string) {
   itemRef.value?.toggle(false)
@@ -111,6 +112,10 @@ function onOpen() {
   alignPopup()
   // overlay=false 时 Vant 不再用遮罩层捕获外部点击，弹层会一直挂在屏幕上，这里自己补上
   document.addEventListener('pointerdown', onDocPointerDown, true)
+  // Vant 只在挂载时解析一次滚动父级；设置页的 OverlayScrollbars 延迟初始化，
+  // 解析时真实滚动容器还没生成，监听落到了 window 上，内部 viewport 滚动时弹层不跟随。
+  // 这里改用 document 捕获阶段收全页的 scroll（任意滚动容器都会经过这条路径）
+  document.addEventListener('scroll', onDocScroll, { capture: true, passive: true })
 }
 
 // 触发条与 teleport 到 body 的弹层都不算「外部」，其余任何位置按下都收起
@@ -120,6 +125,35 @@ function onDocPointerDown(e: PointerEvent) {
   if (rootRef.value?.contains(target)) return
   if (popupEl()?.contains(target)) return
   itemRef.value?.toggle(false)
+}
+
+function onDocScroll() {
+  if (scrollRaf !== 0) return
+  scrollRaf = requestAnimationFrame(() => {
+    scrollRaf = 0
+    reanchorPopup()
+  })
+}
+
+// 滚动时只重锚位置，不重新量尺寸：宽度与内容高度不受滚动影响，
+// 复用打开时算好的宽度，避免再次量 max-content 造成抖动
+function reanchorPopup() {
+  const popup = popupEl()
+  const rect = barRect()
+  // 宽度是 alignPopup 首次量好后写上的；没有它说明这轮展开还没完成，先不插手
+  const width = popup == null ? NaN : parseFloat(popup.style.width)
+  if (popup == null || rect == null || popup.offsetHeight === 0 || !Number.isFinite(width) || width <= 0) return
+  const offset = props.align === 'end' ? rect.right - width : rect.left
+  popup.style.left = `${Math.max(4, Math.min(offset, window.innerWidth - width - 4))}px`
+  anchorPopup(popup)
+}
+
+function stopScrollTracking() {
+  document.removeEventListener('scroll', onDocScroll, { capture: true })
+  if (scrollRaf !== 0) {
+    cancelAnimationFrame(scrollRaf)
+    scrollRaf = 0
+  }
 }
 
 function onChange(value: string) {
@@ -186,7 +220,11 @@ function anchorPopup(popup: HTMLElement) {
   const rect = barRect()
   if (rect == null) return
   if (opensUp.value) {
-    popup.style.top = ''
+    // Vant 给向上弹留的是「top:0 + bottom 偏移」的固定裁剪窗，配合它自己 absolute 的内容贴底排列。
+    // 本组件把内容改成了 relative（要圆角裁剪与阴影），内容会从根节点顶部开始排，
+    // 而 top:0 让根节点一直拉到视口顶，弹层就贴到窗口顶部。置回 auto 后根节点高度只由内容决定，
+    // 底边才贴得住触发条上沿。
+    popup.style.top = 'auto'
     popup.style.bottom = `${window.innerHeight - rect.top}px`
   } else {
     popup.style.top = `${rect.bottom}px`
@@ -202,11 +240,15 @@ function onOpened() {
 
 function onClosing() {
   document.removeEventListener('pointerdown', onDocPointerDown, true)
+  stopScrollTracking()
   const popup = popupEl()
   if (popup != null) popup.style.overflow = 'hidden'
 }
 
-onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocPointerDown, true))
+onBeforeUnmount(() => {
+  document.removeEventListener('pointerdown', onDocPointerDown, true)
+  stopScrollTracking()
+})
 
 // teleport 后脱离原弹窗的层叠上下文，需要接着弹窗的 z-index 往上叠
 function stackingZ(el: HTMLElement) {
