@@ -42,6 +42,9 @@
               </span>
             </div>
           </template>
+          <template #right-icon>
+            <van-icon class="iconfont icon-arrow van-cell__right-icon" />
+          </template>
           <div class="timing-rows">
             <div v-for="row in timingView.rows" :key="row.key" class="timing-row">
               <span class="timing-row-label" :class="{ 'is-sub': row.sub }">{{ row.label }}</span>
@@ -56,6 +59,9 @@
 
     <van-collapse v-model="expandedHeaders" :border="false" class="header-collapse" @transitionend="syncResponseFill">
       <van-collapse-item name="requestHeader" :title="$t('proxy.requestHeader')">
+        <template #right-icon>
+          <van-icon class="iconfont icon-arrow van-cell__right-icon" />
+        </template>
         <div class="header-list">
           <div v-for="(item, idx) in requestHeaders" :key="`${item.key}-${idx}`" class="header-row">
             <span class="header-key" v-tip="item.key"><bdi>{{ item.key }}</bdi></span>
@@ -64,6 +70,9 @@
         </div>
       </van-collapse-item>
       <van-collapse-item name="responseHeader" :title="$t('proxy.responseHeader')">
+        <template #right-icon>
+          <van-icon class="iconfont icon-arrow van-cell__right-icon" />
+        </template>
         <div class="header-list">
           <div v-for="(item, idx) in responseHeaders" :key="`${item.key}-${idx}`" class="header-row">
             <span class="header-key" v-tip="item.key"><bdi>{{ item.key }}</bdi></span>
@@ -72,6 +81,9 @@
         </div>
       </van-collapse-item>
       <van-collapse-item v-if="requestParams.length > 0" name="requestParams" :title="$t('proxy.requestParams')">
+        <template #right-icon>
+          <van-icon class="iconfont icon-arrow van-cell__right-icon" />
+        </template>
         <div class="header-list">
           <div v-for="(item, idx) in requestParams" :key="`${item.key}-${idx}`" class="header-row">
             <span class="header-key" v-tip="item.key"><bdi>{{ item.key }}</bdi></span>

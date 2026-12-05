@@ -44,7 +44,7 @@
       <van-row class="share-actions actions-bar" align="center" justify="space-between" :wrap="false">
         <!-- 连通结果并进说明行最左：这句说的是这个位置刚刚答了，不单独占一行 -->
         <span v-if="linked" class="share-linked">
-          <van-icon name="passed" />
+          <van-icon class="iconfont icon-check" />
           <span>{{ $t('settings.share.checkOk') }}</span>
         </span>
         <span class="hint share-foot-note" v-tip="footNote">{{ footNote }}</span>

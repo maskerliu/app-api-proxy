@@ -17,7 +17,7 @@
         <div class="snap-url truncate" v-tip="source.url">{{ source.url }}</div>
         <div class="snap-arrow">
           <van-loading size="18" color="var(--van-primary-color)" v-if="showLoading" />
-          <van-icon v-else name="arrow" size="18" color="var(--van-text-color-3)" />
+          <van-icon v-else class="iconfont icon-arrow" size="18" color="var(--van-text-color-3)" />
         </div>
       </div>
       <div class="snap-meta-row">

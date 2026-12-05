@@ -18,6 +18,9 @@
               @click.stop="emit('delete', rule)" />
           </div>
         </template>
+        <template #right-icon>
+          <van-icon class="iconfont icon-arrow van-cell__right-icon" />
+        </template>
       </van-cell>
     </van-list>
   </OverlayScrollbarsComponent>

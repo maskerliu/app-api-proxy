@@ -25,7 +25,7 @@
           </div>
         </template>
         <template #right-icon>
-          <van-icon name="cross" class="icon-action record-action record-action--muted"
+          <van-icon class="iconfont icon-cancel icon-action record-action record-action--muted"
             @click.stop="emit('clear-draft')" />
         </template>
       </van-cell>
@@ -51,7 +51,7 @@
             </span>
             <van-tag v-if="row.warning" plain :type="warningTagType(row.warning.type)" class="record-warn"
               v-tip="warningTitle(row.record)">
-              <van-icon name="warning-o" />
+              <van-icon class="iconfont icon-warning" />
               {{ $t(warningLabelKey(row.warning.type)) }}
               <template v-if="row.warningExtra > 0">+{{ row.warningExtra }}</template>
             </van-tag>

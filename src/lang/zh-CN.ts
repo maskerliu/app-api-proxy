@@ -129,7 +129,7 @@ const zhCN = {
       // 由 `proxy.socket.errors.${code}` 拼出来查表。两个消费点都用 te() 兜底回落到 errorMessage/原始码，
       // 所以改错一边不会报错，只会静默丢掉这条中文说明。
       errors: {
-        'WS-E01': '目标地址缺失或无法解析：检查 x-mock-host 请求头或__mock_host参数，以及客户端配置的dataServer',
+        'WS-E01': '目标地址缺失或无法解析：检查 x-mock-host 请求头或__mock_host参数',
         'WS-E02': 'UID 未注册或已离线：确认x-mock-uid与在线客户端一致',
         'WS-E03': '目标协议不支持：仅支持 http/https/ws/wss',
         'WS-E04': '上游连接失败：目标地址不可达、端口未监听或被拒绝',
@@ -472,7 +472,7 @@ const zhCN = {
     },
     match: {
       // 记录级启用，与场景头部那枚开关不是一回事：说明要把两级分开说，否则用户打开场景会以为记录也开了
-      enabled: '启用此记录',
+      enabled: '启用记录',
       enabledHint: '关闭后该记录不参与匹配；场景开关只决定生效的场景',
       levelLabel: '匹配档位',
       level: {
@@ -498,7 +498,7 @@ const zhCN = {
       diffPath: 'Path匹配方式将改变',
       sourceMissing: '缺少录制URL，无法生成严格匹配条件',
       apply: '应用',
-      identity: '请求标识与排序',
+      identity: '请求标识',
       method: 'Method',
       host: 'Host',
       hostPlaceholder: '留空表示任意 Host，支持 *.example.com',
@@ -582,8 +582,8 @@ const zhCN = {
       testUrlRequired: '请输入请求URL',
       testFailed: '匹配测试失败',
       testNotEnabled: '未获得匹配结果，请确认规则已保存',
-      testHitUrl: '命中「{record}」',
-      testHitLevel: ' · {level}',
+      testHitUrl: '命中「{record}',
+      testHitLevel: '」· {level}',
       testIgnored: '已忽略参数：{keys}',
       testOrdering: '排序依据：{value}',
       ignored: '已忽略',

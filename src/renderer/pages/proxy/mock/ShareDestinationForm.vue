@@ -3,10 +3,10 @@
     <!-- 位置不再收在「选择位置」的展开入口后面：三通道单选与当前档的配置常驻铺开，
          改动经「保存并测试」落配置 -->
     <div class="share-location-config">
-      <van-cell class="share-config-kind" :border="false">
+      <van-cell class="share-config-kind">
         <template #title>
-          <span class="hint-label">{{ $t('settings.share.channelLabel') }}<van-icon name="info-o"
-            class="hint-icon" v-tip="$t('settings.share.scopeNote')" /></span>
+          <span class="hint-label">{{ $t('settings.share.channelLabel') }}<van-icon class="iconfont icon-info hint-icon"
+            v-tip="$t('settings.share.scopeNote')" /></span>
         </template>
         <template #right-icon>
           <van-radio-group :model-value="configKind" direction="horizontal" class="form-radios"
@@ -20,8 +20,8 @@
       <div v-if="configKind === 'dir'" class="share-config">
         <van-field class="share-dir-field hint-label-field" :model-value="dirDraft" :border="false" readonly input-align="right" :placeholder="$t('settings.share.noDir')">
           <template #label>
-            <span class="hint-label">{{ $t('settings.share.dirLabel') }}<van-icon name="info-o"
-              class="hint-icon" v-tip="$t('settings.share.dirNote')" /></span>
+            <span class="hint-label">{{ $t('settings.share.dirLabel') }}<van-icon class="iconfont icon-info hint-icon"
+              v-tip="$t('settings.share.dirNote')" /></span>
           </template>
           <template #button>
             <div class="share-dir-actions">
@@ -37,8 +37,8 @@
         <van-field :model-value="userDraft" @update:model-value="emit('update:userDraft', $event)" input-align="right" :label="$t('settings.share.webdavUserLabel')" :placeholder="userPlaceholder" />
         <van-field :model-value="secretDraft" @update:model-value="emit('update:secretDraft', $event)" class="hint-label-field" type="password" :border="false" input-align="right" :placeholder="$t('settings.share.webdavSecretSaved')">
           <template #label>
-            <span class="hint-label">{{ $t('settings.share.webdavSecretLabel') }}<van-icon name="info-o"
-              class="hint-icon" v-tip="$t('settings.share.webdavAppPassword') + '\n' + credNote" /></span>
+            <span class="hint-label">{{ $t('settings.share.webdavSecretLabel') }}<van-icon class="iconfont icon-info hint-icon"
+              v-tip="$t('settings.share.webdavAppPassword') + '\n' + credNote" /></span>
           </template>
         </van-field>
       </div>
@@ -69,8 +69,8 @@
         <van-field :model-value="accessKeyDraft" @update:model-value="emit('update:accessKeyDraft', $event)" input-align="right" :label="$t('settings.share.s3AccessKeyLabel')" :placeholder="accessKeyPlaceholder" />
         <van-field :model-value="s3SecretDraft" @update:model-value="emit('update:s3SecretDraft', $event)" class="hint-label-field" type="password" :border="false" input-align="right" :placeholder="$t('settings.share.s3SecretPlaceholder')">
           <template #label>
-            <span class="hint-label">{{ $t('settings.share.s3SecretLabel') }}<van-icon name="info-o"
-              class="hint-icon" v-tip="$t('settings.share.s3CredNote')" /></span>
+            <span class="hint-label">{{ $t('settings.share.s3SecretLabel') }}<van-icon class="iconfont icon-info hint-icon"
+              v-tip="$t('settings.share.s3CredNote')" /></span>
           </template>
         </van-field>
       </div>
@@ -198,7 +198,9 @@ function onS3PresetInput(value: string | number | boolean) {
 }
 
 .share-location {
-  padding: var(--app-sp-xs) 0 var(--app-sp-sm);
+  /* 位置类型行上方只留 cell 自己的内边距：它与下方分割线之间也只有这一档，
+     上下对称；再叠上边距会让它离上一行明显更远 */
+  padding: 0 0 var(--app-sp-sm);
 }
 
 /* 配置区就地展开在位置卡片下方：不再是整屏外壳，也不自带定高滚动。
@@ -206,7 +208,6 @@ function onS3PresetInput(value: string | number | boolean) {
 .share-location-config {
   display: flex;
   flex-direction: column;
-  padding-top: var(--app-sp-sm);
 }
 
 .share-config-actions {

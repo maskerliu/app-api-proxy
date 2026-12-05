@@ -181,7 +181,7 @@ export class MainServer {
     this.httpApp.use(cors(this.corsOpt))
 
     // 埋点客户端可能直接连代理端口而不经过 /_proxy；归类路径读设置里的「埋点请求地址」，
-    // 目标仍由 x-mock-host（或该 uid 的 dataServer）决定，正文由 ProxyService 自行读取
+    // 目标仍由 x-mock-host 决定，正文由 ProxyService 自行读取
     this.httpApp.use((req: Request, resp: Response, next: any) => {
       if (!this.proxyService.isStatRequest(req)) {
         next()

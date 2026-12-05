@@ -37,7 +37,12 @@
     <van-row class="miss-actions" justify="end" :wrap="false">
       <van-button size="small" plain type="primary" @click="onEdit">{{ $t('mock.miss.editRecord') }}</van-button>
       <van-button size="small" plain @click="onLoosen">{{ $t('mock.miss.loosen') }}</van-button>
-      <van-button size="small" plain @click="copyDiagnosis">{{ $t('mock.miss.copy') }}</van-button>
+      <van-button class="btn-icon-only" size="small" plain v-tip="$t('mock.miss.copy')"
+        :aria-label="$t('mock.miss.copy')" @click="copyDiagnosis">
+        <template #icon>
+          <van-icon class="iconfont icon-copy" />
+        </template>
+      </van-button>
     </van-row>
   </div>
 </template>

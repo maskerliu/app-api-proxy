@@ -122,14 +122,13 @@ export class ProxyService {
   }
 
   public getProxyConfig(uid: string): ProxyMock.ProxyConfig {
-    return this.proxyConfigs.get(uid) ?? { dataServer: null, status: false, delay: 0 }
+    return this.proxyConfigs.get(uid) ?? { status: false, delay: 0 }
   }
 
   public saveProxyConfig(uid: string, config: ProxyMock.ProxyConfig) {
     if (uid == null || config == null) return 'success'
     const uConfig = this.getProxyConfig(uid)
     if (config.delay != null) uConfig.delay = config.delay
-    if (config.dataServer != null) uConfig.dataServer = config.dataServer
     if (config.status != null) uConfig.status = config.status
     this.proxyConfigs.set(uid, uConfig)
     return 'success'
@@ -389,7 +388,7 @@ export class ProxyService {
 
       let upstreamReq: http.ClientRequest
       try {
-        const target = this.resolveTarget(req, uid)
+        const target = this.resolveTarget(req)
         const headers = this.buildUpstreamHeaders(req, rawBody, target.host)
         const transport = target.protocol === 'https:' ? https : http
         secure = target.protocol === 'https:'
@@ -666,10 +665,8 @@ export class ProxyService {
     return timings
   }
 
-  private resolveTarget(req: Request, uid: string | null) {
-    const proxyConfig = uid == null ? undefined : this.proxyConfigs.get(uid)
-    let base = pickHeader(req.headers, MOCK_HOST_HEADER)
-    if (proxyConfig?.status && proxyConfig.dataServer != null) base = proxyConfig.dataServer
+  private resolveTarget(req: Request) {
+    const base = pickHeader(req.headers, MOCK_HOST_HEADER)
     // 不能用代理自身的 host 兜底，否则会转发给自己，客户端只能拿到代理页面 404
     if (base == null || base.length === 0) throw new Error('missing x-mock-host header')
     // 裸 host（无协议）按原始逻辑走 http，不能沿用代理侧的 https
@@ -983,7 +980,7 @@ export class ProxyService {
 
       let upstreamReq: http.ClientRequest
       try {
-        const target = this.resolveTarget(req, uid ?? '')
+        const target = this.resolveTarget(req)
         const headers = this.buildUpstreamHeaders(req, rawBody, target.host)
         const transport = target.protocol === 'https:' ? https : http
         upstreamReq = transport.request({

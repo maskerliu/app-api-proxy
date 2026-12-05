@@ -14,8 +14,8 @@
       :placeholder="$t('settings.share.urlPlaceholder')"
       :error-message="urlInsecure ? $t('settings.share.urlInsecure') : ''" @keyup.enter="emit('readUrl')">
       <template #label>
-        <span class="hint-label">{{ $t('mock.import.sourceUrl') }}<van-icon name="info-o"
-          class="hint-icon" v-tip="$t('settings.share.urlImportNote')" /></span>
+        <span class="hint-label">{{ $t('mock.import.sourceUrl') }}<van-icon class="iconfont icon-info hint-icon"
+          v-tip="$t('settings.share.urlImportNote')" /></span>
       </template>
       <template #button>
         <van-button size="small" plain type="primary" :disabled="busy || urlDraft.trim() === ''" @click="emit('readUrl')">

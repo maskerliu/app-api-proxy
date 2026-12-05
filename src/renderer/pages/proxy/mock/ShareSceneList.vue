@@ -1,7 +1,7 @@
 <template>
   <div v-if="hasManifest" class="share-scenes">
+    <span class="share-head-label">{{ $t('settings.share.scenesLabel') }}</span>
     <div class="share-scenes-head">
-      <span class="share-head-label">{{ $t('settings.share.scenesLabel') }}</span>
       <!-- 全选与清空合成一枚裸图标开关：字形与下方场景复选框同尺寸，左缘与复选框同一条竖线 -->
       <van-icon class="iconfont icon-select-all icon-action share-select-all"
         :class="{ 'is-all': allSelected, 'is-disabled': busy || overview == null }"
@@ -88,10 +88,14 @@ const emit = defineEmits<{
   position: relative;
   box-sizing: border-box;
   display: grid;
-  grid-template-columns: var(--van-field-label-width) minmax(0, 1fr);
+  /* 标题列按文案实际宽度收，场景清单不再被整条表单标签沟道推到很右边 */
+  grid-template-columns: max-content minmax(0, 1fr);
   column-gap: var(--van-padding-sm);
   font-size: var(--van-font-size-md);
-  padding: var(--app-sp-xs) var(--van-padding-sm) var(--app-sp-sm);
+  /* 与上方备份位置表单拉开一档，场景卡片不贴着上一行的分割线 */
+  margin-top: var(--app-sp-sm);
+  /* 底部多留一档：列表滚到末尾时，最后一条与圆角框之间有余量，不会被裁掉 */
+  padding: var(--app-sp-xs) var(--van-padding-sm) var(--app-sp-md);
   border: 0;
   border-radius: var(--van-radius-md);
 }
@@ -111,21 +115,15 @@ const emit = defineEmits<{
   content: '';
 }
 
-/* 标题行横跨两列：标签占表单那条标签沟道，摘要紧跟着它排在值列。
-   早先这一行整块住在第 1 列（标签列），30 来字的摘要被 6.2em 宽挤成三行，还把下方的场景列表压到只剩一行。 */
+/* 标题行只占值列：标签单独落在第 1 列，行高由右侧工具行撑开 */
 .share-scenes-head {
-  grid-column: 1 / -1;
+  grid-column: 2;
   align-items: center;
   display: flex;
   gap: var(--van-padding-sm);
   padding: var(--van-cell-vertical-padding) 0;
   line-height: var(--van-cell-line-height);
-}
-
-.share-scenes-head .share-head-label {
-  flex: none;
-  width: var(--van-field-label-width);
-  text-align: left;
+  min-width: 0;
 }
 
 .share-scenes-head .hint {
@@ -133,6 +131,7 @@ const emit = defineEmits<{
 }
 
 .share-head-label {
+  align-self: center;
   display: block;
   text-align: left;
 }

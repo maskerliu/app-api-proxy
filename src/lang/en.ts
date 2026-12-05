@@ -129,7 +129,7 @@ const en = {
       // 由 `proxy.socket.errors.${code}` 拼出来查表。两个消费点都用 te() 兜底回落到 errorMessage/原始码，
       // 所以改错一边不会报错，只会静默丢掉这条已翻译的说明。
       errors: {
-        'WS-E01': 'Missing or invalid target: check the x-mock-host header or __mock_host param, and the client dataServer',
+        'WS-E01': 'Missing or invalid target: check the x-mock-host header or __mock_host param',
         'WS-E02': 'Unknown or offline UID: make sure x-mock-uid matches a connected client',
         'WS-E03': 'Unsupported target protocol: only http / https / ws / wss are allowed',
         'WS-E04': 'Upstream connect failed: target unreachable, port closed or connection refused',
@@ -498,7 +498,7 @@ const en = {
       diffPath: 'Path matching mode will change',
       sourceMissing: 'No recorded URL; strict conditions cannot be generated',
       apply: 'Apply',
-      identity: 'Request Identity & Ordering',
+      identity: 'Request Identity',
       method: 'Method',
       host: 'Host',
       hostPlaceholder: 'Empty means any host; supports *.example.com',

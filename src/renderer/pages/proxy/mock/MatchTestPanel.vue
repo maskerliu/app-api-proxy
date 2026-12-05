@@ -11,7 +11,7 @@
       <van-button size="mini" type="primary" class="match-mini-button" :loading="testing" @click="runTest">
         {{ $t('mock.match.testRun') }}
       </van-button>
-      <van-icon name="replay" class="icon-action action-glyph" v-tip="$t('mock.match.testSeed')" @click="seedTest" />
+      <van-icon class="iconfont icon-refresh icon-action action-glyph" v-tip="$t('mock.match.testSeed')" @click="seedTest" />
     </van-row>
     <!-- 只有 POST 才展示请求体：其余方法按空正文测试，隐藏的输入不会偷偷参与判定 -->
     <van-field v-if="testMethod === 'POST'" v-model="testBody" type="textarea" rows="2" autosize

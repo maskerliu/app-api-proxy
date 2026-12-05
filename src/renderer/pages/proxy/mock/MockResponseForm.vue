@@ -14,7 +14,7 @@
     <van-collapse v-model="expandedSections" :border="false" class="header-collapse" @transitionend="syncBodyFill">
       <van-collapse-item name="headers" :title="$t('mock.editor.headers')">
         <template #right-icon>
-          <van-icon name="plus" class="icon-action action-glyph action-glyph--primary"
+          <van-icon class="iconfont icon-plus icon-action action-glyph action-glyph--primary"
             @click.stop="addHeader" />
         </template>
         <div ref="headerList" class="field-list">
@@ -23,7 +23,7 @@
               @update:model-value="applyHeaders" />
             <van-field class="field-value" v-model="row.value" :placeholder="$t('mock.editor.headerValue')"
               @update:model-value="applyHeaders" />
-            <van-icon name="cross" class="icon-action row-delete" @click="removeHeader(idx)" />
+            <van-icon class="iconfont icon-cancel icon-action row-delete" @click="removeHeader(idx)" />
           </van-row>
           <div v-if="headerRows.length === 0" class="empty-tip hint">{{ $t('mock.editor.noHeaders') }}</div>
         </div>

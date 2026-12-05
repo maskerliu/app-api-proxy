@@ -14,7 +14,6 @@ export namespace ProxyMock {
   export const RECORD_BODY_LIMIT = 1024 * 1024
 
   export type ProxyConfig = {
-    dataServer: string | null, // 数据代理服务器，可以指向开发自己的；未配置时为 null
     status: boolean,
     delay: number
   }

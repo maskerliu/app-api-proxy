@@ -38,7 +38,7 @@ const pushService = {
   broadcastProxyMessage: (record: ProxyMock.SocketRecord) => { broadcasted.push(record) },
 }
 const proxyService = {
-  getProxyConfig: (_uid: string) => ({ status: false, delay: 0, dataServer: '' }),
+  getProxyConfig: (_uid: string) => ({ status: false, delay: 0 }),
 }
 
 const lab = startLabServer({ port: 0, host: '127.0.0.1', silent: true })

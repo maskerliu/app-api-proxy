@@ -2,7 +2,7 @@
   <!-- 跳过 Vant touch 模拟：合成 touch 事件会被 Ace 的移动端处理器当成触摸，
        长按选词、拖动变滚动，导致鼠标拖选失效 -->
   <div data-no-touch-simulate class="ace-editor-wrapper" :class="maxLines || fill ? null : 'ace-editor'">
-    <van-icon v-if="searchable && !searchVisible" name="search" class="ace-search-toggle" v-tip="$t('common.searchTip')"
+    <van-icon v-if="searchable && !searchVisible" class="iconfont icon-search ace-search-toggle" v-tip="$t('common.searchTip')"
       @click="openSearch" />
     <!-- ace.edit 会清空容器子节点，悬浮控件必须放在编辑器容器外层 -->
     <div ref="aceEditor" class="ace-editor-inner"></div>

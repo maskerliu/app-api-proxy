@@ -43,22 +43,29 @@
           v-tip="delayHint" @change="onPresetChange" />
       </van-row>
       <van-row v-if="showCustomDelay" class="proxy-delay-custom" align="center" :wrap="false">
-        <span class="delay-label">{{ $t('proxy.delay') }}</span>
         <van-field ref="delayField" v-model="proxyDelay" type="digit" class="delay-input" maxlength="5"
-          :placeholder="$t('proxy.delayPlaceholder')" @keyup.enter="applyDelay">
-          <template #extra><span class="delay-unit">ms</span></template>
+          label-width="auto" :placeholder="$t('proxy.delayPlaceholder')" @keyup.enter="applyDelay">
+          <template #label><span class="delay-label">{{ $t('proxy.delay') }}</span></template>
+          <template #right-icon>
+            <span class="delay-actions">
+              <span class="delay-unit">ms</span>
+              <span v-if="delayDirty" class="delay-dirty" v-tip="$t('proxy.delayPending')"></span>
+              <van-loading v-if="delaySaving" type="spinner" size="var(--app-glyph-size)"
+                color="var(--van-primary-color)" />
+              <van-icon v-else class="iconfont icon-check icon-action action-glyph"
+                :class="delayDirty ? 'action-glyph--primary' : 'action-glyph--disabled'"
+                v-tip="$t('proxy.delayApply')" @click="delayDirty && !delaySaving && applyDelay()" />
+              <van-icon class="iconfont icon-cancel icon-action action-glyph" v-tip="$t('proxy.delayClose')"
+                @click="closeCustomDelay" />
+            </span>
+          </template>
         </van-field>
-        <span v-if="delayDirty" class="delay-dirty" v-tip="$t('proxy.delayPending')"></span>
-        <van-button class="delay-apply" size="mini" :loading="delaySaving" :disabled="!delayDirty"
-          @click="applyDelay">{{
-            $t('proxy.delayApply') }}</van-button>
-        <van-button class="btn-icon-only delay-close" size="mini" plain v-tip="$t('proxy.delayClose')"
-          @click="closeCustomDelay">
-          <van-icon name="cross" />
-        </van-button>
       </van-row>
       <van-search v-model="recordStore.filterKeyword" show-action class="record-search"
         :placeholder="$t('common.searchPlaceholder')">
+        <template #left-icon>
+          <van-icon class="iconfont icon-search" size="var(--van-font-size-md)" />
+        </template>
         <template #action>
           <van-icon class="iconfont icon-remove action-icon" @click="recordStore.clearRecords" />
         </template>
@@ -88,7 +95,7 @@
         v-else />
     </OverlayScrollbarsComponent>
 
-    <van-popup v-model:show="showPopup" position="left" close-icon="close" @closed="onPopupClosed">
+    <van-popup v-model:show="showPopup" position="left" @closed="onPopupClosed">
       <mock-rule-mgr v-if="showMockRuleMgr" />
       <settings v-if="showSettings" />
     </van-popup>
@@ -737,9 +744,15 @@ async function copyRegisterUrl() {
 }
 
 .proxy-delay-custom .delay-label {
-  flex: none;
   color: var(--van-text-color-2);
   font-size: var(--van-font-size-sm);
+  white-space: nowrap;
+}
+
+/* 标签收进框内后按内容取宽，不再吃 Vant 默认的 6.2em */
+.proxy-delay-custom .delay-input .van-field__label {
+  width: auto;
+  margin-right: var(--app-sp-sm);
 }
 
 .proxy-delay-custom .delay-input {
@@ -792,18 +805,17 @@ async function copyRegisterUrl() {
   background: var(--van-warning-color);
 }
 
-.proxy-delay-custom .delay-apply {
-  flex: none;
-  height: var(--app-control-height);
-  box-sizing: border-box;
-  padding: 0 var(--app-sp-xl);
-  font-size: var(--van-font-size-sm);
+/* 未应用点与两枚裸图标都收进输入框右侧，共用一套 .icon-action 尺寸 */
+.proxy-delay-custom .delay-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--app-sp-xs);
+  margin-left: var(--app-sp-sm);
 }
 
-/* 关闭按钮复用 .btn-icon-only 的方形尺寸，与「应用」等高 */
-.proxy-delay-custom .delay-close {
-  flex: none;
-  color: var(--van-text-color-3);
+/* Vant 在字段右侧把图标改成 display:block 并继承 24px 行高，会把 28px 的动作方格顶出框高被裁掉，这里收回字形行高 */
+.proxy-delay-custom .delay-actions .van-icon {
+  line-height: 1;
 }
 
 .record-search {

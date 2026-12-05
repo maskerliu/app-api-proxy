@@ -3,29 +3,27 @@
     :class="[`mini-select--font-${fontSize}`, { 'is-disabled': disabled, 'mini-select--up': opensUp, 'mini-select--tagged': hasTag }]"
     @pointerdown="prepareDirection">
     <van-dropdown-menu :overlay="false" :duration="0.15" :direction="opensUp ? 'up' : 'down'">
-      <van-dropdown-item ref="itemRef" :model-value="modelValue" :options="hasTag ? [] : columns" :disabled="disabled"
+      <van-dropdown-item ref="itemRef" :model-value="modelValue" :options="[]" :disabled="disabled"
         :title="selectedText == null ? placeholder : undefined" class="mini-select-popup"
         :class="[`mini-select-popup--font-${fontSize}`, { 'mini-select-popup--tagged': hasTag }]" teleport="body"
         :data-mini-select="popupId" @change="onChange" @open="onOpen" @opened="onOpened" @close="onClosing">
-        <!-- 带 tag 时触发条与选项行都由本组件排版：正文段交给省略号收缩，末尾标签固定不参与截断 -->
-        <template v-if="hasTag" #title>
+        <!-- 选项行统一由本组件排版：正文段交给省略号收缩，末尾标签固定不参与截断，勾选改用图标字体 -->
+        <template #title>
           <span class="mini-select-text truncate">{{ selectedText ?? placeholder }}</span>
           <span v-if="selectedTag" class="mini-select-tag">{{ selectedTag }}</span>
         </template>
-        <template v-if="hasTag">
-          <van-cell v-for="it in options" :key="it.value"
-            class="van-dropdown-item__option van-haptics-feedback"
-            :class="{ 'van-dropdown-item__option--active': it.value === modelValue }" role="menuitem" clickable
-            :tabindex="it.value === modelValue ? 0 : -1" @click="pick(it.value)">
-            <template #title>
-              <span class="mini-select-text truncate">{{ it.label }}</span>
-              <span v-if="it.tag" class="mini-select-tag">{{ it.tag }}</span>
-            </template>
-            <template #value>
-              <van-icon v-if="it.value === modelValue" class="van-dropdown-item__icon" name="success" />
-            </template>
-          </van-cell>
-        </template>
+        <van-cell v-for="it in options" :key="it.value"
+          class="van-dropdown-item__option van-haptics-feedback"
+          :class="{ 'van-dropdown-item__option--active': it.value === modelValue }" role="menuitem" clickable
+          :tabindex="it.value === modelValue ? 0 : -1" @click="pick(it.value)">
+          <template #title>
+            <span class="mini-select-text truncate">{{ it.label }}</span>
+            <span v-if="it.tag" class="mini-select-tag">{{ it.tag }}</span>
+          </template>
+          <template #value>
+            <van-icon v-if="it.value === modelValue" class="iconfont icon-check van-dropdown-item__icon" />
+          </template>
+        </van-cell>
       </van-dropdown-item>
     </van-dropdown-menu>
   </div>
@@ -393,6 +391,13 @@ function stackingZ(el: HTMLElement) {
 :global(.mini-select-popup .van-dropdown-item__option) {
   padding: calc(var(--mini-select-font-size) * 0.5) calc(var(--mini-select-font-size) * 0.8);
   line-height: calc(var(--mini-select-font-size) * 1.8);
+}
+
+/* 勾选列不参与 flex 分配：Vant 的 __value 是 flex:1，长文案会把它的宽度压到 0，
+   勾选图标随之被 overflow:hidden 裁掉。这里按内容固定宽度，正文列再用省略号让出这段空间 */
+:global(.mini-select-popup .van-dropdown-item__option .van-cell__value) {
+  flex: none;
+  margin-left: calc(var(--mini-select-font-size) * 0.6);
 }
 
 :global(.mini-select-popup .van-dropdown-item__option .van-cell__title) {

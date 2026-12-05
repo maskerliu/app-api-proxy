@@ -4,14 +4,22 @@
     <div label-align="right" colon :style="{ paddingTop: isWeb ? '0' : 'calc(10px + var(--app-sp-md))' }">
       <sys-info />
       <van-cell-group inset :title="$t('settings.help.title')">
-        <van-field :label="$t('settings.help.onboarding')" is-link readonly @click="open('/onboarding')">
+        <van-field class="settings-nav-field" :label="$t('settings.help.onboarding')" is-link readonly
+          @click="open('/onboarding')">
           <template #left-icon>
             <van-icon class="iconfont icon-help setting-cell-icon" />
           </template>
+          <template #right-icon>
+            <van-icon class="iconfont icon-arrow settings-nav-arrow" />
+          </template>
         </van-field>
-        <van-field :label="$t('settings.help.diagnostic')" is-link readonly @click="open('/diagnostic')">
+        <van-field class="settings-nav-field" :label="$t('settings.help.diagnostic')" is-link readonly
+          @click="open('/diagnostic')">
           <template #left-icon>
             <van-icon class="iconfont icon-diagnostic setting-cell-icon" />
+          </template>
+          <template #right-icon>
+            <van-icon class="iconfont icon-arrow settings-nav-arrow" />
           </template>
         </van-field>
       </van-cell-group>
@@ -67,5 +75,21 @@ function open(path: string) {
 .settings :deep(.van-cell:after) {
   left: var(--van-padding-md);
   right: var(--van-padding-md);
+}
+
+/* is-link 行尾箭头由 Vant Cell 内部绘制，这里隐去原生箭头，改由字段右侧图标槽渲染图标字体；
+   槽的负边距归零，让图标右缘与原箭头落在同一位置 */
+.settings-nav-field :deep(.van-cell__right-icon) {
+  display: none;
+}
+
+.settings-nav-field :deep(.van-field__right-icon) {
+  margin-right: 0;
+  padding-right: 0;
+}
+
+.settings-nav-field :deep(.settings-nav-arrow) {
+  font-size: var(--app-glyph-size);
+  color: var(--van-cell-right-icon-color);
 }
 </style>

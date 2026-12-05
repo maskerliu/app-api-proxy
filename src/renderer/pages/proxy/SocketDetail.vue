@@ -6,11 +6,8 @@
           <div class="socket-url" v-tip="socket.url">{{ socket.url }}</div>
         </template>
         <template #right-icon>
-          <van-button class="btn-icon-only" plain size="small" type="primary" @click="copyText(socket.url)">
-            <template #icon>
-              <van-icon class="iconfont icon-copy" />
-            </template>
-          </van-button>
+          <van-icon class="iconfont icon-copy icon-action action-glyph action-glyph--primary"
+            @click="copyText(socket.url)" />
         </template>
       </van-cell>
       <van-row align="center" class="socket-stats">
@@ -35,6 +32,9 @@
     <van-collapse v-model="expandedHeaders" :border="false" class="header-collapse">
       <van-collapse-item v-for="group in headerGroups" :key="group.name" :name="group.name" :title="group.title"
         :value="String(group.items.length)">
+        <template #right-icon>
+          <van-icon class="iconfont icon-arrow van-cell__right-icon" />
+        </template>
         <div class="header-list">
           <div v-for="(item, idx) in group.items" :key="`${group.name}-${item.key}-${idx}`" class="header-row">
             <span class="header-key" v-tip="item.key"><bdi>{{ item.key }}</bdi></span>
@@ -51,7 +51,7 @@
           <van-radio v-for="item in directionOptions" :key="item.value" :name="item.value">{{ item.label }}</van-radio>
         </van-radio-group>
         <mini-select class="category-select" :model-value="category" :options="categoryOptions" font-size="sm"
-          @update:model-value="onCategoryChange" />
+          align="end" @update:model-value="onCategoryChange" />
         <van-field v-model="keyword" class="control-field msg-search" clearable
           :placeholder="$t('proxy.socket.searchPlaceholder')" />
         <span class="msg-count num">{{ filteredFrames.length }} / {{ frames.length }}</span>
@@ -75,9 +75,8 @@
                 <span class="meta-item" v-tip="`${selectedFrame.at} ms`">{{
                   formatFrameOffset(selectedFrame.at) }}</span>
               </van-row>
-              <van-button size="mini" plain type="primary" @click="copyText(frameText)">
-                {{ $t('common.copy') }}
-              </van-button>
+              <van-icon class="iconfont icon-copy icon-action action-glyph action-glyph--primary"
+                v-tip="$t('common.copy')" :aria-label="$t('common.copy')" @click="copyText(frameText)" />
             </template>
           </van-row>
           <van-row v-if="selectedFrame == null" align="center" justify="center" class="msg-detail-empty hint">
@@ -91,11 +90,13 @@
         </div>
       </van-row>
 
-      <van-button v-if="missed > 0" size="mini" plain type="primary" class="msg-new-frames" @click="scrollToBottom">
+      <van-button v-if="missed > 0" size="mini" plain type="primary" class="msg-new-frames"
+        v-tip="$t('proxy.socket.newFrames', { count: missed })"
+        :aria-label="$t('proxy.socket.newFrames', { count: missed })" @click="scrollToBottom">
         <template #icon>
-          <van-icon name="arrow-down" />
+          <van-icon class="iconfont icon-arrow-down" />
         </template>
-        {{ $t('proxy.socket.newFrames', { count: missed }) }}
+        {{ missed }}
       </van-button>
     </div>
   </div>

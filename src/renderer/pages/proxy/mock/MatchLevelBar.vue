@@ -7,15 +7,21 @@
         @update:model-value="toggleEnabled" />
     </van-row>
 
-    <van-row class="level-bar" align="center">
-      <span class="bar-label">{{ $t('mock.match.levelLabel') }}</span>
-      <van-radio-group :model-value="currentLevel" direction="horizontal" class="level-chips"
-        @update:model-value="onLevelClick">
-        <van-radio v-for="level in levels" :key="level" :name="level">{{ $t(`mock.match.level.${level}`)
-          }}</van-radio>
-      </van-radio-group>
-    </van-row>
-    <p class="level-hint hint">{{ $t(`mock.match.levelHint.${currentLevel}`) }}</p>
+    <!-- 记录关闭后，卡内其余操作（档位、优先级）一起停用；开关本身留在外面，是唯一的恢复入口 -->
+    <div class="level-body" :class="{ 'is-disabled': !enabled }" :inert="!enabled">
+      <van-row class="level-bar" align="center" :wrap="false">
+        <span class="bar-label">{{ $t('mock.match.levelLabel') }}</span>
+        <span class="level-hint hint truncate"
+          v-tip="$t(`mock.match.levelHint.${currentLevel}`)">{{ $t(`mock.match.levelHint.${currentLevel}`) }}</span>
+        <van-radio-group :model-value="currentLevel" direction="horizontal" class="level-chips"
+          @update:model-value="onLevelClick">
+          <van-radio v-for="level in levels" :key="level" :name="level">{{ $t(`mock.match.level.${level}`)
+            }}</van-radio>
+        </van-radio-group>
+      </van-row>
+      <!-- 档位卡内的追加行（优先级）：由父组件插槽注入，状态与校验留在父作用域 -->
+      <slot />
+    </div>
   </div>
 
   <!-- 切档的二次确认原先是一行内嵌预览条，与档位卡挤在同一条阅读流里，说明和按钮抢宽度；
@@ -79,16 +85,15 @@ watch(confirmVisible, value => {
 </script>
 
 <style scoped>
-/* 启用行的标签与档位行的标签共用同一档正文（text-2 + md） */
+/* 启用行的标签与档位行的标签共用同一档正文（text-2 + md），并共用同一列宽：
+   以「启用此记录」五字定宽，档位标题不换行、后面的说明从同一竖线起笔 */
 .bar-label,
 .row-label {
   color: var(--van-text-color-2);
   font-size: var(--van-font-size-md);
-}
-
-.row-label {
   flex: none;
-  min-width: calc(var(--van-font-size-md) * 3.7);
+  min-width: calc(var(--van-font-size-md) * 5);
+  white-space: nowrap;
 }
 
 /* 两行同卡之后，档位行的上距从跨卡的 sp-lg 收到 sp-md：启用与档位读成一组「这条记录怎么用」，
@@ -99,14 +104,33 @@ watch(confirmVisible, value => {
   margin-top: var(--app-sp-md);
 }
 
+/* 记录关闭时档位与优先级整块置灰：inert 已拦住点击与焦点，这里只补视觉提示 */
+.level-body.is-disabled {
+  opacity: .55;
+}
+
 .level-chips {
   display: flex;
   gap: var(--app-sp-md);
-  flex-wrap: wrap;
+  /* 档位组整组不换行也不再被挤压：空间不够时让左侧说明先收（省略号），
+     档位始终排在同一行，右缘仍钉在行尾 */
+  flex: none;
+  flex-wrap: nowrap;
+  margin-left: auto;
+  justify-content: flex-end;
 }
 
+/* Vant 给每个横向单选项都带右外边距（含最后一枚），会把整组的视觉右缘往左缩一截，
+   与本组 gap 叠成双倍间距；这里统一去掉，间距只由 gap 决定 */
+.level-chips :deep(.van-radio) {
+  margin-right: 0;
+}
+
+/* 说明与档位同行排在标签之后：可收缩，放不下时打点收尾（全文走 v-tip），不把单选组挤走 */
 .level-hint {
-  margin: var(--app-sp-sm) 0 0;
+  flex: 0 1 auto;
+  min-width: 0;
+  margin: 0;
 }
 
 .switch-row {
@@ -136,8 +160,8 @@ watch(confirmVisible, value => {
 /* 同一条右缘竖线：Query 那一块三行的控制件（主开关、允许额外参数、多值语义）与「启用此记录」行的开关。
    两元素的行走模板上的 justify="space-between"，带说明的三元素行 space-between 会把说明推到正中、
    开关停在行中间，所以那一类行连同单选组都由这里钉住（说明文字一律留在控制件左侧）。
-   选择器只列这两处、不放宽成 .section-card > .switch-row：请求标识卡的优先级开关同样挂 .switch-row，
-   但它裹在 .switch-col 里与 Method / Path 的下拉同列，被这条推到行尾就毁掉那三行的列对齐。 */
+   选择器只列这两处、不放宽成 .section-card > .switch-row：卡里由父组件插槽注入的优先级行也挂 .switch-row，
+   行内边距归父组件自己管，放宽会把两边的节奏绑定在一起。 */
 .enabled-row>.van-switch {
   margin-left: auto;
 }

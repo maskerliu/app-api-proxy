@@ -116,7 +116,6 @@ export interface LocalServerConfig {
   apiDefineServer?: string // API定义服务地址
   statRequestUrl?: string // 埋点请求地址：按路径判定哪些请求算埋点上报
   statRuleServer?: string // 埋点规则服务地址
-  dataServer?: string // 流量代理服务地址
   status?: boolean // 流量代理服务是否开启
   mqttBroker?: string // MQTT Broker地址
 

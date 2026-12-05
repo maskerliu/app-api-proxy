@@ -40,7 +40,7 @@
           </div>
         </template>
         <template #button>
-          <van-button class="btn-icon-only" size="small" type="primary" icon="play" @click="onHlsClick" :loading="playerLoading">
+          <van-button class="btn-icon-only" size="small" type="primary" @click="onHlsClick" :loading="playerLoading">
             <template #icon>
               <van-icon class="iconfont" :class="playerStatus ? 'icon-player-pause' : 'icon-player-play'"
                 style="color: var(--van-gray-8)" />

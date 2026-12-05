@@ -139,20 +139,11 @@ describe('resolveTargetUrl', () => {
       'ws://api.example.com:8080/ws')
   })
 
-  it('启用 dataServer 时覆盖目标地址并带出延迟', () => {
+  it('延迟配置原样带出', () => {
     const parsed = parseProxyRequest(request('/_proxy/ws?x=1'))
-    const target = resolveTargetUrl({ ...parsed, mockHost: 'origin.example.com' },
-      { status: true, dataServer: 'https://mock.example.com/base', delay: 30 })
-    assert.equal(target.url, 'wss://mock.example.com/base/ws?x=1')
+    const target = resolveTargetUrl({ ...parsed, mockHost: 'origin.example.com' }, { delay: 30 })
+    assert.equal(target.url, 'ws://origin.example.com/ws?x=1')
     assert.equal(target.delay, 30)
-  })
-
-  it('dataServer 未启用时忽略覆盖', () => {
-    const parsed = parseProxyRequest(request('/_proxy/ws'))
-    const target = resolveTargetUrl({ ...parsed, mockHost: 'origin.example.com' },
-      { status: false, dataServer: 'https://mock.example.com' })
-    assert.equal(target.url, 'ws://origin.example.com/ws')
-    assert.equal(target.delay, 0)
   })
 
   it('缺少或非法目标返回 WS-E01，协议不支持返回 WS-E03', () => {

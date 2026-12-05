@@ -53,7 +53,6 @@ export class CommonService {
       apiDefineServer: config.apiDefineServer,
       statRequestUrl: config.statRequestUrl ?? DEFAULT_STAT_REQUEST_URL,
       statRuleServer: config.statRuleServer ?? DEFAULT_STAT_RULE_SERVER,
-      dataServer: config.dataServer,
       status: config.status,
       protocol: config.protocol ? config.protocol : DEFAULT_PROTOCOL,
       ip: ips[0]?.address ?? '127.0.0.1',
@@ -126,7 +125,6 @@ export class CommonService {
     this.proxyService.setStatRequestUrl(this.serverConfig.statRequestUrl)
     this.serverConfig.statRuleServer = config.statRuleServer
     this.proxyService.setStatRuleServer(this.serverConfig.statRuleServer)
-    this.serverConfig.dataServer = config.dataServer
     this.serverConfig.status = config.status
     this.serverConfig.domain = config.domain
     this.serverConfig.port = validPort ? port : DEFAULT_PORT

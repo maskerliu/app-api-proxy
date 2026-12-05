@@ -38,7 +38,7 @@
           </van-row>
         </template>
         <template #right-icon>
-          <van-icon name="plus" class="icon-action action-glyph action-glyph--primary"
+          <van-icon class="iconfont icon-plus icon-action action-glyph action-glyph--primary"
             v-tip="$t('mock.match.addCondition')" @click.stop="onAddCondition" />
         </template>
         <div v-if="conditionRows.length === 0" class="empty-tip hint">{{ $t('mock.match.conditionEmpty') }}</div>
@@ -57,7 +57,7 @@
             :disabled="!needsValue(row)"
             :placeholder="$t(needsValue(row) ? 'mock.match.conditionValue' : 'mock.match.conditionValueSkip')"
             @update:model-value="onValueUpdate(row, $event)" />
-          <van-icon name="cross" class="icon-action row-delete" @click="removeRow(row)" />
+          <van-icon class="iconfont icon-cancel icon-action row-delete" @click="removeRow(row)" />
         </van-row>
         <van-row v-if="querySuggestions.length > 0" class="suggest-row" align="center">
           <span class="hint">{{ $t('mock.match.querySuggest') }}</span>
@@ -292,8 +292,8 @@ function onValueUpdate(row: ConditionRow, value: string) {
 /* 同一条右缘竖线：Query 那一块三行的控制件（主开关、允许额外参数、多值语义）与「启用此记录」行的开关。
    两元素的行走模板上的 justify="space-between"，带说明的三元素行 space-between 会把说明推到正中、
    开关停在行中间，所以那一类行连同单选组都由这里钉住（说明文字一律留在控制件左侧）。
-   选择器只列这两处、不放宽成 .section-card > .switch-row：请求标识卡的优先级开关同样挂 .switch-row，
-   但它裹在 .switch-col 里与 Method / Path 的下拉同列，被这条推到行尾就毁掉那三行的列对齐。 */
+   选择器只列这两处、不放宽成 .section-card > .switch-row：卡里其余开关行各有自己的内边距节奏，
+   放宽会把它们一并清零。 */
 .sub-block .switch-row>.van-switch,
 .sub-block .switch-row .inline-radio {
   margin-left: auto;

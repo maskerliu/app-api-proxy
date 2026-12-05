@@ -12,7 +12,7 @@
         <!-- 裸图标没有按钮的 loading 属性，保存中换成同档的转圈：字形与 spinner 都取 --app-glyph-size，
              替换时这一格不跳。不可用态靠置灰 + 点击守卫成对表达（同 MockRuleMgr 头部那排）。 -->
         <van-loading v-if="saving" type="spinner" size="var(--app-glyph-size)" color="var(--van-primary-color)" />
-        <van-icon v-else name="success" class="icon-action action-glyph"
+        <van-icon v-else class="iconfont icon-check icon-action action-glyph"
           :class="canSave ? 'action-glyph--primary' : 'action-glyph--disabled'" @click="canSave && emit('save')" />
       </van-row>
     </van-row>
@@ -42,7 +42,7 @@
                 <span class="variant-chip-name truncate">{{ variant.name || $t('mock.editor.variantName') }}</span>
                 <span class="variant-chip-status num" :class="statusTone(variant.statusCode)">{{ variant.statusCode
                   }}</span>
-                <van-icon v-if="record.activeVariantId === variant.id" name="success" class="variant-chip-check"
+                <van-icon v-if="record.activeVariantId === variant.id" class="iconfont icon-check variant-chip-check"
                   v-tip="$t('mock.editor.servesVariantHint', { name: variant.name || $t('mock.editor.variantName') })" />
               </van-button>
             </div>
@@ -50,7 +50,7 @@
               {{ record.variants.length }}/{{ MOCK_MAX_VARIANTS }}
             </van-tag>
             <!-- 放在滚动区外，变体再多也始终可见 -->
-            <van-icon name="plus" class="icon-action action-glyph"
+            <van-icon class="iconfont icon-plus icon-action action-glyph"
               :class="atVariantLimit ? 'action-glyph--disabled' : 'action-glyph--primary'" @click="addVariant" />
           </van-row>
 

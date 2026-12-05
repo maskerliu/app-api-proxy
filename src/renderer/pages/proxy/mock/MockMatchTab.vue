@@ -5,9 +5,24 @@
          放在档位后面会让人以为档位才是这条记录开不开的关键 -->
     <MatchLevelBar :enabled="match.enabled !== false" :levels="MATCH_LEVELS" :current-level="currentLevel"
       :pending="pending" :diff-lines="diffLines" :toggle-enabled="toggleEnabled" :on-level-click="onLevelClick"
-      :apply-pending="applyPending" @cancel="pending = null" />
+      :apply-pending="applyPending" @cancel="pending = null">
+      <!-- 手动优先级只在「按优先级排序」时有意义，跟档位同卡读成一组「这条记录参与匹配的档位」。
+           原先为对齐 Method / Path 下拉而套的定宽开关列已随卡片搬迁去掉：这里没有下拉列可对，
+           开关紧跟标签，数字框随开启出现，说明常驻行尾 -->
+      <van-row class="priority-row field-row switch-row" align="center" :wrap="false">
+        <span class="row-label">{{ $t('mock.match.priority') }}</span>
+        <van-field v-if="match.priority != null" ref="priorityField" v-model="priorityText" type="digit"
+          class="control-field priority-input" />
+        <span class="switch-hint hint truncate" v-tip="priorityTip">{{ priorityTip }}</span>
+        <van-switch :model-value="match.priority != null" size="var(--app-switch-size)"
+          @update:model-value="togglePriority" />
+      </van-row>
+    </MatchLevelBar>
 
-    <div class="section-card">
+    <!-- 记录关闭后，本页其余操作（请求标识、条件、Body、稳定性、试匹配）一并停用：
+         原生 inert 连点击、焦点与键盘一起拦掉，置灰只做提示；启用开关留在上面作为恢复入口 -->
+    <div class="match-body" :class="{ 'is-disabled': match.enabled === false }" :inert="match.enabled === false">
+      <div class="section-card">
       <van-row class="section-title" align="center" justify="space-between" :wrap="false">
         {{ $t('mock.match.identity') }}
       </van-row>
@@ -28,26 +43,12 @@
       <van-row v-if="match.pathOriginal && match.pathOriginal !== match.path" class="path-original hint" align="center"
         :wrap="false">
         <span>{{ $t('mock.match.pathParameterized', { original: match.pathOriginal, path: match.path }) }}</span>
-        <van-button size="mini" plain type="primary" class="restore-path match-mini-button" @click="restorePath">
-          {{ $t('mock.match.restorePath') }}
+        <van-button size="mini" plain type="primary" class="btn-icon-only restore-path"
+          v-tip="$t('mock.match.restorePath')" :aria-label="$t('mock.match.restorePath')" @click="restorePath">
+          <template #icon>
+            <van-icon class="iconfont icon-undo" />
+          </template>
         </van-button>
-      </van-row>
-      <!-- 优先级原先独占一张卡，合进来后与 Method / Path 共用首列那 4.8md 标签列（标签随之从「手动优先级」
-           收成「优先级」——列宽装不下五个汉字，而开关本身就分手动/自动，不必在标签里说满）。
-           开关单独套一层与上方下拉同宽的列：开关盒只有 1.8em + 4px，直接排在标签后会把数字框整体往左推，
-           右邻的输入框就对不上 Host / Path 的左缘。
-           输入框一并换到全局 .control-field：同组里不能出现两种下划线，Vant 单元格默认那条是 scaleY(.5)
-           的半像素线，比相邻两行的实线又轻又短（左右缩进自 2026-12-04 起已全站拉满，不再有长短差）。
-           说明文字常驻一整句（开关侧不再有 v-else 换控件）：开着说方向，关着说这条规则按什么排。 -->
-      <van-row class="field-row identity-row switch-row" align="center" :wrap="false">
-        <span class="row-label">{{ $t('mock.match.priority') }}</span>
-        <div class="switch-col">
-          <van-switch :model-value="match.priority != null" size="var(--app-switch-size)"
-            @update:model-value="togglePriority" />
-        </div>
-        <van-field v-if="match.priority != null" ref="priorityField" v-model="priorityText" type="digit"
-          class="control-field priority-input" />
-        <span class="switch-hint hint truncate" v-tip="priorityTip">{{ priorityTip }}</span>
       </van-row>
     </div>
 
@@ -89,6 +90,7 @@
       :test-miss="testMiss" :test-hit-url-text="testHitUrlText" :test-hit-level-text="testHitLevelText"
       :ordering-label-key="orderingLabelKey" :seed-test="seedTest" :run-test="runTest"
       :on-ignore-miss-key="onIgnoreMissKey" :on-loosen="onLoosen" @edit="testMiss = null" />
+    </div>
   </div>
 </template>
 
@@ -241,6 +243,17 @@ defineExpose({ focusField })
   padding-bottom: var(--app-sp-lg);
 }
 
+/* 关闭记录后除启用开关外的内容统一停用：结构与间距保持不变，置灰只做提示，交互由 inert 拦 */
+.match-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--app-sp-lg);
+}
+
+.match-body.is-disabled {
+  opacity: .55;
+}
+
 /* 宿主表单的 mini 按钮统一提到 sm；专用类挡住 :deep 穿透到子面板 */
 .match-tab :deep(.van-button--mini.match-mini-button) {
   height: var(--app-control-height);
@@ -256,7 +269,9 @@ defineExpose({ focusField })
 }
 
 .section-title {
-  /* 颜色/字号/字重见 global.css 的 .section-title，这里只留这一行自己的排布 */
+  /* 字号/字重见 global.css 的 .section-title；颜色与卡内「Query匹配」那一行同为次级文字色，
+     两块的卡标题才读成同一档。这里只留这一行自己的排布 */
+  color: var(--van-text-color-2);
   gap: var(--app-sp-lg);
   margin-bottom: var(--app-sp-md);
 }
@@ -339,22 +354,28 @@ defineExpose({ focusField })
   flex: none;
 }
 
-/* 优先级行的开关列：开关盒只有 1.8em + 4px，直接跟在标签后面会把数字框推到 Host / Path 输入框左缘之左。
-   这一层取上方下拉那一档宽度（--match-select-width）并把开关居中，第二列因此三行同中线、第三列同左缘。
-   纵向仍由所在 van-row 的 align=center 负责，这里只管列宽与列内水平位置。 */
-.switch-col {
-  flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: var(--match-select-width);
-}
-
 .switch-hint {
   min-width: 0;
 }
 
-/* 外框尺寸、内边距与下划线读 global.css 的 .control-field（与同卡 Method / Host / Path 那三格同源），
+/* 优先级行搬进档位卡后与卡内两行同节奏：上距一档 sp-md，标签列同宽 5em 且左对齐
+   （不再走请求标识卡 4.8em 右对齐那一套），开关紧跟标签，数字框随开启出现 */
+.priority-row {
+  margin-top: var(--app-sp-md);
+}
+
+.priority-row .row-label {
+  flex: none;
+  min-width: calc(var(--van-font-size-md) * 5);
+  white-space: nowrap;
+}
+
+/* 开关钉在行尾，与「启用此记录」那颗同一条右缘；数字框与说明留在左侧 */
+.priority-row .van-switch {
+  margin-left: auto;
+}
+
+/* 外框尺寸、内边距与下划线读 global.css 的 .control-field（与 Compare 那几格同源），
    这里只留「这一格占多宽」：数字框不该撑满整行，窄到装不下时让位的是右侧说明（.switch-hint 的 min-width:0）。 */
 .priority-input {
   flex: none;

@@ -13,10 +13,10 @@
               <van-field v-model="keyword" class="control-field rule-search-field"
                 :placeholder="$t('common.searchPlaceholder')">
                 <template #left-icon>
-                  <van-icon name="search" size="var(--van-font-size-md)" />
+                  <van-icon class="iconfont icon-search" size="var(--van-font-size-md)" />
                 </template>
                 <template #right-icon>
-                  <van-icon name="plus" class="icon-action action-glyph action-glyph--primary"
+                  <van-icon class="iconfont icon-plus icon-action action-glyph action-glyph--primary"
                     @click.stop="onRuleEdit(null)" />
                 </template>
               </van-field>
@@ -40,6 +40,9 @@
                     <van-icon class="iconfont icon-delete icon-action action-glyph action-glyph--danger"
                       @click.stop="onRuleDelete(rule)" />
                   </div>
+                </template>
+                <template #right-icon>
+                  <van-icon class="iconfont icon-arrow van-cell__right-icon" />
                 </template>
               </van-cell>
             </van-list>
@@ -128,7 +131,7 @@
       <van-col class="record-pane">
         <van-row class="record-pane-head" align="center" justify="space-between" :wrap="false">
           <span class="record-pane-title">{{ $t('mock.records') }}</span>
-          <van-icon name="plus" class="icon-action action-glyph"
+          <van-icon class="iconfont icon-plus icon-action action-glyph"
             :class="curRule._id == null ? 'action-glyph--disabled' : 'action-glyph--primary'"
             @click="curRule._id != null && addRecord()" />
         </van-row>
@@ -136,7 +139,7 @@
           <van-field v-model="recordKeyword" class="control-field record-field" clearable
             :placeholder="$t('mock.list.searchPlaceholder')">
             <template #left-icon>
-              <van-icon name="search" size="var(--van-font-size-md)" />
+              <van-icon class="iconfont icon-search" size="var(--van-font-size-md)" />
             </template>
           </van-field>
           <mini-select :model-value="recordSort" class="record-sort" :options="sortOptions" align="end"
@@ -172,7 +175,7 @@
                 </div>
               </template>
               <template #right-icon>
-                <van-icon name="cross" class="icon-action record-action record-action--muted"
+                <van-icon class="iconfont icon-cancel icon-action record-action record-action--muted"
                   @click.stop="clearEditorState" />
               </template>
             </van-cell>
@@ -198,7 +201,7 @@
                   </span>
                   <van-tag v-if="row.warning" plain :type="warningTagType(row.warning.type)" class="record-warn"
                     v-tip="warningTitle(row.record)">
-                    <van-icon name="warning-o" />
+                    <van-icon class="iconfont icon-warning" />
                     {{ $t(warningLabelKey(row.warning.type)) }}
                     <template v-if="row.warningExtra > 0">+{{ row.warningExtra }}</template>
                   </van-tag>

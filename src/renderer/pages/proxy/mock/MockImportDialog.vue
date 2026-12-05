@@ -61,8 +61,8 @@
         <template v-if="result == null">
           <van-field class="import-radio-field hint-label-field">
             <template #label>
-              <span class="hint-label">{{ $t('mock.import.modeLabel') }}<van-icon name="info-o"
-                class="hint-icon" v-tip="modeHint" /></span>
+              <span class="hint-label">{{ $t('mock.import.modeLabel') }}<van-icon class="iconfont icon-info hint-icon"
+                v-tip="modeHint" /></span>
             </template>
             <template #input>
               <div class="import-control-main">
@@ -204,8 +204,9 @@ const {
   height: min(calc(var(--van-font-size-md) * 34), 64vh);
 }
 
-/* field 已经自带行距，再叠一档会比全站表单松；只有成组的行、明细区与按钮行读这一档 */
-.import-body>*+* {
+/* field 已经自带行距，再叠一档会比全站表单松；只有成组的行、明细区与按钮行读这一档。
+   备份位置面板自带位置类型行与分割线，不再叠这档组间距，否则「位置类型」上方会明显比下方松。 */
+.import-body>*+*:not(.share-panel) {
   margin-top: var(--app-sp-md);
 }
 

@@ -42,8 +42,6 @@ export interface ResolvedTarget {
 }
 
 export interface TargetConfig {
-  status?: boolean
-  dataServer?: string | null
   delay?: number
 }
 
@@ -129,10 +127,7 @@ export function buildUpstreamHeaders(req: RawHeaderLike): OutgoingHttpHeaders {
 }
 
 export function resolveTargetUrl(parsed: ParsedProxyRequest, config?: TargetConfig): ResolvedTarget {
-  let base = parsed.mockHost
-  if (config?.status && config.dataServer != null && config.dataServer !== '') {
-    base = config.dataServer
-  }
+  const base = parsed.mockHost
   if (base == null || base.trim() === '') {
     throw routeError(ProxyMock.SocketErrorCode.MISSING_TARGET, 400,
       `missing ${MOCK_HOST_HEADER} header or __mock_host query`)

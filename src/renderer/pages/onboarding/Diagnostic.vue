@@ -10,17 +10,17 @@
           </div>
         </div>
         <van-row class="head-actions" align="center" :wrap="false">
-          <van-button plain size="small" :loading="healthLoading" @click="refreshHealth(true)">
+          <van-button class="btn-icon-only" plain size="small" :loading="healthLoading"
+            v-tip="$t('diagnostic.refresh')" :aria-label="$t('diagnostic.refresh')" @click="refreshHealth(true)">
             <template #icon>
               <van-icon class="iconfont icon-refresh" />
             </template>
-            {{ $t('diagnostic.refresh') }}
           </van-button>
-          <van-button plain type="primary" size="small" @click="copyReport">
+          <van-button class="btn-icon-only" plain type="primary" size="small" v-tip="$t('diagnostic.report')"
+            :aria-label="$t('diagnostic.report')" @click="copyReport">
             <template #icon>
-              <van-icon class="iconfont icon-list" />
+              <van-icon class="iconfont icon-copy" />
             </template>
-            {{ $t('diagnostic.report') }}
           </van-button>
         </van-row>
       </van-row>

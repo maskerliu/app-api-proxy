@@ -8,10 +8,30 @@
           <span class="onboarding-subtitle">{{ $t('onboarding.subtitle') }}</span>
         </van-row>
         <van-steps :active="step" active-color="var(--van-success-color)" inactive-color="var(--van-gray-5)">
-          <van-step>{{ $t('onboarding.step.service') }}</van-step>
-          <van-step>{{ $t('onboarding.step.client') }}</van-step>
-          <van-step>{{ $t('onboarding.step.verify') }}</van-step>
-          <van-step>{{ $t('onboarding.step.mock') }}</van-step>
+          <van-step>
+            <template #active-icon>
+              <i class="iconfont icon-check van-step__icon" style="color: var(--van-success-color)" />
+            </template>
+            {{ $t('onboarding.step.service') }}
+          </van-step>
+          <van-step>
+            <template #active-icon>
+              <i class="iconfont icon-check van-step__icon" style="color: var(--van-success-color)" />
+            </template>
+            {{ $t('onboarding.step.client') }}
+          </van-step>
+          <van-step>
+            <template #active-icon>
+              <i class="iconfont icon-check van-step__icon" style="color: var(--van-success-color)" />
+            </template>
+            {{ $t('onboarding.step.verify') }}
+          </van-step>
+          <van-step>
+            <template #active-icon>
+              <i class="iconfont icon-check van-step__icon" style="color: var(--van-success-color)" />
+            </template>
+            {{ $t('onboarding.step.mock') }}
+          </van-step>
         </van-steps>
       </div>
 
@@ -134,7 +154,11 @@
           <van-cell-group v-if="unknownRequests.length > 0" inset>
             <van-cell :title="$t('onboarding.verify.unknownUid')" :label="unknownUidList" />
             <van-cell :title="$t('onboarding.verify.currentUid')" :value="commonStore.uid || '--'"
-              is-link @click="copyText(commonStore.uid, $t('onboarding.verify.uidCopied'))" />
+              is-link @click="copyText(commonStore.uid, $t('onboarding.verify.uidCopied'))">
+              <template #right-icon>
+                <van-icon class="iconfont icon-arrow van-cell__right-icon" />
+              </template>
+            </van-cell>
           </van-cell-group>
 
           <van-row class="step-actions" align="center" :wrap="false">

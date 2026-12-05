@@ -402,7 +402,8 @@ export class MockService {
       }
     }
 
-    const [analyzed] = analyzeMatchStability([record], { source: 'recording' })
+    // 时间戳在这一刻落，随派生结果回给界面；缺了它「上次分析」在重新分析后会清空
+    const [analyzed] = analyzeMatchStability([record], { source: 'recording', analyzedAt: Date.now() })
     if (analyzed?.derivation == null) throw new MockError('matchMissing')
     return {
       derivation: analyzed.derivation,

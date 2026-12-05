@@ -11,7 +11,11 @@
       <div class="record-panel-url mono truncate" v-tip="record?.url">{{ record?.method }} {{ record?.url }}</div>
 
       <van-search v-model="ruleKeyword" class="record-rule-search"
-        :placeholder="$t('mock.recordPanel.searchPlaceholder')" />
+        :placeholder="$t('mock.recordPanel.searchPlaceholder')">
+        <template #left-icon>
+          <van-icon class="iconfont icon-search" size="var(--van-font-size-md)" />
+        </template>
+      </van-search>
       <OverlayScrollbarsComponent class="record-rule-list" :options="scrollOptions" defer>
         <div v-if="rulesLoading" class="record-rule-empty hint">{{ $t('mock.recordPanel.loading') }}</div>
         <template v-else>
@@ -28,8 +32,12 @@
               <van-tag type="success" plain>{{ $t('mock.rule.enabled') }}</van-tag>
             </template>
           </van-cell>
-          <van-cell v-if="showCreateRow" clickable class="record-rule-create" icon="plus"
-            :title="$t('mock.recordPanel.createRule', { name: ruleKeyword.trim() })" @click="enterCreateMode" />
+          <van-cell v-if="showCreateRow" clickable class="record-rule-create"
+            :title="$t('mock.recordPanel.createRule', { name: ruleKeyword.trim() })" @click="enterCreateMode">
+            <template #icon>
+              <van-icon class="iconfont icon-plus" />
+            </template>
+          </van-cell>
           <div v-if="recordingRules.length === 0 && !showCreateRow" class="record-rule-empty hint">
             {{ $t('mock.recordPanel.noRules') }}
           </div>
@@ -74,16 +82,22 @@
               }}
             </span>
           </div>
-          <van-button v-if="entry.id === recordHistory[0]?.id" size="mini" plain type="primary"
-            :loading="undoing" @click="onUndoRecord(entry)">
-            {{ $t('mock.recordPanel.undo') }}
+          <van-button v-if="entry.id === recordHistory[0]?.id" class="btn-icon-only" size="mini" plain
+            type="primary" :loading="undoing" v-tip="$t('mock.recordPanel.undo')"
+            :aria-label="$t('mock.recordPanel.undo')" @click="onUndoRecord(entry)">
+            <template #icon>
+              <van-icon class="iconfont icon-undo" />
+            </template>
           </van-button>
         </van-row>
       </div>
     </div>
     <template #reference>
-      <van-button class="btn-icon-only" plain size="small" type="primary" icon="bookmark-o"
+      <van-button class="btn-icon-only" plain size="small" type="primary"
         v-tip="$t('mock.recordPanel.entry')">
+        <template #icon>
+          <van-icon class="iconfont icon-bookmark" />
+        </template>
       </van-button>
     </template>
   </van-popover>

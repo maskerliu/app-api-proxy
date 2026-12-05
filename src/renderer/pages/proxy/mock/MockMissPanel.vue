@@ -1,7 +1,7 @@
 <template>
   <section class="section-card is-warning">
     <van-row tag="header" class="miss-head" align="center" :wrap="false">
-      <van-icon name="warning-o" class="miss-icon" />
+      <van-icon class="iconfont icon-warning miss-icon" />
       <span class="miss-summary truncate" v-tip="titleText">{{ titleText }}</span>
       <van-popover v-model:show="showDetail" placement="bottom-end" teleport="body" :offset="[0, 6]">
         <mock-miss-detail :miss="miss" :degraded="degraded" @ignore-key="onIgnore" @loosen="onLoosen" @edit="onEdit" />

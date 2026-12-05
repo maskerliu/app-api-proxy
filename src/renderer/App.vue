@@ -9,8 +9,10 @@
       </transition>
     </router-view>
 
-    <van-floating-bubble v-if="enableDebug" :offset="offset" axis="xy" :gap="10" magnetic="x" icon="fire-o"
-      @click="onOpenDebugPanel" />
+    <van-floating-bubble v-if="enableDebug" :offset="offset" axis="xy" :gap="10" magnetic="x"
+      @click="onOpenDebugPanel">
+      <van-icon class="iconfont icon-debug" size="var(--van-floating-bubble-icon-size)" />
+    </van-floating-bubble>
 
     <van-popup v-model:show="commonStore.showDebugPanel" position="left">
       <debug-panel />

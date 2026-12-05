@@ -14,7 +14,11 @@
       <div class="stat-config-divider" />
 
       <van-cell class="stat-capture-cell" :title="$t('proxy.statOpenCapture')" is-link :border="false"
-        @click="openCapture" />
+        @click="openCapture">
+        <template #right-icon>
+          <van-icon class="iconfont icon-arrow van-cell__right-icon" />
+        </template>
+      </van-cell>
 
       <van-row class="actions-bar" align="center" justify="end" :wrap="false">
         <van-button size="small" plain @click="show = false">

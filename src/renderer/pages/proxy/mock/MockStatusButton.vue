@@ -1,7 +1,10 @@
 <template>
   <!-- 命中时点状态按钮直接跳到对应记录，不再多弹一层摘要浮层；未命中的诊断仍走浮层 -->
-  <van-button v-if="isHit" class="mock-status-btn" size="small" plain type="success" icon="passed"
+  <van-button v-if="isHit" class="mock-status-btn" size="small" plain type="success"
     v-tip="$t('mock.status.hitTip')" @click="openHitRecord">
+    <template #icon>
+      <van-icon class="iconfont icon-check" />
+    </template>
     {{ $t('mock.status.hit') }}
   </van-button>
 
@@ -10,8 +13,11 @@
       @ignore-key="onMissIgnore" @loosen="onMissLoosen" @edit="openMissRecord" />
 
     <template #reference>
-      <van-button class="mock-status-btn" size="small" plain type="warning" icon="warning-o"
+      <van-button class="mock-status-btn" size="small" plain type="warning"
         v-tip="$t('mock.status.missTip')">
+        <template #icon>
+          <van-icon class="iconfont icon-warning" />
+        </template>
         {{ $t('mock.status.miss') }}
       </van-button>
     </template>
