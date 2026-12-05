@@ -692,8 +692,7 @@ const en = {
     broadcast: {
       onlineClient: 'Online Clients',
       clientDetail: 'Client detail',
-      placeholder: 'Please enter message',
-      btnSend: 'Send'
+      placeholder: 'Please enter message'
     },
     share: {
       scopeNote: 'Back up every scene to a local folder, WebDAV or S3 object storage, or restore from a backup location or URL; the backup strips credential headers only, it does not scrub payloads',
@@ -752,8 +751,8 @@ const en = {
       s3SecretLabel: 'Secret Key',
       s3SecretPlaceholder: 'Secret Key generated in the console',
       s3Clear: 'Clear',
-      s3CredNote: 'The Access Key and Secret are stored encrypted on this machine only — never uploaded, never in the config file; leave the Secret empty to keep it (required the first time), and retype the Access Key when saving since it is never read back',
-      s3FillRequired: 'Endpoint, region, bucket and Access Key are required',
+      s3CredNote: 'The Access Key and Secret are stored encrypted on this machine only — never uploaded, never in the config file; leave either key empty to keep it (required the first time), so changing the endpoint or bucket does not require retyping them',
+      s3FillRequired: 'Endpoint, region and bucket are required; the Access Key and Secret are also required the first time',
       statusNoCredentialS3: 'Save the object-storage credential first; buttons are disabled',
       budgetValue: 'Estimated {files} files and {requests} requests',
       budgetByDefaultLevel: 'Estimated with the default policy for an unprobed endpoint',
@@ -781,6 +780,7 @@ const en = {
       checkAt: 'Last backup {time}',
       notRead: 'Backup not read yet',
       rereadAction: 'Re-read',
+      rereadBusy: 'Reading',
       restoreAction: 'Restore {count} selected scenes',
       restoreNote: 'Adds and overwrites only; local scenes are never deleted',
       sceneCount: '{count} scenes, {records} records, {bytes} restorable',

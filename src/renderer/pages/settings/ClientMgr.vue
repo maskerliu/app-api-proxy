@@ -2,8 +2,10 @@
   <van-cell-group inset :title="$t('settings.broadcast.onlineClient') + '[' + clients.length + ']'">
     <van-field :border="false" :placeholder="$t('settings.broadcast.placeholder')" v-model="broadcastMsg">
       <template #right-icon>
-        <van-button plain size="small" type="primary" @click="sendBroadcastMsg">
-          {{ $t('settings.broadcast.btnSend') }}
+        <van-button class="btn-icon-only" plain size="small" type="primary" @click="sendBroadcastMsg">
+          <template #icon>
+            <van-icon class="iconfont icon-send" />
+          </template>
         </van-button>
       </template>
     </van-field>
@@ -32,7 +34,11 @@
 
         <van-field :placeholder="$t('settings.broadcast.placeholder')" v-model="imMsg">
           <template #right-icon>
-            <van-button class="btn-icon-only" plain icon="guide-o" @click="sendMsg" size="small" />
+            <van-button class="btn-icon-only" plain @click="sendMsg" size="small">
+              <template #icon>
+                <van-icon class="iconfont icon-send" />
+              </template>
+            </van-button>
           </template>
         </van-field>
       </van-cell-group>

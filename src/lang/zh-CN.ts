@@ -77,7 +77,7 @@ const zhCN = {
     clientDevice: '(设备)',
     noClients: '暂无在线客户端',
     clientScopeHint: '延迟只作用于这里选中的客户端，不会筛选下方记录列表',
-    statForwardHint: '勾选后显示埋点记录，并把上报体转发到埋点规则服务；点右侧铅笔可配置',
+    statForwardHint: '勾选后显示埋点记录，并把上报体转发到埋点规则服务；点右侧可配置',
     statConfigTitle: '埋点配置',
     statRequestUrl: '埋点请求地址',
     statRequestUrlHint: '可填完整 URL 或路径，命中该路径及其子路径即算埋点请求',
@@ -692,8 +692,7 @@ const zhCN = {
     broadcast: {
       onlineClient: '在线客户端',
       clientDetail: '客户端详情',
-      placeholder: '请输入内容',
-      btnSend: '发送'
+      placeholder: '请输入内容'
     },
     share: {
       scopeNote: '把全部场景备份到本机目录、WebDAV 或对象存储，或从备份位置与 URL 恢复；备份只去掉请求头里的凭证，不清洗正文',
@@ -752,8 +751,8 @@ const zhCN = {
       s3SecretLabel: 'Secret Key',
       s3SecretPlaceholder: '控制台生成的 Secret Key',
       s3Clear: '清除',
-      s3CredNote: 'Access Key 与 Secret 仅加密保存在本机，不上传、不进配置文件；Secret 留空即保留原值（首次必须填写），Access Key 不回读，保存时需重新填写',
-      s3FillRequired: '服务地址、区域、存储桶与 Access Key 都要填',
+      s3CredNote: 'Access Key 与 Secret 仅加密保存在本机，不上传、不进配置文件；两把密钥留空即保留原值（首次必须填写），只改服务地址或存储桶时不必重填',
+      s3FillRequired: '服务地址、区域、存储桶都要填；首次保存还要填 Access Key 与 Secret',
       statusNoCredentialS3: '请先保存对象存储凭据，按钮当前不可用',
       budgetValue: '预计写入 {files} 个文件、发送 {requests} 个请求',
       budgetByDefaultLevel: '未探测端点按默认策略估算',
@@ -781,6 +780,7 @@ const zhCN = {
       checkAt: '上次备份{time}',
       notRead: '尚未读取备份',
       rereadAction: '重新读取',
+      rereadBusy: '读取中',
       restoreAction: '恢复所选{count}个场景',
       restoreNote: '只新增与覆盖，不会删除本地场景',
       sceneCount: '{count} 个场景、{records} 条、{bytes} 可恢复',

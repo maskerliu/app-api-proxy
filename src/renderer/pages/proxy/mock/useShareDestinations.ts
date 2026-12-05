@@ -97,10 +97,13 @@ export function useShareDestinations(deps: DestinationDeps) {
     ? t('settings.share.webdavCredKeptNote')
     : t('settings.share.webdavCredAskNote'))
 
-  /** S3 一次提交坐标与两把密钥；缺任何一格都在按钮上先拦住 */
+  /**
+   * S3 一次提交坐标与两把密钥：坐标三格总是必填；两把密钥只在「还没存过」时必填。
+   * 已存过时留空表示保持原值，这样只改服务地址/存储桶不需要重打 Access Key。
+   */
   const s3Ready = computed(() => s3EndpointDraft.value.trim() !== '' && s3RegionDraft.value.trim() !== ''
-    && s3BucketDraft.value.trim() !== '' && accessKeyDraft.value.trim() !== ''
-    && (s3Stored.value || s3SecretDraft.value !== ''))
+    && s3BucketDraft.value.trim() !== ''
+    && (s3Stored.value || (accessKeyDraft.value.trim() !== '' && s3SecretDraft.value !== '')))
 
   /** 当前通道已存凭据时，「保存并测试」左侧并出「清除」；本机目录没有凭据可清 */
   const storedCredential = computed(() => configKind.value === 'webdav'
@@ -208,7 +211,7 @@ export function useShareDestinations(deps: DestinationDeps) {
     if (kind === 'webdav' || kind === 's3') void loadCredential(kind)
   }
 
-  function onConfigKindChange(name: string | number) {
+  async function onConfigKindChange(name: string | number) {
     const kind = String(name) as ShareKind
     if (kind === 'dir') dirDraft.value = share.value.dir ?? ''
     if (kind === 'webdav') {
@@ -223,6 +226,11 @@ export function useShareDestinations(deps: DestinationDeps) {
       s3SecretDraft.value = ''
       void loadCredential('s3')
     }
+    // 位置类型本身就是「读哪一档」的依据：只切页签不落盘时，主进程仍按旧 kind 读清单，
+    // 会把上一档（例如本机目录）的场景当成当前档的远端场景。这里只提交 kind，
+    // 坐标与凭据仍走各自的「保存并测试」，切页签不会把未保存的草稿写进配置。
+    if (share.value.kind === kind) return
+    if (await save({ ...share.value, kind })) reset()
   }
 
   async function onPickDir() {

@@ -569,7 +569,7 @@ async function copyRegisterUrl() {
   padding-left: 7px;
 }
 
-/* 埋点这一项做成分段控件：左段方块管筛选，右段铅笔管配置，边框与竖线把两者绑成一组，与 WS 勾选框拉开 */
+/* 埋点这一项做成分段控件：左段方块管筛选，右段管配置，边框与竖线把两者绑成一组，与 WS 勾选框拉开 */
 .proxy-type-stat {
   position: relative;
   display: inline-flex;

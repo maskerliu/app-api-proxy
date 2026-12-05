@@ -3,17 +3,23 @@
     <div class="share-scenes-head">
       <span class="share-head-label">{{ $t('settings.share.scenesLabel') }}</span>
       <!-- 全选与清空合成一枚裸图标开关：字形与下方场景复选框同尺寸，左缘与复选框同一条竖线 -->
-      <van-icon v-if="overview != null" class="iconfont icon-select-all icon-action share-select-all"
-        :class="{ 'is-all': allSelected }"
+      <van-icon class="iconfont icon-select-all icon-action share-select-all"
+        :class="{ 'is-all': allSelected, 'is-disabled': busy || overview == null }"
         v-tip="allSelected ? $t('settings.share.clearSelection') : $t('settings.share.selectAll')"
-        @click="emit('toggle-select-all')" />
-      <span class="hint share-scenes-summary truncate" :title="overviewSummary">{{ overviewSummary }}</span>
+        @click="!busy && overview != null && emit('toggle-select-all')" />
+      <span class="hint share-scenes-summary truncate" v-tip="overviewSummary">{{ overviewSummary }}</span>
       <!-- 搜索与工具动作并进标题行：下面只留场景清单，工具不再单独占两行 -->
-      <div v-if="overview != null" class="share-scene-tools">
-        <van-field :model-value="sceneQuery" @update:model-value="emit('update:sceneQuery', $event)"
+      <div class="share-scene-tools">
+        <van-field :model-value="sceneQuery" :disabled="busy || overview == null"
+          @update:model-value="emit('update:sceneQuery', $event)"
           class="share-scene-search" :border="false"
           :placeholder="$t('settings.share.searchPlaceholder')" clearable />
-        <van-button size="mini" plain :disabled="busy" @click="emit('reload-overview')">{{ $t('settings.share.rereadAction') }}</van-button>
+        <!-- 读取中清单还没有值，但搜索、全选与「重新读取」都常驻；动作置灰，按钮改成读取中 -->
+        <van-button class="btn-icon-only" size="mini" plain :disabled="busy"
+          v-tip="busy ? $t('settings.share.rereadBusy') : $t('settings.share.rereadAction')"
+          @click="emit('reload-overview')">
+          <van-icon class="iconfont icon-refresh share-reread-icon" :class="{ 'is-spinning': busy }" />
+        </van-button>
       </div>
     </div>
     <div class="share-scenes-body">
@@ -29,7 +35,6 @@
           {{ $t('settings.share.unavailableNote', { count: overview.unavailable.length }) }}
         </div>
       </template>
-      <div v-else class="hint share-unavailable">{{ overviewEmptyText }}</div>
     </div>
   </div>
   <div v-else class="hint share-restore-empty">{{ restoreEmptyText }}</div>
@@ -46,7 +51,6 @@ defineProps<{
   filteredScenes: Array<MockShareSceneSummary & { meta: string }>
   allSelected: boolean
   overviewSummary: string
-  overviewEmptyText: string
   restoreEmptyText: string
   busy: boolean
 }>()
@@ -198,6 +202,14 @@ const emit = defineEmits<{
   padding: 0;
 }
 
+.share-reread-icon.is-spinning {
+  animation: share-reread-spin .9s linear infinite;
+}
+
+@keyframes share-reread-spin {
+  to { transform: rotate(360deg); }
+}
+
 /* 全选开关：字形读复选框那一档尺寸，左缘仍与下方复选框落在同一条竖线。
    外壳走 .icon-action（裸图标动作：悬停浮底色），它自带一档内边距，这里用等量负的左外边距抵掉，
    字形不被推离竖线；上下不抵，正好用来撑开点击面。 */
@@ -209,5 +221,10 @@ const emit = defineEmits<{
 
 .share-scenes-head .share-select-all.is-all {
   color: var(--van-primary-color);
+}
+
+.share-scenes-head .share-select-all.is-disabled {
+  opacity: .35;
+  pointer-events: none;
 }
 </style>

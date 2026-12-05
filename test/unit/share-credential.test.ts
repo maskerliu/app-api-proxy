@@ -309,6 +309,17 @@ describe('S3 凭据：与 WebDAV 各占一格', () => {
     assert.equal(credential.secretAccessKey, SECRET_KEY)
   })
 
+  it('Access Key 留空 = 保持原值；只改坐标不必重填', async () => {
+    const dir = await freshDir()
+    const { crypto } = fakeCrypto()
+    const store = new MockShareCredentialStore()
+    await store.set({ channel: 's3', accessKeyId: ACCESS_KEY, secretAccessKey: SECRET_KEY }, { crypto, dir })
+    await store.set({ channel: 's3', accessKeyId: '', secretAccessKey: '' }, { crypto, dir })
+    const credential = await store.require('s3', { crypto, dir })
+    assert.equal(credential.accessKeyId, ACCESS_KEY)
+    assert.equal(credential.secretAccessKey, SECRET_KEY)
+  })
+
   it('两档文件互不牵连：清掉 S3 之后 WebDAV 仍可用', async () => {
     const dir = await freshDir()
     const { crypto } = fakeCrypto()

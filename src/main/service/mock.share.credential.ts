@@ -139,22 +139,33 @@ export class MockShareCredentialStore {
   }
 
   /**
-   * 两档的「必填 + 空秘密 = 保持原值」逻辑只有字段名不同，收在一处：
-   * 地址/账号（或 Access Key ID）是定位量，缺了就报 `remotePathMissing` 并点出哪一格；
-   * 秘密（口令/私钥）留空表示保持原值，而原值读不出来时必须报错而不是覆盖——
+   * 两档的「必填 + 空值 = 保持原值」逻辑只有字段名不同，收在一处：
+   * WebDAV 的地址/账号与 S3 的坐标是定位量，缺了就报 `remotePathMissing` 并点出哪一格；
+   * S3 的 Access Key ID 与秘密同理——已存过时留空表示保持原值，只改坐标不必重打；
+   * 秘密（口令/私钥）留空也保持原值，而原值读不出来时必须报错而不是覆盖——
    * 静默覆盖会产出一个「定位对、秘密空」的凭据，那是比失败更难排查的一种，每次都以 401/403 的形态发生在远端。
    */
   private async credentialFromInput(input: MockShareCredentialInput,
     runtime: MockShareCredentialRuntime): Promise<MockShareCredential> {
     if (input.channel === 's3') {
-      const accessKeyId = String(input.accessKeyId ?? '').trim()
-      if (accessKeyId === '') {
-        throw new MockError('remotePathMissing', shareErrorDetailOf('write', 'credential field=accessKeyId'))
+      const typedAccessKeyId = String(input.accessKeyId ?? '').trim()
+      const typedSecret = String(input.secretAccessKey ?? '')
+      let previous: MockShareS3Credential | null = null
+      if (typedAccessKeyId === '' || typedSecret === '') {
+        try {
+          previous = await this.keepPreviousSecret('s3', runtime)
+        } catch (err) {
+          if (typedAccessKeyId === '') {
+            throw new MockError('remotePathMissing', shareErrorDetailOf('write', 'credential field=accessKeyId'))
+          }
+          throw err
+        }
       }
-      const secretAccessKey = String(input.secretAccessKey ?? '') === ''
-        ? (await this.keepPreviousSecret('s3', runtime)).secretAccessKey
-        : String(input.secretAccessKey)
-      return { channel: 's3', accessKeyId, secretAccessKey }
+      return {
+        channel: 's3',
+        accessKeyId: typedAccessKeyId === '' ? previous!.accessKeyId : typedAccessKeyId,
+        secretAccessKey: typedSecret === '' ? previous!.secretAccessKey : typedSecret,
+      }
     }
     const baseUrl = String(input.baseUrl ?? '').trim()
     const username = String(input.username ?? '').trim()

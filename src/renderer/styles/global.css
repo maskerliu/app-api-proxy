@@ -615,6 +615,14 @@ body {
   font-family: var(--app-mono-font);
 }
 
+/* ---- 标签内图标与文字的间距 ---- */
+
+/* Vant 的 .van-tag 是 inline-flex，图标与文字各自成为独立子项，默认零间隙，贴在一起读起来粘连。
+   这里统一补一档字宽间距并随标签字号缩放；纯文字标签（方法色块等）只有一个子项，不受影响。 */
+.van-tag {
+  gap: .3em;
+}
+
 /* 暗色模式下 default 标签的描边款底色与文字对比度不足：
    Vant 的 --van-tag-default-color 在暗色下仍是深灰文字配浅灰描边，叠加 --van-gray-1 深底后文字发糊。
    描边款底色改读 --van-gray-2（暗色下更浅一档），文字升为 --van-text-color 保证可读。 */

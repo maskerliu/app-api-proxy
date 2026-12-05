@@ -34,9 +34,16 @@ export function useShareScenes(deps: SceneDeps) {
   const checkedKeys = ref<string[]>([])
   let lastBackupRequest = 0
 
+  const overviewError = ref('')
+
+  // 读取状态合并进标题行摘要：读取中、读取失败（带主进程给出的具体原因）、还没有备份、正常计数
   const overviewSummary = computed(() => {
+    if (lastBackupLoading.value) return t('settings.share.loadingOverview')
+    if (lastBackupFailed.value) return overviewError.value || t('settings.share.backupReadFailed')
     const value = overview.value
-    if (value == null) return ''
+    if (value == null) {
+      return lastBackupKnown.value ? t('settings.share.checkEmpty') : t('settings.share.notRead')
+    }
     return value.scenes.length === 0
       ? t('settings.share.checkEmpty')
       : t('settings.share.sceneCount', { count: value.scenes.length, records: value.records, bytes: formatBytes(value.bytes) })
@@ -58,12 +65,6 @@ export function useShareScenes(deps: SceneDeps) {
   // 全选开关的当前档：当前清单非空且每一项都已在勾选里
   const allSelected = computed(() =>
     filteredScenes.value.length > 0 && filteredScenes.value.every(scene => checkedSet.value.has(scene.key)))
-
-  const overviewEmptyText = computed(() => {
-    if (lastBackupLoading.value) return t('settings.share.loadingOverview')
-    if (lastBackupFailed.value) return t('settings.share.backupReadFailed')
-    return t('settings.share.checkEmpty')
-  })
 
   const lastBackupText = computed(() => {
     if (lastBackupLoading.value) return t('settings.share.backupLoading')
@@ -102,6 +103,7 @@ export function useShareScenes(deps: SceneDeps) {
     const request = ++lastBackupRequest
     lastBackupLoading.value = true
     lastBackupFailed.value = false
+    overviewError.value = ''
     deps.clearBackup()
     if (preview) {
       deps.linked.value = false
@@ -137,7 +139,8 @@ export function useShareScenes(deps: SceneDeps) {
         return
       }
       lastBackupFailed.value = true
-      deps.setStatus(deps.problemText(result), true)
+      overviewError.value = deps.problemText(result)
+      deps.setStatus(overviewError.value, true)
     } finally {
       if (request === lastBackupRequest) lastBackupLoading.value = false
       if (preview) deps.busy.value = false
@@ -166,6 +169,7 @@ export function useShareScenes(deps: SceneDeps) {
       lastBackupLoading.value = false
       lastBackupFailed.value = false
       lastBackupKnown.value = false
+      overviewError.value = ''
       overview.value = null
       checkedKeys.value = []
       return
@@ -181,7 +185,6 @@ export function useShareScenes(deps: SceneDeps) {
     allSelected,
     selectedKeys,
     overviewSummary,
-    overviewEmptyText,
     lastBackupText,
     onToggleSelectAll,
     onReloadOverview,

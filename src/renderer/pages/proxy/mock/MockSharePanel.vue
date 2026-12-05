@@ -36,7 +36,7 @@
         <ShareSceneList v-else :has-manifest="hasManifest" :overview="overview"
           v-model:scene-query="sceneQuery" v-model:checked-keys="checkedKeys"
           :filtered-scenes="filteredScenes" :all-selected="allSelected"
-          :overview-summary="overviewSummary" :overview-empty-text="overviewEmptyText"
+          :overview-summary="overviewSummary"
           :restore-empty-text="restoreEmptyText" :busy="busy"
           @toggle-select-all="onToggleSelectAll" @reload-overview="onReloadOverview" />
       </div>
@@ -167,7 +167,7 @@ const scenes = useShareScenes({
 })
 const {
   overview, sceneQuery, checkedKeys, filteredScenes, allSelected, overviewSummary,
-  overviewEmptyText, lastBackupText, selectedKeys, onToggleSelectAll, onReloadOverview,
+  lastBackupText, selectedKeys, onToggleSelectAll, onReloadOverview,
 } = scenes
 
 const footNote = computed(() => props.mode === 'restore'
