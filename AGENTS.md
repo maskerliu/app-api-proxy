@@ -1,6 +1,6 @@
 # AppApiProxy 作业约定
 
-本仓库（Electron + Vue3 的 HTTP/WebSocket 代理与 Mock 工具）的持久约定。开工前先看这里，再看 `.qoder/skills/` 下对应主题的 skill。
+本仓库（Electron + Vue3 的 HTTP/WebSocket 代理与 Mock 工具）的持久约定。开工前先看这里，再看 `docs/skills/` 下对应主题的 skill。
 
 ## 提交信息（硬规则，不需要用户再重复交代）
 
@@ -17,10 +17,10 @@
 - **备份 ref 先行**：`git update-ref refs/backup/<本轮用途> "$(git rev-parse main)"`。
 - 用 `git commit-tree` 逐笔重建（本环境不用 `git rebase -i`），**只换 message**：树对象、作者与提交者身份、作者/提交时间必须逐条相同；本轮未改写的那几笔要求提交对象正文**逐字节**一致。
 - 收尾用 `git update-ref refs/heads/main <新链顶> <旧链顶>`——第三个参数是 **old-value 守卫**（防覆盖并行提交），不是说明文字。
-- 改完必查：`git diff --name-only <旧链顶> <新链顶>` 必须为空；`git range-diff` 逐笔复核；扫描 `docs/`、`.qoder/skills/`、`README.md`、`src/`、`test/` 里落在改写区间内的 SHA 引用并逐条分类——任务卡与正文处**改指新号**，带日期的变更记录行保留当时读数不动，并在新增行里给出 old→new 映射。
+- 改完必查：`git diff --name-only <旧链顶> <新链顶>` 必须为空；`git range-diff` 逐笔复核；扫描 `docs/`、`docs/skills/`、`README.md`、`src/`、`test/` 里落在改写区间内的 SHA 引用并逐条分类——任务卡与正文处**改指新号**，带日期的变更记录行保留当时读数不动，并在新增行里给出 old→new 映射。
 - 每重写一次，落在新链上的 SHA 都要重新过一次引用审计；旧号只在备份 ref 上可达，不再在 `main` 上。
 
 ## 相关约定
 
-- 需求文档口径、文档落点与交付对账：`.qoder/skills/app-api-proxy-prd/SKILL.md`
-- UI 尺寸单源、已裁决边界与校验闸门：`.qoder/skills/app-api-proxy-ui/SKILL.md`
+- 需求文档口径、文档落点与交付对账：`docs/skills/app-api-proxy-prd/SKILL.md`
+- UI 尺寸单源、已裁决边界与校验闸门：`docs/skills/app-api-proxy-ui/SKILL.md`

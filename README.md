@@ -55,7 +55,7 @@ yarn
 yarn dev
 ```
 
-开发页面默认访问 `http://localhost:9080`；本地代理服务默认监听 `http://127.0.0.1:8884`，端口与协议可在设置中修改。
+开发页面默认访问 `https://localhost:9080`；本地代理服务默认监听 `https://127.0.0.1:8884`，端口与协议可在设置中修改。
 
 ## 代理接入
 
@@ -75,12 +75,12 @@ x-mock-uid: <在线客户端 UID>
 `x-mock-host` 填写原始接口的协议与域名，`x-mock-uid` 填写界面中在线客户端的 UID。例如：
 
 ```bash
-curl 'http://127.0.0.1:8884/_proxy/users?page=1' \
+curl 'https://127.0.0.1:8884/_proxy/users?page=1' \
   -H 'x-mock-host: https://api.example.com' \
   -H 'x-mock-uid: <在线客户端 UID>'
 ```
 
-使用 HTTPS 代理时需要安装并信任本地证书；真机与电脑应处于同一网络。完整接入示例和常见问题见 [使用说明](./docs/使用说明.md)。
+代理服务默认使用 HTTPS，需要安装并信任本地证书；真机与电脑应处于同一网络。完整接入示例和常见问题见 [使用说明](./docs/使用说明.md)。
 
 ## Mock 工作流
 

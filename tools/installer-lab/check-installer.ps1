@@ -68,12 +68,12 @@ $sb = New-Object System.Text.StringBuilder
 # -WX 判死）；VIProductVersion 要 X.X.X.X。
 [void]$sb.AppendLine('OutFile "' + (Join-Path $out 'installer-check.exe') + '"')
 [void]$sb.AppendLine('Unicode true')
-[void]$sb.AppendLine('VIProductVersion 1.0.6.0')
+[void]$sb.AppendLine('VIProductVersion 1.0.7.0')
 [void]$sb.AppendLine('VIAddVersionKey /LANG=1033 ProductName "AppApiProxy"')
-[void]$sb.AppendLine('VIAddVersionKey /LANG=1033 ProductVersion "1.0.6"')
+[void]$sb.AppendLine('VIAddVersionKey /LANG=1033 ProductVersion "1.0.7"')
 [void]$sb.AppendLine('VIAddVersionKey /LANG=1033 LegalCopyright "Copyright (c) maskerliu"')
 [void]$sb.AppendLine('VIAddVersionKey /LANG=1033 FileDescription "AppApiProxy"')
-[void]$sb.AppendLine('VIAddVersionKey /LANG=1033 FileVersion "1.0.6"')
+[void]$sb.AppendLine('VIAddVersionKey /LANG=1033 FileVersion "1.0.7"')
 [void]$sb.AppendLine('SetCompressor zlib')
 [void]$sb.AppendLine('!include "' + (Join-Path $tpl 'include\StdUtils.nsh') + '"')
 [void]$sb.AppendLine('!addincludedir "' + (Join-Path $tpl 'include') + '"')
@@ -144,7 +144,7 @@ $defines = [ordered]@{
   PRODUCT_FILENAME='AppApiProxy'
   APP_FILENAME='AppApiProxy'
   APP_DESCRIPTION='AppApiProxy'
-  VERSION='1.0.6'
+  VERSION='1.0.7'
   PROJECT_DIR=$repo
   BUILD_RESOURCES_DIR=(Join-Path $repo 'build')
   APP_PACKAGE_NAME='AppApiProxy'
