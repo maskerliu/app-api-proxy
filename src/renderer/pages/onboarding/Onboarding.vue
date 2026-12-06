@@ -1,9 +1,8 @@
 <template>
-  <div class="page-container">
+  <div class="page-container" :style="{ paddingTop: isWeb ? '24px' : 'calc(24px + 32px)' }">
     <div class="card-container">
       <div class="onboarding-head">
         <van-row class="onboarding-title" align="center" :wrap="false">
-          <i class="iconfont icon-link onboarding-logo" />
           <span>{{ $t('onboarding.title') }}</span>
           <span class="onboarding-subtitle">{{ $t('onboarding.subtitle') }}</span>
         </van-row>
@@ -39,7 +38,8 @@
         <!-- 1. 服务就绪 -->
         <div v-if="step === 0" class="step-panel">
           <van-row class="step-head" align="center" :wrap="false">
-            <i class="iconfont icon-check step-icon" :style="{ color: health?.ok ? 'var(--van-success-color)' : 'var(--van-gray-5)' }" />
+            <i class="iconfont icon-check step-icon"
+              :style="{ color: health?.ok ? 'var(--van-success-color)' : 'var(--van-gray-5)' }" />
             <span>{{ $t('onboarding.service.title') }}</span>
           </van-row>
           <div class="step-desc">{{ $t('onboarding.service.desc') }}</div>
@@ -52,7 +52,8 @@
             <van-cell :title="$t('onboarding.service.uptime')" :value="formatUptime(health?.uptimeSec)" />
           </van-cell-group>
           <van-notice-bar v-if="config.portValid === false" wrapable :scrollable="false"
-            color="var(--van-warning-color)" background="color-mix(in srgb, var(--van-warning-color) 10%, transparent)" :text="$t('onboarding.service.portInvalid')">
+            color="var(--van-warning-color)" background="color-mix(in srgb, var(--van-warning-color) 10%, transparent)"
+            :text="$t('onboarding.service.portInvalid')">
             <template #left-icon>
               <i class="iconfont icon-warning notice-icon" />
             </template>
@@ -81,8 +82,7 @@
             <div class="client-col qr-col">
               <div class="col-title">{{ $t('onboarding.client.qrcode') }}</div>
               <qrcode-vue v-if="commonStore.registerUrl" :value="commonStore.registerUrl" :size="180" :margin="1"
-                level="Q" gradient gradient-type="linear" gradient-start-color="#4338ca"
-                gradient-end-color="#0f766e" />
+                level="Q" gradient gradient-type="linear" gradient-start-color="#4338ca" gradient-end-color="#0f766e" />
               <div class="register-url mono" @click="copyText(commonStore.registerUrl, $t('common.copy'))">
                 {{ commonStore.registerUrl || $t('onboarding.client.waitingUid') }}
               </div>
@@ -91,17 +91,18 @@
             <div class="client-col">
               <van-field v-model="targetHost" :label="$t('onboarding.client.targetHost')" label-width="8.5em"
                 :placeholder="$t('onboarding.client.targetHostPlaceholder')" clearable />
-              <div class="col-title">{{ $t('onboarding.client.snippet') }}</div>
-              <van-radio-group v-model="snippetIndex" direction="horizontal" class="snippet-tabs">
-                <van-radio v-for="(item, idx) in snippets" :key="item.lang" :name="idx">{{ item.label }}</van-radio>
-              </van-radio-group>
+              <van-row class="snippet-bar" align="center" :wrap="false">
+                <span class="col-title snippet-label">{{ $t('onboarding.client.snippet') }}</span>
+                <van-radio-group v-model="snippetIndex" direction="horizontal" class="snippet-tabs">
+                  <van-radio v-for="(item, idx) in snippets" :key="item.lang" :name="idx">{{ item.label }}</van-radio>
+                </van-radio-group>
+                <van-icon class="iconfont icon-copy icon-action action-glyph action-glyph--primary snippet-copy"
+                  v-tip="$t('onboarding.client.copySnippet')"
+                  @click="copyText(activeSnippet.code, $t('onboarding.client.snippetCopied'))" />
+              </van-row>
               <div class="snippet">
                 <SnippetAce :mode="activeSnippet.mode" :code="activeSnippet.code" />
               </div>
-              <van-button plain type="primary" size="mini" class="copy-btn"
-                @click="copyText(activeSnippet.code, $t('onboarding.client.snippetCopied'))">
-                {{ $t('onboarding.client.copySnippet') }}
-              </van-button>
             </div>
           </van-row>
 
@@ -120,12 +121,20 @@
             <i class="iconfont step-icon" :class="received ? 'icon-check' : 'icon-refresh'"
               :style="{ color: received ? 'var(--van-success-color)' : 'var(--van-gray-5)' }" />
             <span>{{ $t('onboarding.verify.title') }}</span>
-            <van-loading v-if="!received" size="14" style="margin-left: 6px;" />
+            <van-loading v-if="!received" size="14" />
+            <van-button class="btn-icon-only step-refresh" plain size="small" :loading="healthLoading"
+              v-tip="$t('onboarding.verify.refresh')" :aria-label="$t('onboarding.verify.refresh')"
+              @click="refreshHealth(true)">
+              <template #icon>
+                <van-icon class="iconfont icon-refresh" />
+              </template>
+            </van-button>
           </van-row>
           <div class="step-desc">{{ $t('onboarding.verify.desc') }}</div>
 
-          <van-notice-bar v-if="latestRequest" wrapable :scrollable="false"
-            color="var(--van-success-color)" background="color-mix(in srgb, var(--van-success-color) 8%, transparent)" :text="$t('onboarding.verify.received')">
+          <van-notice-bar v-if="latestRequest" wrapable :scrollable="false" color="var(--van-success-color)"
+            background="color-mix(in srgb, var(--van-success-color) 8%, transparent)"
+            :text="$t('onboarding.verify.received')">
             <template #left-icon>
               <i class="iconfont icon-check notice-icon" />
             </template>
@@ -146,27 +155,23 @@
           <van-empty v-else image="search" :description="$t('onboarding.verify.empty')" />
 
           <van-notice-bar v-if="unknownRequests.length > 0" wrapable :scrollable="false"
-            color="var(--van-warning-color)" background="color-mix(in srgb, var(--van-warning-color) 10%, transparent)" :text="$t('onboarding.verify.unknownUidTip')">
+            color="var(--van-warning-color)" background="color-mix(in srgb, var(--van-warning-color) 10%, transparent)"
+            :text="$t('onboarding.verify.unknownUidTip')">
             <template #left-icon>
               <i class="iconfont icon-warning notice-icon" />
             </template>
           </van-notice-bar>
           <van-cell-group v-if="unknownRequests.length > 0" inset>
             <van-cell :title="$t('onboarding.verify.unknownUid')" :label="unknownUidList" />
-            <van-cell :title="$t('onboarding.verify.currentUid')" :value="commonStore.uid || '--'"
-              is-link @click="copyText(commonStore.uid, $t('onboarding.verify.uidCopied'))">
+            <van-cell :title="$t('onboarding.verify.currentUid')" :value="commonStore.uid || '--'" is-link
+              @click="copyText(commonStore.uid, $t('onboarding.verify.uidCopied'))">
               <template #right-icon>
                 <van-icon class="iconfont icon-arrow van-cell__right-icon" />
               </template>
             </van-cell>
           </van-cell-group>
 
-          <van-row class="step-actions" align="center" :wrap="false">
-            <van-button plain type="primary" size="small" :loading="healthLoading" @click="refreshHealth(true)">
-              {{ $t('onboarding.verify.refresh') }}
-            </van-button>
-            <span v-if="!received" class="hint">{{ $t('onboarding.verify.waiting') }}</span>
-          </van-row>
+          <div v-if="!received" class="hint wait-hint">{{ $t('onboarding.verify.waiting') }}</div>
         </div>
 
         <!-- 4. 第一条 Mock -->
@@ -179,12 +184,14 @@
           <div class="step-desc">{{ $t('onboarding.mock.desc') }}</div>
 
           <van-cell-group inset>
-            <van-field v-model="ruleName" :label="$t('onboarding.mock.ruleName')" label-width="6.9em" :disabled="mockCreated" />
+            <van-field v-model="ruleName" :label="$t('onboarding.mock.ruleName')" label-width="6.9em"
+              :disabled="mockCreated" />
             <van-field v-model="mockPath" :label="$t('onboarding.mock.path')" label-width="6.9em"
               placeholder="/api/demo" :disabled="mockCreated" />
           </van-cell-group>
           <div class="body-label">{{ $t('onboarding.mock.body') }}</div>
-          <textarea v-model="responseBody" class="json-editor mono" spellcheck="false" :disabled="mockCreated"></textarea>
+          <textarea v-model="responseBody" class="json-editor mono" spellcheck="false"
+            :disabled="mockCreated"></textarea>
 
           <van-row class="step-actions" align="center" :wrap="false">
             <van-button type="primary" size="small" :loading="creating" :disabled="mockCreated" @click="createMock">
@@ -197,14 +204,16 @@
           </van-row>
 
           <template v-if="mockCreated">
-            <van-notice-bar v-if="mockHit" wrapable :scrollable="false"
-              color="var(--van-success-color)" background="color-mix(in srgb, var(--van-success-color) 8%, transparent)" :text="$t('onboarding.mock.hit')">
+            <van-notice-bar v-if="mockHit" wrapable :scrollable="false" color="var(--van-success-color)"
+              background="color-mix(in srgb, var(--van-success-color) 8%, transparent)"
+              :text="$t('onboarding.mock.hit')">
               <template #left-icon>
                 <i class="iconfont icon-check notice-icon" />
               </template>
             </van-notice-bar>
-            <van-notice-bar v-else wrapable :scrollable="false"
-              color="var(--van-primary-color)" background="color-mix(in srgb, var(--van-primary-color) 8%, transparent)" :text="$t('onboarding.mock.testing')">
+            <van-notice-bar v-else wrapable :scrollable="false" color="var(--van-primary-color)"
+              background="color-mix(in srgb, var(--van-primary-color) 8%, transparent)"
+              :text="$t('onboarding.mock.testing')">
               <template #left-icon>
                 <i class="iconfont icon-refresh notice-icon" />
               </template>
@@ -212,7 +221,8 @@
 
             <div class="body-label">{{ $t('onboarding.mock.curlTip') }}</div>
             <pre class="snippet">{{ mockCurl }}</pre>
-            <van-button plain type="primary" size="mini" @click="copyText(mockCurl, $t('onboarding.client.snippetCopied'))">
+            <van-button plain type="primary" size="mini"
+              @click="copyText(mockCurl, $t('onboarding.client.snippetCopied'))">
               {{ $t('common.copy') }}
             </van-button>
           </template>
@@ -246,15 +256,17 @@ import { showNotify } from 'vant'
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
-import { useHealth } from '../../common/useHealth'
-import { scrollOptions } from '../../common/scroll'
-import { formatUptime } from '../../common/format'
 import { copyToClipboard } from '../../common/clipboard'
+import { formatUptime } from '../../common/format'
+import { scrollOptions } from '../../common/scroll'
+import { useHealth } from '../../common/useHealth'
 import { CommonStore } from '../../store'
 import SnippetAce from './SnippetAce.vue'
 import { buildSnippets } from './snippets'
 
 const commonStore = CommonStore()
+// 桌面端顶部 32px 是 App.vue 的拖拽条与系统窗口控制件，卡片上移会压到它们上面，只有 Web 端不需要让位
+const isWeb = window.isWeb
 const router = useRouter()
 const { t } = useI18n()
 
@@ -442,6 +454,15 @@ async function finish() {
   margin-top: var(--app-sp-2xl);
 }
 
+/* 验证请求的刷新收进标题行右侧，与诊断中心的刷新按钮同款；底部只留等待提示 */
+.step-refresh {
+  margin-left: auto;
+}
+
+.wait-hint {
+  margin-top: var(--app-sp-2xl);
+}
+
 /* 步骤 3「等待请求…」：全局 .hint 读 --van-text-color-3，暗色实测 #4d4d4d 压在 #1c1c1e 上只剩 2.01。
    照 R4C-09 导出说明的先例只在本站点降到 -2；.hint 全站十几处要不要整体提一档仍是未裁决项，不动 global。 */
 .hint {
@@ -517,14 +538,28 @@ async function finish() {
     flex: none;
   }
 
-  .client-step > .van-notice-bar {
+  .client-step>.van-notice-bar {
     flex: none;
     margin-top: var(--app-sp-lg);
   }
 }
 
-.snippet-tabs {
+.snippet-bar {
+  gap: var(--app-sp-md);
   margin-bottom: var(--app-sp-sm);
+}
+
+.snippet-label {
+  margin: 0;
+}
+
+.snippet-tabs {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.snippet-copy {
+  margin-left: auto;
 }
 
 .snippet {
@@ -562,15 +597,6 @@ pre.snippet {
     min-height: 0;
     box-sizing: border-box;
   }
-
-  .client-step .copy-btn {
-    flex: none;
-    align-self: flex-start;
-  }
-}
-
-.copy-btn {
-  margin-bottom: var(--app-sp-lg);
 }
 
 .latest-request {

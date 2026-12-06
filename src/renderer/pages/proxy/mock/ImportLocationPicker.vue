@@ -1,6 +1,7 @@
 <template>
   <!-- 选源屏不含「已选文件」这一态：点完就进预览，这一行只负责给入口按钮 -->
-  <van-cell v-if="sourceKind === 'file'" class="import-file-cell import-pick-cell" :title="$t('mock.import.fileLabel')" center>
+  <van-cell v-if="sourceKind === 'file'" class="import-file-cell import-pick-cell import-source-row"
+    :title="$t('mock.import.fileLabel')" center>
     <template #right-icon>
       <van-button size="small" plain :disabled="busy" @click="emit('pickFile')">
         {{ $t('mock.import.pickFile') }}
@@ -8,7 +9,7 @@
     </template>
   </van-cell>
 
-  <div v-else-if="sourceKind === 'url'" class="import-block">
+  <div v-else-if="sourceKind === 'url'" class="import-block import-source-row">
     <!-- 分隔线由 import-block 画在字段下面，字段自己那条不再叠一层 -->
     <van-field v-model="urlDraft" class="import-url-field hint-label-field" :border="false"
       :placeholder="$t('settings.share.urlPlaceholder')"
@@ -101,6 +102,12 @@ const emit = defineEmits<{
 /* 「URL 地址」这一档的标签行盒与右侧按钮等高，两种状态都对齐输入框（同云共享面板那条） */
 .import-url-field :deep(.van-cell__title) {
   line-height: var(--van-button-small-height);
+}
+
+/* 按钮槽在 Vant 里是块级行盒：按钮 2.5em 高，行盒还要再算半截前导，整行会比「本机文件」那格高 0.5px。
+   改成 flex 让按钮直接量高，两档行盒读数完全一致。 */
+.import-url-field :deep(.van-field__button) {
+  display: flex;
 }
 
 /* 说明类提示收进标签旁的小图标：悬停出 tooltip，正文不再各占一行 */

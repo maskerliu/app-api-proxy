@@ -1,5 +1,5 @@
 <template>
-  <div class="page-container">
+  <div class="page-container" :style="{ paddingTop: isWeb ? '24px' : 'calc(24px + 32px)' }">
     <div class="card-container">
       <van-row class="diagnostic-head" justify="space-between" :wrap="false">
         <div class="head-left">
@@ -126,6 +126,8 @@ import { copyToClipboard } from '../../common/clipboard'
 import { CommonStore } from '../../store'
 
 const commonStore = CommonStore()
+// 桌面端顶部 32px 是 App.vue 的拖拽条与系统窗口控制件，卡片上移会压到它们上面，只有 Web 端不需要让位
+const isWeb = window.isWeb
 const router = useRouter()
 const { t } = useI18n()
 
