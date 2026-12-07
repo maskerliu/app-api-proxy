@@ -14,12 +14,11 @@
           @update:model-value="emit('update:sceneQuery', $event)"
           class="share-scene-search" :border="false"
           :placeholder="$t('settings.share.searchPlaceholder')" clearable />
-        <!-- 读取中清单还没有值，但搜索、全选与「重新读取」都常驻；动作置灰，按钮改成读取中 -->
-        <van-button class="btn-icon-only" size="mini" plain :disabled="busy"
+        <!-- 读取中清单还没有值，但搜索、全选与「重新读取」都常驻；动作置灰，图标转圈 -->
+        <van-icon class="iconfont icon-refresh icon-action action-glyph share-reread"
+          :class="{ 'is-spinning': busy, 'action-glyph--disabled': busy }"
           v-tip="busy ? $t('settings.share.rereadBusy') : $t('settings.share.rereadAction')"
-          @click="emit('reload-overview')">
-          <van-icon class="iconfont icon-refresh share-reread-icon" :class="{ 'is-spinning': busy }" />
-        </van-button>
+          @click="!busy && emit('reload-overview')" />
       </div>
     </div>
     <div class="share-scenes-body">
@@ -201,7 +200,7 @@ const emit = defineEmits<{
   padding: 0;
 }
 
-.share-reread-icon.is-spinning {
+.share-reread.is-spinning {
   animation: share-reread-spin .9s linear infinite;
 }
 

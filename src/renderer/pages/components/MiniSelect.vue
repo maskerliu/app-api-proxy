@@ -393,6 +393,13 @@ function stackingZ(el: HTMLElement) {
   line-height: calc(var(--mini-select-font-size) * 1.8);
 }
 
+/* 全局 .van-cell:after 把分割线拉满到单元格两端（见 global.css 的「单元格分割线」一节），
+   弹层里按选项自身的横向内边距收回来，线才和文字左右对齐 */
+:global(.mini-select-popup .van-dropdown-item__option:after) {
+  left: calc(var(--mini-select-font-size) * 0.8);
+  right: calc(var(--mini-select-font-size) * 0.8);
+}
+
 /* 勾选列不参与 flex 分配：Vant 的 __value 是 flex:1，长文案会把它的宽度压到 0，
    勾选图标随之被 overflow:hidden 裁掉。这里按内容固定宽度，正文列再用省略号让出这段空间 */
 :global(.mini-select-popup .van-dropdown-item__option .van-cell__value) {

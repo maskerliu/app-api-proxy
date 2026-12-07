@@ -1,7 +1,7 @@
 <template>
   <div class="share-panel" :class="[`share-panel--${mode}`, { 'is-fill': fill }]">
     <div class="share-shell">
-      <div class="share-scroll">
+      <OverlayScrollbarsComponent class="share-scroll" :options="scrollOptions" defer>
         <ShareDestinationForm
           v-model:config-kind="configKind"
           v-model:base-draft="baseDraft"
@@ -39,7 +39,7 @@
           :overview-summary="overviewSummary"
           :restore-empty-text="restoreEmptyText" :busy="busy"
           @toggle-select-all="onToggleSelectAll" @reload-overview="onReloadOverview" />
-      </div>
+      </OverlayScrollbarsComponent>
 
       <van-row class="share-actions actions-bar" align="center" justify="space-between" :wrap="false">
         <!-- 连通结果并进说明行最左：这句说的是这个位置刚刚答了，不单独占一行 -->
@@ -69,8 +69,11 @@
     </div>
   </div>
 
+  <!-- 这一枚住在导出弹窗的内容里（不 teleport），它的遮罩盖在导出弹窗之上：不给 close-on-click-overlay，
+       点淡出区哪一层都不收，用户只能回去按「关闭」。给了就是按层收——第一次点掉这一层，
+       导出弹窗的遮罩才重新露出来，第二次点才轮到它。语义与「关闭」那枚一致（只改 confirming）。 -->
   <van-dialog v-model:show="confirming" width="var(--app-popup-w-sm)" :show-confirm-button="false"
-    :title="$t('settings.share.confirmTitle')">
+    close-on-click-overlay :title="$t('settings.share.confirmTitle')">
     <div class="share-confirm">
       <div class="share-confirm-location">
         <span>{{ locationTitle }}</span>
@@ -96,8 +99,10 @@
 <script setup lang="ts">
 import type { MainCallResult } from '@shared/ipc.api'
 import type { MockPackImportOptions, MockPackImportResult, MockPackPreviewResult } from '@shared/mock.pack'
+import { OverlayScrollbarsComponent } from 'overlayscrollbars-vue'
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { scrollOptions } from '../../../common/scroll'
 import type { MockImportSource } from './importSource'
 import ShareDestinationForm from './ShareDestinationForm.vue'
 import ShareProgressPanel from './ShareProgressPanel.vue'
@@ -143,6 +148,7 @@ const {
   ...feedback,
   show: () => props.show,
   reset: () => reset(),
+  reloadScenes: () => scenes.onReloadOverview(),
 })
 
 const task = useShareTask({
@@ -255,7 +261,6 @@ function onRestore() {
 .share-scroll {
   flex: 1;
   min-height: 0;
-  overflow-y: auto;
   /* 滚动条与右对齐的值/开关之间留一档：不给的话值列紧贴滚动条槽 */
   padding-right: var(--app-sp-lg);
 }

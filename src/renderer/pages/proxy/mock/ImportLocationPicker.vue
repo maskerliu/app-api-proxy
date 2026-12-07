@@ -99,15 +99,26 @@ const emit = defineEmits<{
   width: auto;
 }
 
-/* 「URL 地址」这一档的标签行盒与右侧按钮等高，两种状态都对齐输入框（同云共享面板那条） */
+/* 「URL 地址」这一档的标签行盒与右侧按钮等高，两种状态都对齐输入框。
+   高度读弹窗里那一档按钮（global.css 把 .van-dialog 内的按钮统一压到 --app-control-height），
+   不是组件给 size="small" 的那一档：按 2.5em 量会让标签行盒比按钮高 3.9px，整行跟着长。 */
 .import-url-field :deep(.van-cell__title) {
-  line-height: var(--van-button-small-height);
+  line-height: var(--app-control-height);
 }
 
-/* 按钮槽在 Vant 里是块级行盒：按钮 2.5em 高，行盒还要再算半截前导，整行会比「本机文件」那格高 0.5px。
+/* 按钮槽在 Vant 里是块级行盒：按钮还要再算半截前导，整行会比「本机文件」那格高一截。
    改成 flex 让按钮直接量高，两档行盒读数完全一致。 */
 .import-url-field :deep(.van-field__button) {
   display: flex;
+}
+
+/* 这两档的行盒收到单选行那一档（cellLineHeight + 上下各一档 cellVerticalPadding），与「备份」的
+   位置类型行一致：切换导入来源时第二行不再各自长缩。行内那枚按钮比正文行盒高出的那一截，
+   从上下内边距各让掉一半——用内边距而不是写死高度，URL 档的「明文 http」报错行还要在行内长出来。
+   --app-sp-lg 与 store 里 cellVerticalPadding 同为 md×0.6，所以减掉差值的一半正好落在同一读数上。 */
+.import-pick-cell,
+.import-url-field {
+  --van-cell-vertical-padding: calc(var(--app-sp-lg) - (var(--app-control-height) - var(--van-cell-line-height)) / 2);
 }
 
 /* 说明类提示收进标签旁的小图标：悬停出 tooltip，正文不再各占一行 */

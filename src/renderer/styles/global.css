@@ -506,8 +506,9 @@ body {
    随字号在 13.2~16.8px 之间）并不同源，字号两头本来就错开 0.8~2.8px；自定义内边距的控件差得更明显
    （Mock 编辑器变体行的元信息列，线比标签文字晚起笔 9.5px）。全站 field / cell 的分割线一律拉满到
    单元格自身的边界，不再跟随任何内边距，同屏里也不再有「有的通栏、有的缩进」两种线型。
-   设置页是例外：那页的 cell 分割线由 Settings.vue 的 scoped 规则压回 Vant 原生缩进（左右 --van-padding-md），
-   用户要的是 Vant 列表观感，不是顶满。
+   设置页与 MiniSelect 弹层是例外：设置页由 Settings.vue 的 scoped 规则压回 Vant 原生缩进
+   （左右 --van-padding-md），用户要的是 Vant 列表观感；MiniSelect 的选项按自身内边距收回
+   （见 components/MiniSelect.vue），线要跟文字左缘对齐。
    与 Vant 同特异度，靠 vant.js 先于 renderer.js 注入生效（见 dist/electron/index.html 的 script 顺序）。 */
 .van-cell:after {
   left: 0;

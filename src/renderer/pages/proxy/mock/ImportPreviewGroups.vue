@@ -1,5 +1,5 @@
 <template>
-  <div v-if="groups.length > 0" class="import-detail">
+  <OverlayScrollbarsComponent v-if="groups.length > 0" class="import-detail" :options="scrollOptions" defer>
     <div v-for="group in groups" :key="group.key" class="import-group">
       <div class="import-group-head">
         <span class="import-group-title">{{ group.title }}</span>
@@ -13,7 +13,7 @@
         {{ $t('mock.import.more', { count: group.more }) }}
       </div>
     </div>
-  </div>
+  </OverlayScrollbarsComponent>
   <div v-else-if="preview != null || result != null" class="hint import-detail-empty">
     {{ $t('mock.import.noIssue') }}
   </div>
@@ -21,6 +21,8 @@
 
 <script lang="ts" setup>
 import type { MockPackImportResult, MockPackPreviewResult } from '@shared/mock.pack'
+import { OverlayScrollbarsComponent } from 'overlayscrollbars-vue'
+import { scrollOptions } from '../../../common/scroll'
 
 interface DetailRow { where: string, text: string, tip: string }
 interface DetailGroup { key: string, title: string, total: number, rows: DetailRow[], more: number }
@@ -40,7 +42,6 @@ defineProps<{
 .import-detail {
   flex: 1;
   min-height: 0;
-  overflow-y: auto;
   user-select: text;
 }
 

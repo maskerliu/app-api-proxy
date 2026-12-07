@@ -734,7 +734,7 @@ const en = {
       // 与 zh 同批并句、并渲染点（理由见 `zh-CN.ts` 那条注释）：承诺那半句照技术设计 §7 基线不动，
       // 两把键各自都带着它，所以并掉那一行不会连带把「密钥链不可用」那一站的说明并掉
       webdavCredAskNote: 'The password is encrypted only in this machine\'s keychain — never uploaded, never in the config file; save all three fields together, and an empty password means it is not filled yet; retype it after moving to another machine or user, or when the keychain is unavailable',
-      webdavCredKeptNote: 'The password is encrypted only in this machine\'s keychain — never uploaded, never in the config file; leave it empty to keep it when only the URL changes; the account is never read back, so retype it when saving; retype the password after moving to another machine or user, or when the keychain is unavailable',
+      webdavCredKeptNote: 'The password is encrypted only in this machine\'s keychain — never uploaded, never in the config file; leave all three fields untouched to test directly, and after changing any of them retype the account; an empty password keeps the saved one; retype the password after moving to another machine or user, or when the keychain is unavailable',
       webdavAppPassword: 'Use the app-specific password the drive generates, not your login password',
       channelS3: 'S3 object storage',
       s3EndpointLabel: 'Endpoint',
@@ -759,6 +759,7 @@ const en = {
       budgetNote: 'Requests are subject to the drive\'s rate limit, separate from its storage quota; split large backups',
       statusNoCredential: 'Save the WebDAV credential first; buttons are disabled',
       credentialSaved: 'Credential saved',
+      locationSaved: 'Backup location saved',
       credentialCleared: 'Credential cleared; the URL and account are kept',
       estimateUnknown: 'Not estimated yet',
       estimateValue: 'Local {scenes} scenes, {records} records, {bytes}; {written} will be written, {skipped} unchanged scenes skipped',

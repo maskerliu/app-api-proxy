@@ -1,7 +1,7 @@
 import { exec } from 'child_process'
 import {
   app, BrowserWindow, BrowserWindowConstructorOptions,
-  globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, session, Tray
+  globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, screen, session, Tray
 } from 'electron'
 import fs from 'original-fs'
 import os from 'os'
@@ -213,6 +213,7 @@ export default class MainApp {
         title: `DevTools - ${APP_NAME}`,
         webPreferences: { sandbox: true }
       })
+      this.placeDevTools()
       wc.setDevToolsWebContents(this.devToolsWin.webContents)
       // 快捷键手动重开 devtools 时也走这对事件，把托管窗口带回来/收下去
       wc.on('devtools-opened', () => {
@@ -228,6 +229,26 @@ export default class MainApp {
     }
     this.showDevToolsBehindApp()
     wc.openDevTools({ mode: 'detach', activate: false })
+  }
+
+  // 托管窗口默认会落在应用窗口的同一中心，被 moveTop 压住后整块都看不见。
+  // 按应用窗口错开一档：右边多露出 peek，顶部抬出一截标题栏，需要时能直接抓住拖出来
+  private placeDevTools() {
+    if (this.devToolsWin == null || this.devToolsWin.isDestroyed()) return
+    if (this.mainWindow == null || this.mainWindow.isDestroyed()) return
+    const appBounds = this.mainWindow.getBounds()
+    const devBounds = this.devToolsWin.getBounds()
+    const { workArea } = screen.getDisplayMatching(appBounds)
+    const peek = 40
+    const x = Math.min(
+      Math.max(appBounds.x + appBounds.width - devBounds.width + peek, workArea.x),
+      workArea.x + workArea.width - devBounds.width
+    )
+    const y = Math.min(
+      Math.max(appBounds.y - peek, workArea.y),
+      workArea.y + workArea.height - devBounds.height
+    )
+    this.devToolsWin.setPosition(x, y)
   }
 
   // devtools 只是辅助窗口，不抢应用的层级：无焦点显示后把应用窗口提回最前

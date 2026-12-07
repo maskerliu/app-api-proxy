@@ -43,12 +43,8 @@
       <van-row v-if="match.pathOriginal && match.pathOriginal !== match.path" class="path-original hint" align="center"
         :wrap="false">
         <span>{{ $t('mock.match.pathParameterized', { original: match.pathOriginal, path: match.path }) }}</span>
-        <van-button size="mini" plain type="primary" class="btn-icon-only restore-path"
-          v-tip="$t('mock.match.restorePath')" :aria-label="$t('mock.match.restorePath')" @click="restorePath">
-          <template #icon>
-            <van-icon class="iconfont icon-undo" />
-          </template>
-        </van-button>
+        <van-icon class="iconfont icon-undo icon-action action-glyph action-glyph--primary"
+          v-tip="$t('mock.match.restorePath')" :aria-label="$t('mock.match.restorePath')" @click="restorePath" />
       </van-row>
     </div>
 
@@ -331,12 +327,6 @@ defineExpose({ focusField })
   gap: var(--app-sp-lg);
   margin-top: var(--app-sp-sm);
   word-break: break-all;
-}
-
-/* 长路径只挤说明文字，按钮保持单行 */
-.path-original .restore-path {
-  flex: none;
-  white-space: nowrap;
 }
 
 .switch-row {

@@ -19,38 +19,40 @@
         </template>
       </van-cell>
       <div v-if="target === 'file'" class="export-form">
-        <van-cell :title="$t('mock.export.scopeLabel')">
-          <template #right-icon>
-            <van-radio-group v-model="scope" direction="horizontal" class="form-radios" :disabled="running">
-              <van-radio name="rule" :disabled="ruleId == null">{{ $t('mock.export.scopeCurrent') }}</van-radio>
-              <van-radio name="all">{{ $t('mock.export.scopeAll') }}</van-radio>
-            </van-radio-group>
-          </template>
-        </van-cell>
-        <van-cell :title="$t('mock.export.variants')">
-          <template #right-icon>
-            <van-checkbox v-model="includeVariants" shape="square" :disabled="running" />
-          </template>
-        </van-cell>
-        <van-cell :title="$t('mock.export.source')">
-          <template #right-icon>
-            <van-checkbox v-model="includeSource" shape="square" :disabled="running" />
-          </template>
-        </van-cell>
-        <van-cell :title="$t('mock.export.redact')">
-          <template #right-icon>
-            <van-checkbox v-model="redact" shape="square" :disabled="running" />
-          </template>
-        </van-cell>
-        <van-field v-model="fileNameDraft" :label="$t('mock.export.fileName')" label-width="auto" :disabled="running"
-          :placeholder="derivedFileName" @update:model-value="fileNameTouched = true" />
-        <!-- Web 分支没有保存框，包文本要整份进浏览器内存：风险在导出前说，不等下载完再解释 -->
-        <div v-if="isWeb" class="export-tip">{{ $t('mock.export.webTip') }}</div>
-        <!-- 进度写在正文里：本仓库不用 toast 承载进度，也不为它再套一层对话框 -->
-        <van-row v-if="running" class="export-status" align="center" :wrap="false">
-          <van-loading size="var(--van-font-size-md)">{{ $t('mock.export.saving') }}</van-loading>
-          <span v-if="progressText" class="export-progress mono">{{ progressText }}</span>
-        </van-row>
+        <OverlayScrollbarsComponent class="export-form-scroll" :options="scrollOptions" defer>
+          <van-cell :title="$t('mock.export.scopeLabel')">
+            <template #right-icon>
+              <van-radio-group v-model="scope" direction="horizontal" class="form-radios" :disabled="running">
+                <van-radio name="rule" :disabled="ruleId == null">{{ $t('mock.export.scopeCurrent') }}</van-radio>
+                <van-radio name="all">{{ $t('mock.export.scopeAll') }}</van-radio>
+              </van-radio-group>
+            </template>
+          </van-cell>
+          <van-cell :title="$t('mock.export.variants')">
+            <template #right-icon>
+              <van-checkbox v-model="includeVariants" shape="square" :disabled="running" />
+            </template>
+          </van-cell>
+          <van-cell :title="$t('mock.export.source')">
+            <template #right-icon>
+              <van-checkbox v-model="includeSource" shape="square" :disabled="running" />
+            </template>
+          </van-cell>
+          <van-cell :title="$t('mock.export.redact')">
+            <template #right-icon>
+              <van-checkbox v-model="redact" shape="square" :disabled="running" />
+            </template>
+          </van-cell>
+          <van-field v-model="fileNameDraft" :label="$t('mock.export.fileName')" label-width="auto" :disabled="running"
+            :placeholder="derivedFileName" @update:model-value="fileNameTouched = true" />
+          <!-- Web 分支没有保存框，包文本要整份进浏览器内存：风险在导出前说，不等下载完再解释 -->
+          <div v-if="isWeb" class="export-tip">{{ $t('mock.export.webTip') }}</div>
+          <!-- 进度写在正文里：本仓库不用 toast 承载进度，也不为它再套一层对话框 -->
+          <van-row v-if="running" class="export-status" align="center" :wrap="false">
+            <van-loading size="var(--van-font-size-md)">{{ $t('mock.export.saving') }}</van-loading>
+            <span v-if="progressText" class="export-progress mono">{{ progressText }}</span>
+          </van-row>
+        </OverlayScrollbarsComponent>
         <van-row class="export-actions actions-bar" align="center" justify="end" :wrap="false">
           <!-- 进行中只禁用「导出」，不隐藏：关闭这一枚仍然有效，关掉对话框不等于取消任务 -->
           <van-button size="small" plain @click="onClose">
@@ -71,9 +73,11 @@
 import { exportMockPack } from '@shared'
 import type { MockPackExportOptions, MockPackExportProgress, MockPackScope } from '@shared/mock.pack'
 import { MOCK_PACK_MAX_RECORDS } from '@shared/mock.pack'
+import { OverlayScrollbarsComponent } from 'overlayscrollbars-vue'
 import { showConfirmDialog, showNotify } from 'vant'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { scrollOptions } from '../../../common/scroll'
 import { isOverImportLimit, normalizeExportFileName, packFileName } from './packExport'
 import { normalizeErrorText } from './saveError'
 import MockSharePanel from './MockSharePanel.vue'
@@ -243,7 +247,7 @@ onBeforeUnmount(() => {
 }
 
 /* cell/field 已经自带行距，再叠一档会比全站表单松 6.5px；只有非 cell 的行读本弹窗这一档 */
-.export-form>*+*:not(.van-cell):not(.van-field):not(.export-actions) {
+.export-form-scroll :deep([data-overlayscrollbars-content])>*+*:not(.van-cell):not(.van-field) {
   margin-top: var(--app-sp-md);
 }
 
@@ -255,11 +259,15 @@ onBeforeUnmount(() => {
   flex: 1;
   flex-direction: column;
   min-height: 0;
-  overflow-y: auto;
+}
+
+.export-form-scroll {
+  flex: 1;
+  min-height: 0;
 }
 
 .export-form .export-actions {
-  margin-top: auto;
+  flex: none;
   padding-top: var(--app-sp-md);
 }
 

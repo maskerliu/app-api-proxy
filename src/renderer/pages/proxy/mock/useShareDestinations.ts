@@ -18,6 +18,8 @@ interface DestinationDeps {
   show: () => boolean
   /** 配置落盘或凭据清除后，把任务与场景读数一起收回 */
   reset: () => void
+  /** 测试通过后补读一次清单：位置没变时不会触发 source watcher */
+  reloadScenes: () => void
 }
 
 /**
@@ -26,7 +28,7 @@ interface DestinationDeps {
  */
 export function useShareDestinations(deps: DestinationDeps) {
   const { t } = useI18n()
-  const { busy, linked, setStatus, call, show, reset } = deps
+  const { busy, linked, setStatus, call, show, reset, reloadScenes } = deps
   const commonStore = CommonStore()
 
   const configKind = ref<ShareKind>('dir')
@@ -89,9 +91,22 @@ export function useShareDestinations(deps: DestinationDeps) {
   const canUseRemote = computed(() => (share.value.kind !== 'webdav' && share.value.kind !== 's3')
     || hasCredential.value)
 
-  /** 三格一次提交，所以三格齐了才让按 */
-  const credReady = computed(() => baseDraft.value.trim() !== '' && userDraft.value.trim() !== ''
-    && (webdavStored.value || secretDraft.value !== ''))
+  /**
+   * 已存 WebDAV 凭据且三格都没动过：账号不回读，此刻没有可重存的内容，
+   * 「保存并测试」退化成只测连通，按钮也不再要求重填账号。
+   */
+  const webdavUnchanged = computed(() => {
+    const state = credential.value
+    return state?.channel === 'webdav' && state.hasCredential
+      && baseDraft.value.trim() === (state.baseUrl ?? '').trim()
+      && userDraft.value.trim() === ''
+      && secretDraft.value === ''
+  })
+
+  /** 三格一次提交，所以三格齐了才让按；已存凭据且未改动时直接放行 */
+  const credReady = computed(() => webdavUnchanged.value
+    || (baseDraft.value.trim() !== '' && userDraft.value.trim() !== ''
+      && (webdavStored.value || secretDraft.value !== '')))
 
   const credNote = computed(() => webdavStored.value
     ? t('settings.share.webdavCredKeptNote')
@@ -257,20 +272,41 @@ export function useShareDestinations(deps: DestinationDeps) {
     }
   }
 
+  /** 「保存并测试」的最后一步：位置没变时 watcher 不会触发，这里补读一次清单 */
+  async function finishTest(sourceBefore: string) {
+    await onCheck()
+    if (lastBackupSource.value === sourceBefore) reloadScenes()
+  }
+
   async function onSaveConfig() {
+    // 三档同一个提交节奏：先校验、再落配置与凭据、最后提示并测试。
+    // 按钮在未就绪时本就是灰的，这里兜住回车或程序化触发，提示文案按当前档给。
+    if (!configReady.value) {
+      if (configKind.value === 'webdav') setStatus(t('settings.share.webdavFillRequired'), true)
+      if (configKind.value === 's3') setStatus(t('settings.share.s3FillRequired'), true)
+      return
+    }
+    const sourceBefore = lastBackupSource.value
+
     if (configKind.value === 'dir') {
-      const dir = dirDraft.value.trim()
-      if (dir === '') return
-      const saved = await save({ ...share.value, kind: 'dir', dir })
+      busy.value = true
+      let saved = false
+      try {
+        saved = await save({ ...share.value, kind: 'dir', dir: dirDraft.value.trim() })
+      } finally {
+        busy.value = false
+      }
       if (!saved) return
       reset()
-      await onCheck()
+      setStatus(t('settings.share.locationSaved'), false)
+      await finishTest(sourceBefore)
       return
     }
 
     if (configKind.value === 'webdav') {
-      if (!credReady.value) {
-        setStatus(t('settings.share.webdavFillRequired'), true)
+      // 已存凭据且三格没改：账号本就不回读，没有东西可保存，直接测连通
+      if (webdavUnchanged.value) {
+        await finishTest(sourceBefore)
         return
       }
       const value = await call(() => window.mainApi.mockShareSetCredential({
@@ -286,14 +322,19 @@ export function useShareDestinations(deps: DestinationDeps) {
       if (!saved) return
       reset()
       setStatus(t('settings.share.credentialSaved'), false)
-      await onCheck()
+      await finishTest(sourceBefore)
       return
     }
 
-    if (!s3Ready.value) {
-      setStatus(t('settings.share.s3FillRequired'), true)
-      return
-    }
+    // S3 与 WebDAV 同序：先凭据后坐标，避免坐标已落盘而凭据失败时留下一个残缺的当前位置
+    const value = await call(() => window.mainApi.mockShareSetCredential({
+      channel: 's3',
+      accessKeyId: accessKeyDraft.value.trim(),
+      secretAccessKey: s3SecretDraft.value,
+    }))
+    if (value == null) return
+    credential.value = value
+    s3SecretDraft.value = ''
     const prefix = s3PrefixDraft.value.trim().replace(/^\/+|\/+$/g, '')
     const saved = await save({
       ...share.value,
@@ -305,17 +346,9 @@ export function useShareDestinations(deps: DestinationDeps) {
       forcePathStyle: s3PathStyleDraft.value,
     })
     if (!saved) return
-    const value = await call(() => window.mainApi.mockShareSetCredential({
-      channel: 's3',
-      accessKeyId: accessKeyDraft.value.trim(),
-      secretAccessKey: s3SecretDraft.value,
-    }))
-    if (value == null) return
-    credential.value = value
-    s3SecretDraft.value = ''
     reset()
     setStatus(t('settings.share.credentialSaved'), false)
-    await onCheck()
+    await finishTest(sourceBefore)
   }
 
   async function loadCredential(channel: 'webdav' | 's3') {
