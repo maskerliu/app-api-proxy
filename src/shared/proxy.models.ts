@@ -46,11 +46,14 @@ export namespace ProxyMock {
     downloadMs?: number // 响应头首字节 → 响应体收完
     overheadMs?: number // 总耗时扣除上述阶段；仅完整响应时计算
     reused: boolean // 是否复用已有连接
+    upstreamProtocol?: string // 拿到响应头时的上游协议：h2 / http/1.1；失败与无上游记录没有该字段
   }
 
   export interface ProxyRequestRecord {
     id: number
     type: number
+    // 发起这次请求的客户端 uid（桌面端或扫码注册的设备）；渲染层据此按所选客户端分流列表
+    uid?: string
     // _idx?: string // 列表索引
     timestamp?: number // 请求发起时间
     method?: string
@@ -273,6 +276,8 @@ export namespace ProxyMock {
   export interface RegisterResult {
     uid: string
     ownerUid?: string
+    // 下一次注册地址里要用的 uid，只在 DEVICE_REGISTERED 里下发
+    registerUid?: string
     message?: string
   }
 

@@ -69,15 +69,18 @@ let perferences = [
   { tooltip: 'settings.sys.apiDefineServer', key: 'apiDefineServer', readonly: isWeb },
 ] as Array<SettingPreference>
 
-onMounted(() => {
-  if (commonStore.serverConfig.ips) curServerIp.value = commonStore.serverConfig.ips[0]
+// 下拉框展示已生效的 serverConfig.ip，而不是固定取第一块网卡，否则重开设置页会盖掉用户的选择
+function syncCurrentIp() {
+  const ips = commonStore.serverConfig.ips ?? []
+  curServerIp.value = ips.find(it => it.address === commonStore.serverConfig.ip) ?? ips[0] ?? null
+}
 
+onMounted(() => {
+  syncCurrentIp()
   protocol.value = commonStore.serverConfig.protocol == 'https' ? 0 : 1
 })
 
-watch(() => commonStore.serverConfig, () => {
-  if (commonStore.serverConfig.ips) curServerIp.value = commonStore.serverConfig.ips[0]
-})
+watch(() => commonStore.serverConfig, syncCurrentIp)
 
 watch(() => protocol.value, () => {
   commonStore.serverConfig.protocol = protocol.value == 0 ? 'https' : 'http'

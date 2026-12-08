@@ -295,6 +295,21 @@ watch(() => commonStore.uid, async (uid) => {
   await loadDelay()
 })
 
+// 所选客户端同时决定记录列表作用域：切换后列表与 5030 徽标一起换到该 uid
+watch(targetUid, (uid) => recordStore.setSourceUid(uid), { immediate: true })
+
+// 设备扫码注册成功后默认切到它的记录列表，紧接着拿到的新 uid 只负责下次注册
+watch(() => commonStore.lastDeviceUid, async (uid) => {
+  if (!uid) return
+  targetUid.value = uid
+  await loadDelay()
+})
+
+// 在线客户端由服务端广播：设备注册后立刻补进下拉，不必等下次展开重新拉取
+watch(() => commonStore.clientInfos, (list) => {
+  clientInfos.value = list
+})
+
 function openRuleMgr() {
   openMockRuleMgr(null)
 }
@@ -394,7 +409,10 @@ async function loadClients() {
   }
 
   if (targetUid.value != null && clientInfos.value.some(it => it.uid == targetUid.value)) return
-  const other = clientInfos.value.find(it => it.uid != commonStore.uid)
+  // 优先选中最近扫码注册的设备；没有设备记录时再退回非本机的在线客户端
+  const latest = clientInfos.value.find(it => it.uid == commonStore.lastDeviceUid)
+  const other = latest ?? clientInfos.value.find(it => it.kind == 'device')
+    ?? clientInfos.value.find(it => it.uid != commonStore.uid)
   targetUid.value = (other ?? clientInfos.value[0])?.uid ?? (commonStore.uid || null)
   await loadDelay()
 }

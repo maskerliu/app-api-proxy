@@ -1,6 +1,6 @@
 <template>
-  <div class="response-form" :class="{ 'fill-body': fillBody, 'no-meta': !showMeta }">
-    <van-row v-if="showMeta" class="form-row" :wrap="false">
+  <div class="response-form" :class="{ 'fill-body': fillBody }">
+    <van-row class="form-row" :wrap="false">
       <van-field ref="statusField" class="control-field status-field" type="digit" :label="$t('mock.editor.statusCode')"
         :placeholder="$t('mock.editor.statusCode')" v-model="statusText" />
       <van-field ref="delayField" class="control-field delay-field" type="digit" :label="$t('mock.editor.delay')"
@@ -73,8 +73,7 @@ import { compactJson, formatBytes, prettifyJson } from '../../../common/format'
 import VueAceEditor from '../../components/VueAceEditor.vue'
 
 const response = defineModel<ProxyMock.MockResponseDef>({ required: true })
-// showMeta 用显式默认值：布尔 prop 缺省会被 Vue 转成 false
-const props = withDefaults(defineProps<{ fillBody?: boolean, showMeta?: boolean }>(), { showMeta: true })
+const props = defineProps<{ fillBody?: boolean }>()
 
 const bodyTypes: ProxyMock.MockBodyType[] = ['json', 'xml', 'text', 'binary']
 const headerRows = ref<Array<{ key: string, value: string }>>([])
@@ -185,6 +184,10 @@ watch(() => headerRows.value.length, () => nextTick(syncBodyFill))
 
 // 校验提示出现/消失会让编辑器位置变化
 watch(() => jsonError.value || bodyTooLarge.value, () => nextTick(syncBodyFill))
+
+// 父级在基础响应与变体之间切换会换掉整个绑定对象：变体多一排操作行，响应体可占的高度随之变化。
+// 不重新量的话 Ace 还按上一份的 inset 排版，会在面板底部溢出或被裁掉一截
+watch(() => response.value, () => nextTick(syncBodyFill))
 
 // 把编辑器上方内容的高度作为尺寸上限：长正文在 Ace 内部滚动，
 // 否则编辑器会把外层面板撑高，滚动时格式化那一行会被一起滚出可视区
@@ -371,12 +374,7 @@ defineExpose({ focusField })
   width: 100%;
 }
 
-/* 状态行并入上方工具栏时，折叠卡片直接贴住上一行 */
-.response-form.no-meta .header-collapse {
-  margin-top: 0;
-}
-
-/* 卡片外观（描边/圆角/底色/裁切）统一由 global.css 的 .header-collapse 提供，
+/* 状态行与折叠卡片之间保持默认间距，卡片外观（描边/圆角/底色/裁切）统一由 global.css 的 .header-collapse 提供，
    这里只留本面板的间距与撑满需求。
    水平不留边：global 那份 --van-padding-md 是给代理/Socket 两个详情面板的（那里通栏的卡片自己带同样的边距），
    本列的响应体卡片 .form-section 通栏，响应头要跟着通栏才与它左右缘齐平。

@@ -45,6 +45,19 @@ export function useMatchIdentity(match: ComputedRef<MockMatchRule | undefined>, 
     touch()
   }
 
+  // Path 比较的两个选项：开启即写入 true，关闭写回 false（`ignoreTrailingSlash` 缺省按 true 处理）
+  function togglePathIgnoreCase(value: boolean) {
+    if (match.value == null) return
+    match.value.pathIgnoreCase = value === true
+    touch()
+  }
+
+  function toggleIgnoreSlash(value: boolean) {
+    if (match.value == null) return
+    match.value.ignoreTrailingSlash = value === true
+    touch()
+  }
+
   return {
     methodOptions,
     pathTypeOptions,
@@ -52,5 +65,7 @@ export function useMatchIdentity(match: ComputedRef<MockMatchRule | undefined>, 
     togglePriority,
     priorityTip,
     restorePath,
+    togglePathIgnoreCase,
+    toggleIgnoreSlash,
   }
 }

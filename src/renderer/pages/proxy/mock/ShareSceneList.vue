@@ -12,7 +12,7 @@
       <div class="share-scene-tools">
         <van-field :model-value="sceneQuery" :disabled="busy || overview == null"
           @update:model-value="emit('update:sceneQuery', $event)"
-          class="share-scene-search" :border="false"
+          class="share-scene-search"
           :placeholder="$t('settings.share.searchPlaceholder')" clearable />
         <!-- 读取中清单还没有值，但搜索、全选与「重新读取」都常驻；动作置灰，图标转圈 -->
         <van-icon class="iconfont icon-refresh icon-action action-glyph share-reread"

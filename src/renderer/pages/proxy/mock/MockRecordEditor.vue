@@ -18,24 +18,20 @@
     </van-row>
 
     <van-tabs v-model:active="activeTab" class="editor-tabs" shrink>
+      <!-- 响应与变体合并成一页：顶部条里「基础响应」固定第一枚（未设置应答变体时的返回值，不可删改），
+           其余是变体；下方只有一个响应表单，选中谁就编辑谁。改前是两个 Tab 共用同一个表单的两个实例，
+           用户在「响应」页改完看不到效果，还得自己意识到应答变体在另一页 -->
       <van-tab :title="$t('mock.editor.tab.response')" name="response">
         <div class="tab-body response-tab">
-          <mock-response-form ref="baseResponseForm" v-model="baseResponse" fill-body />
-        </div>
-      </van-tab>
-
-      <van-tab :title="$t('mock.editor.tab.match')" name="match" class="match-panel">
-        <OverlayScrollbarsComponent class="tab-scroll" :options="scrollOptions" defer>
-          <div class="tab-body match-tab">
-            <mock-match-tab ref="matchForm" :record="record" />
-          </div>
-        </OverlayScrollbarsComponent>
-      </van-tab>
-
-      <van-tab :title="$t('mock.editor.tab.variants')" name="variants">
-        <div class="tab-body variants-tab">
           <van-row class="variant-bar" align="center" :wrap="false">
             <div ref="variantStrip" class="variant-strip" @wheel="onStripWheel">
+              <van-button size="mini" class="variant-chip"
+                :type="selectedVariant == null ? 'primary' : 'default'" :plain="selectedVariant != null"
+                v-tip="$t('mock.editor.baseResponseHint')" @click="selectBase">
+                <span class="variant-chip-name truncate">{{ $t('mock.editor.baseResponse') }}</span>
+                <span class="variant-chip-status num" :class="statusTone(record.response.statusCode)">{{
+                  record.response.statusCode }}</span>
+              </van-button>
               <van-button v-for="variant in record.variants" :key="variant.id" size="mini" class="variant-chip"
                 :type="variant.id === selectedVariantId ? 'primary' : 'default'"
                 :plain="variant.id !== selectedVariantId" v-tip="variant.name" @click="selectVariant(variant)">
@@ -54,54 +50,36 @@
               :class="atVariantLimit ? 'action-glyph--disabled' : 'action-glyph--primary'" @click="addVariant" />
           </van-row>
 
-          <van-empty v-if="record.variants.length === 0" class="variant-empty" image="search" image-size="64"
-            :description="$t('mock.editor.noVariants')" />
-
-          <div v-else class="variant-editor">
-            <van-row v-if="selectedVariant != null" class="variant-editor-bar" align="center" :wrap="false">
-              <van-field class="control-field variant-name-field" v-model="selectedVariant.name"
-                :placeholder="$t('mock.editor.variantName')" />
-              <van-field class="control-field variant-meta-field" type="digit"
-                :label="$t('mock.editor.statusCode')" :placeholder="$t('mock.editor.statusCode')"
-                v-model="variantStatusText" />
-              <van-field class="control-field variant-meta-field" type="digit" :label="$t('mock.editor.delay')"
-                :placeholder="$t('mock.editor.delay')" v-model="variantDelayText">
-                <template #extra>
-                  <span class="meta-unit">ms</span>
-                </template>
-              </van-field>
-              <van-row class="variant-active" align="center" :wrap="false">
-                <!-- 与同排复制/删除的字形同高，档位读 global.css 的 --app-switch-size（同 MockRuleMgr 头部开关） -->
-                <van-switch :model-value="record.activeVariantId === selectedVariant.id"
-                  size="var(--app-switch-size)"
-                  v-tip="record.activeVariantId === selectedVariant.id ? $t('mock.editor.servesVariant') : $t('mock.editor.setServing')"
-                  @update:model-value="toggleActive(selectedVariant)" />
-              </van-row>
-              <van-icon class="iconfont icon-copy icon-action action-glyph"
-                :class="atVariantLimit ? 'action-glyph--disabled' : 'action-glyph--success'"
-                v-tip="$t('mock.editor.duplicateVariant')" @click="duplicateVariant" />
-              <van-icon class="iconfont icon-delete icon-action action-glyph action-glyph--danger"
-                v-tip="$t('mock.editor.deleteVariant')" @click="removeVariant(selectedVariant)" />
+          <!-- 变体级操作只在选中变体时出现；状态码与延迟已并回表单首行，与基础响应同一处编辑 -->
+          <van-row v-if="selectedVariant != null" class="variant-editor-bar" align="center" :wrap="false">
+            <van-field class="control-field variant-name-field" v-model="selectedVariant.name"
+              :placeholder="$t('mock.editor.variantName')" />
+            <van-row class="variant-active" align="center" :wrap="false">
+              <!-- 与同排复制/删除的字形同高，档位读 global.css 的 --app-switch-size（同 MockRuleMgr 头部开关） -->
+              <van-switch :model-value="record.activeVariantId === selectedVariant.id"
+                size="var(--app-switch-size)"
+                v-tip="record.activeVariantId === selectedVariant.id ? $t('mock.editor.servesVariant') : $t('mock.editor.setServing')"
+                @update:model-value="toggleActive(selectedVariant)" />
             </van-row>
-            <mock-response-form v-if="selectedVariant != null" ref="variantForm" v-model="selectedVariantModel"
-              fill-body :show-meta="false" />
-            <div v-else class="variant-empty">{{ $t('mock.editor.selectVariant') }}</div>
+            <van-icon class="iconfont icon-copy icon-action action-glyph"
+              :class="atVariantLimit ? 'action-glyph--disabled' : 'action-glyph--success'"
+              v-tip="$t('mock.editor.duplicateVariant')" @click="duplicateVariant" />
+            <van-icon class="iconfont icon-delete icon-action action-glyph action-glyph--danger"
+              v-tip="$t('mock.editor.deleteVariant')" @click="removeVariant(selectedVariant)" />
+          </van-row>
+
+          <div class="variant-editor">
+            <mock-response-form ref="responseForm" v-model="selectedResponse" fill-body />
           </div>
         </div>
       </van-tab>
 
-      <van-tab :title="$t('mock.editor.tab.raw')" name="raw">
-        <div class="tab-body raw-body">
-          <van-row class="raw-head" align="center" :wrap="false">
-            <span class="raw-hint hint">{{ $t('mock.editor.rawHint') }}</span>
-            <van-button size="mini" plain type="primary" @click="applyRaw">{{ $t('mock.editor.rawApply') }}</van-button>
-          </van-row>
-          <van-notice-bar v-if="rawError" :text="rawError" mode="closeable" color="var(--van-danger-color)"
-            background="color-mix(in srgb, var(--van-danger-color) 8%, transparent)" />
-          <div class="raw-editor">
-            <vue-ace-editor v-model:data="rawText" lang="json" :fold="false" :gutter="false" searchable />
+      <van-tab :title="$t('mock.editor.tab.match')" name="match" class="match-panel">
+        <OverlayScrollbarsComponent class="tab-scroll" :options="scrollOptions" defer>
+          <div class="tab-body match-tab">
+            <mock-match-tab ref="matchForm" :record="record" />
           </div>
-        </div>
+        </OverlayScrollbarsComponent>
       </van-tab>
     </van-tabs>
   </div>
@@ -114,10 +92,9 @@ import type { FieldInstance } from 'vant'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { scrollOptions } from '../../../common/scroll'
-import VueAceEditor from '../../components/VueAceEditor.vue'
 import MockMatchTab from './MockMatchTab.vue'
 import MockResponseForm from './MockResponseForm.vue'
-import { createVariant, toRawJson } from './record'
+import { createVariant } from './record'
 
 const record = defineModel<ProxyMock.MockRecord>('record', { required: true })
 const props = defineProps<{
@@ -128,47 +105,28 @@ const props = defineProps<{
 const emit = defineEmits<{ save: [], change: [] }>()
 const { t } = useI18n()
 
-const activeTab = ref<'response' | 'match' | 'variants' | 'raw'>('response')
+const activeTab = ref<'response' | 'match'>('response')
 const selectedVariantId = ref<string>(null)
 const variantStrip = ref<HTMLElement>()
 const pathField = ref<FieldInstance>()
-const baseResponseForm = ref<InstanceType<typeof MockResponseForm>>()
+const responseForm = ref<InstanceType<typeof MockResponseForm>>()
 const matchForm = ref<InstanceType<typeof MockMatchTab>>()
-const variantForm = ref<InstanceType<typeof MockResponseForm>>()
-const rawText = ref<string>('')
-const rawError = ref<string>('')
-
-const baseResponse = computed({
-  get: () => record.value.response,
-  set: (value) => { record.value.response = value }
-})
 
 const selectedVariant = computed(() =>
   record.value?.variants?.find(it => it.id === selectedVariantId.value) ?? null
 )
-const selectedVariantModel = computed({
-  get: () => selectedVariant.value,
+
+// 唯一响应表单的绑定对象：选中变体就编辑变体，否则编辑基础响应。
+// 整份替换时保留变体自己的 id / name（表单只管 MockResponseDef 那部分字段）
+const selectedResponse = computed<ProxyMock.MockResponseDef>({
+  get: () => selectedVariant.value ?? record.value.response,
   set: (value) => {
+    if (selectedVariant.value == null) {
+      record.value.response = value
+      return
+    }
     const index = record.value.variants.findIndex(it => it.id === selectedVariantId.value)
-    if (index >= 0) record.value.variants[index] = value
-  }
-})
-
-const variantStatusText = computed({
-  get: () => String(selectedVariant.value?.statusCode ?? ''),
-  set: (value: string) => {
-    if (selectedVariant.value == null) return
-    const num = Number.parseInt(value)
-    selectedVariant.value.statusCode = Number.isFinite(num) ? num : 0
-  }
-})
-
-const variantDelayText = computed({
-  get: () => String(selectedVariant.value?.delayMs ?? 0),
-  set: (value: string) => {
-    if (selectedVariant.value == null) return
-    const num = Number.parseInt(value)
-    selectedVariant.value.delayMs = Number.isFinite(num) ? num : 0
+    if (index >= 0) record.value.variants[index] = { ...record.value.variants[index], ...value }
   }
 })
 
@@ -176,17 +134,6 @@ const atVariantLimit = computed(() => record.value.variants.length >= MOCK_MAX_V
 const canSave = computed(() => !props.saving && (props.dirty || props.newRecord))
 
 watch(record, () => emit('change'), { deep: true })
-// 切换记录后旧变体可能已不存在，进入变体页时总有一个可编辑对象
-watch(record, () => {
-  if (activeTab.value === 'variants') ensureVariantSelected()
-})
-watch(activeTab, (tab) => {
-  if (tab === 'raw') {
-    rawText.value = toRawJson(record.value)
-    rawError.value = ''
-  }
-  if (tab === 'variants') ensureVariantSelected()
-})
 watch(selectedVariantId, () => {
   nextTick(() => {
     variantStrip.value?.querySelector('.variant-chip.van-button--primary')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
@@ -223,14 +170,8 @@ function onKeydown(event: KeyboardEvent) {
   }
 }
 
-function ensureVariantSelected() {
-  const variants = record.value?.variants ?? []
-  if (variants.length === 0) {
-    selectedVariantId.value = null
-    return
-  }
-  if (variants.some(it => it.id === selectedVariantId.value)) return
-  selectedVariantId.value = record.value.activeVariantId ?? variants[0].id
+function selectBase() {
+  selectedVariantId.value = null
 }
 
 function selectVariant(variant: ProxyMock.MockVariant) {
@@ -276,7 +217,7 @@ function toggleActive(variant: ProxyMock.MockVariant) {
   record.value.activeVariantId = record.value.activeVariantId === variant.id ? null : variant.id
 }
 
-// 校验失败后定位：路径直接聚焦，响应/变体字段切到对应页签再聚焦
+// 校验失败后定位：路径直接聚焦；匹配字段切到匹配页；响应与变体同页，先选中报错的那一份再聚焦唯一的表单
 // 入参刻意不绑 MockValidationIssue，新建记录也用它聚焦路径，那个码不属服务端校验
 function focusField(issue: { code: string; field?: string }) {
   const field = issue.field ?? ''
@@ -289,37 +230,17 @@ function focusField(issue: { code: string; field?: string }) {
     nextTick(() => nextTick(() => matchForm.value?.focusField(issue.code, issue.field)))
     return
   }
-  if (field.startsWith('variants') || field === 'activeVariantId') {
+  if (field.startsWith('variants')) {
     const index = Number.parseInt(field.match(/^variants\[(\d+)\]/)?.[1] ?? '')
-    const variant = Number.isInteger(index) ? record.value.variants[index] : null
-    if (variant != null) selectedVariantId.value = variant.id
-    activeTab.value = 'variants'
-    ensureVariantSelected()
-    nextTick(() => nextTick(() => variantForm.value?.focusField(issue.code)))
-    return
+    selectedVariantId.value = (Number.isInteger(index) ? record.value.variants[index] : null)?.id ?? null
+  } else {
+    selectedVariantId.value = null
   }
   activeTab.value = 'response'
-  nextTick(() => nextTick(() => baseResponseForm.value?.focusField(issue.code)))
+  nextTick(() => nextTick(() => responseForm.value?.focusField(issue.code)))
 }
 
 defineExpose({ focusField })
-
-function applyRaw() {
-  try {
-    const parsed = JSON.parse(rawText.value)
-    if (parsed == null || typeof parsed !== 'object') throw new Error('invalid')
-    record.value.name = parsed.name ?? record.value.name
-    record.value.url = parsed.url ?? record.value.url
-    record.value.match = parsed.match ?? record.value.match
-    record.value.response = parsed.response ?? record.value.response
-    record.value.variants = Array.isArray(parsed.variants) ? parsed.variants : []
-    record.value.activeVariantId = parsed.activeVariantId ?? null
-    record.value.source = parsed.source ?? record.value.source
-    rawError.value = ''
-  } catch (err) {
-    rawError.value = t('mock.editor.rawInvalid')
-  }
-}
 </script>
 
 <style scoped>
@@ -383,7 +304,7 @@ function applyRaw() {
 
 /* 匹配面板的滚动交给 OverlayScrollbars（浮层手柄，不占内容宽度）。
    原生 overflow 和为它预留的 gutter 一起撤掉：这一页不再给不存在的滚动条让位，
-   与 Settings / 右侧详情等 OS 页面同一口径。代价是切到其余三页时右缘要退回一条滚动条宽。 */
+   与 Settings / 右侧详情等 OS 页面同一口径。代价是切到其余两页时右缘要退回一条滚动条宽。 */
 .editor-tabs :deep(.match-panel) {
   overflow: hidden;
   scrollbar-gutter: auto;
@@ -397,18 +318,18 @@ function applyRaw() {
   padding-bottom: var(--app-sp-lg);
 }
 
-/* 响应体已贴合面板底部，额外的下边距会撑出滚动条 */
-.response-tab {
-  padding-bottom: 0;
+/* 页签内容与上方标签条留一档呼吸空间；两页取同一档，切换时不跳 */
+.match-tab {
+  padding-top: var(--app-sp-md);
 }
 
-.variants-tab {
+/* 响应页把变体条、变体操作行和响应表单收进同一列：响应体已贴合面板底部，额外的下边距会撑出滚动条 */
+.response-tab {
   display: flex;
   flex-direction: column;
   gap: var(--app-sp-lg);
   height: 100%;
   min-height: 0;
-  /* 变体编辑区已贴合面板底部 */
   padding-bottom: 0;
 }
 
@@ -417,9 +338,10 @@ function applyRaw() {
   gap: var(--app-sp-lg);
   flex: none;
   min-width: 0;
-  /* 固定高度：出现横向滚动条时不改变编辑区位置 */
-  height: calc(var(--van-font-size-md) * 2.5);
-  margin-top: var(--app-sp-tight);
+  /* 固定高度：出现横向滚动条时不改变编辑区位置；按胶囊 2md + 滚动条 sp-xs 留 1.2md 余量 */
+  height: calc(var(--van-font-size-md) * 2.2);
+  /* 与匹配页同一档上间距，两页切换时首行位置不跳 */
+  margin-top: var(--app-sp-md);
 }
 
 .variant-strip {
@@ -447,12 +369,13 @@ function applyRaw() {
 }
 
 /* 变体胶囊直接用 van-button（mini + round），选中态由 primary 实心样式提供；
-   高度走全站控件档 --app-control-height，胶囊不再自己占一档。同行右侧那枚「+」已是裸图标
+   高度比全站控件档（--app-control-height = 2.2md）矮一档取 2md：条里只有名称与状态码、
+   没有输入框，跟输入控件同高会显得松，也给条下的变体操作行让出高度。同行右侧那枚「+」已是裸图标
    （盒高 = --app-action-square 的热区，比胶囊矮），靠 align=center 居中，不再与它对齐 */
 .variant-chip {
   flex: none;
   max-width: calc(var(--van-font-size-md) * 13.8);
-  height: var(--app-control-height);
+  height: calc(var(--van-font-size-md) * 2);
   padding: 0 var(--app-sp-xl);
   font-size: var(--van-font-size-md);
 }
@@ -519,14 +442,12 @@ function applyRaw() {
 }
 
 /* 名称编辑与变体级操作合并到一行，替代原来单独的”编辑变体：xxx”标题。
-   这一行的地板（各子项 min-width 之和 27.9md + Vant 相邻 mini 按钮写死的 4px margin）曾是右侧编辑列里最宽的一行，
-   MockRuleMgr 的 @container mgr 阈值当时就从它反推（取 50em）。现在更宽的是响应表单的响应体头部行
-   （整行固有宽 331.7~477.9px，随语言与字号变），阈值已按它重算到 60em，这一行自然仍在覆盖范围内：
-   动这里的 min-width / gap / 按钮个数，还是要回 MockRuleMgr 那段注释核对阈值要不要再抬，
+   状态码与延迟已并回响应表单首行，这一行只剩名称、应答开关与复制/删除。
+   它的宽度不再是编辑列里最宽的一行，MockRuleMgr 的 @container mgr 阈值按响应表单的响应体头部行反推（60em）；
+   动这里的 min-width / gap / 按钮个数，仍要回 MockRuleMgr 那段注释核对阈值要不要再抬，
    否则窄窗口又会回到「断点还没到、行已经放不下」的那段。 */
 .variant-editor-bar {
   gap: var(--app-sp-md);
-  margin-bottom: var(--app-sp-lg);
   min-width: 0;
 }
 
@@ -541,87 +462,8 @@ function applyRaw() {
   font-weight: 500;
 }
 
-/* 状态码与延迟作为名称行的紧凑元信息，标签内联不占整行。
-   可收缩是这一行不撑破面板的关键：原先六个子项全是 flex:none + 写死宽，最小宽之和在字号 10 约 561px，
-   已超过默认窗口下编辑列的实测宽（约 557px），多出来的部分只能把右侧按钮顶出面板并撑出横向滚动。
-   现在窄的时候先压这两列，开关与按钮始终留在行内。
-   两列合并成同一档（基准 10em / 地板 7em）：与原先分开的 10.5+9.5、7.5+6.5 之和相等，
-   所以统一宽度不会把这一行的最小宽之和推回撑破面板的那条线。
-   基准按英文全称 “Status Code” + 数值预留，地板只保证标签与两三位数字，压到地板时由输入框自身裁切。
-   外观同样走 .control-field，这里只剩这一行的宽度分配与字号。 */
-.variant-meta-field {
-  flex: 0 1 auto;
-  width: calc(var(--van-font-size-md) * 10);
-  min-width: calc(var(--van-font-size-md) * 7);
-  font-size: var(--van-font-size-md);
-}
-
-.variant-meta-field :deep(.van-field__label) {
-  flex: none;
-  margin-right: var(--app-sp-sm);
-  width: auto;
-  font-size: var(--van-font-size-md);
-}
-
-.variant-meta-field :deep(.van-field__control) {
-  font-size: var(--van-font-size-md);
-  font-variant-numeric: tabular-nums;
-}
-
-.meta-unit {
-  flex: none;
-  color: var(--van-text-color-2);
-  font-size: var(--van-font-size-sm);
-}
-
 /* 生效开关组只剩开关本身，不收缩；同排的复制/删除是裸图标，flex: none 已在 global.css 的 .icon-action 里 */
 .variant-active {
   flex: none;
-}
-
-.variant-empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: var(--app-sp-lg);
-  flex: 1 1 auto;
-  min-height: 0;
-  color: var(--van-text-color-3);
-  font-size: var(--van-font-size-md);
-}
-
-.raw-body {
-  display: flex;
-  flex-direction: column;
-  gap: var(--app-sp-md);
-  height: 100%;
-  /* 高度已由面板限定，额外的下内边距会撑出滚动条 */
-  padding-bottom: 0;
-}
-
-.raw-head {
-  gap: var(--app-sp-lg);
-  flex: none;
-}
-
-.raw-hint {
-  flex: 1 1 auto;
-  /* 所在行不换行：缺少这条的话提示语不能收缩，会把右侧「应用」按钮顶出面板 */
-  min-width: 0;
-}
-
-.raw-editor {
-  position: relative;
-  flex: 1 1 auto;
-  min-height: calc(var(--van-font-size-md) * 12.3);
-}
-
-/* 铺满剩余高度，编辑器底边与面板/左侧列表底边对齐 */
-.raw-editor :deep(.ace-editor) {
-  top: 0;
-  right: 0;
-  bottom: 0;
-  left: 0;
 }
 </style>

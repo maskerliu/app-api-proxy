@@ -2,7 +2,7 @@ import { Request, Response } from 'express'
 import http from 'http'
 import https from 'https'
 import { inject, injectable } from 'inversify'
-import type { Socket } from 'net'
+import type { Writable } from 'stream'
 import JSONBig from 'json-bigint'
 import zlib from 'zlib'
 import type { MockHitMeta, MockMissDiagnostic } from '@shared/mock.models'
@@ -14,6 +14,7 @@ import { normalizePathname, statIngestUrl, statRequestPath, stripTrailingSlash, 
 import { ProxyMock } from '@shared/proxy.models'
 import { IOC_TYPES } from '../constants'
 import { BizNetwork } from '../misc/utils'
+import { openUpstream, type UpstreamExchange, type UpstreamResponse } from '../misc/upstream.transport'
 import { DiagnosticService } from './diagnostic.service'
 import { MockService } from './mock.service'
 import { PushService } from './push.service'
@@ -76,12 +77,13 @@ function resolveBase(base: string): ResolvedBase {
 
 interface TimingState {
   reused: boolean
-  tUp: number // 调用 transport.request 的时刻
+  tUp: number // 发起上游请求的时刻
   lookup: number | null
   connect: number | null
   secure: number | null
   finish: number | null
   response: number | null
+  protocol: string | null // 上游协议：h2 / http/1.1；未拿到响应头时为 null
 }
 
 
@@ -340,6 +342,7 @@ export class ProxyService {
     const state = { responded: false, finished: false, clientGone: false, endPushed: false }
     const timing: TimingState = {
       reused: false, tUp: 0, lookup: null, connect: null, secure: null, finish: null, response: null,
+      protocol: null,
     }
     let secure = false
 
@@ -386,69 +389,76 @@ export class ProxyService {
         }, delay)
       }
 
-      let upstreamReq: http.ClientRequest
+      // 无请求体时直接 end，避免走流式，保留复用连接失效后的重试机会
+      const streaming = stream && this.hasRequestBody(req)
+      let exchange: UpstreamExchange
       try {
         const target = this.resolveTarget(req)
         const headers = this.buildUpstreamHeaders(req, rawBody, target.host)
-        const transport = target.protocol === 'https:' ? https : http
         secure = target.protocol === 'https:'
         timing.tUp = nowMono()
-        upstreamReq = transport.request({
-          protocol: target.protocol,
-          hostname: target.hostname,
-          port: target.port,
+        exchange = openUpstream(target, {
           method: req.method,
-          path: target.path,
           headers,
-        }, (upstreamResp) => {
-          clearResponseTimer()
-          state.responded = true
-          timing.response = nowMono()
-          this.relayResponse(uid, sessionId, req, resp, startTime, startMono, delay, upstreamResp,
-            timing, state, complete, miss)
+          body: streaming ? null : (rawBody ?? null),
+          streaming,
+          retryable: !streaming,
+          timeoutMs: ProxyService.PROXY_DEF_TIMEOUT,
+        }, {
+          onSocket: (socket, reused) => {
+            timing.reused = reused
+            if (reused || socket == null) return
+            socket.once('lookup', () => { timing.lookup = nowMono() })
+            socket.once('connect', () => { timing.connect = nowMono() })
+            if (secure) socket.once('secureConnect', () => { timing.secure = nowMono() })
+          },
+          onFinish: () => { timing.finish = nowMono() },
+          onResponse: (upstreamResp) => {
+            state.responded = true
+            timing.response = nowMono()
+            timing.protocol = upstreamResp.protocol
+            this.relayResponse(uid, sessionId, req, resp, startTime, startMono, delay, upstreamResp,
+              timing, state, complete, miss)
+          },
+          onError: (err) => fail(err),
+          onRetry: () => {
+            timing.tUp = nowMono()
+            timing.reused = false
+            timing.lookup = null
+            timing.connect = null
+            timing.secure = null
+            timing.finish = null
+            timing.response = null
+          },
         })
       } catch (err: any) {
         fail(err)
         return
       }
 
-      // 只约束「等到响应头」这一段。收到响应后必须解除，否则 SSE / 长轮询会在静默 15s 时被误杀
-      const responseTimer = setTimeout(() => upstreamReq.destroy(new Error('proxy timeout')),
-        ProxyService.PROXY_DEF_TIMEOUT)
-      const clearResponseTimer = () => clearTimeout(responseTimer)
-
-      // socket.connecting 为假说明拿的是连接池里的旧连接，此时不会有 lookup/connect/secureConnect
-      upstreamReq.on('socket', (socket: Socket) => {
-        timing.reused = !socket.connecting
-        if (timing.reused) return
-        socket.once('lookup', () => { timing.lookup = nowMono() })
-        socket.once('connect', () => { timing.connect = nowMono() })
-        if (secure) socket.once('secureConnect', () => { timing.secure = nowMono() })
-      })
-      upstreamReq.on('finish', () => { timing.finish = nowMono() })
-      upstreamReq.on('error', (err) => {
-        clearResponseTimer()
-        fail(err)
-      })
-
       resp.on('close', () => {
         if (resp.writableEnded) return
         state.clientGone = true
-        clearResponseTimer()
-        upstreamReq.destroy()
+        exchange.abort()
       })
 
-      if (stream) this.streamRequestBody(uid, req, upstreamReq, resp, sessionId, startTime, state)
-      else if (rawBody != null) upstreamReq.end(rawBody)
-      else upstreamReq.end()
+      if (streaming) this.streamRequestBody(uid, req, exchange.writable, resp, sessionId, startTime, state)
+      else exchange.end(rawBody ?? null)
     })
+  }
+
+  /** h1 请求没有 body 时直接 end；h2 入站的请求体状态无法提前得知，仍按流式处理 */
+  private hasRequestBody(req: Request): boolean {
+    if (req.httpVersionMajor >= 2) return true
+    if (req.headers['transfer-encoding'] != null) return true
+    return Number(req.headers['content-length'] ?? 0) > 0
   }
 
   /**
    * 无 Mock 规则时的请求体旁路：边转发边保留 RECORD_BODY_LIMIT 以内的预览。
    * 预览通过第二次 REQUEST_START 补齐（同 id 覆盖），响应已结束时不再推送，避免把记录打回进行中。
    */
-  private streamRequestBody(uid: string | null, req: Request, upstreamReq: http.ClientRequest, resp: Response,
+  private streamRequestBody(uid: string | null, req: Request, upstreamBody: Writable, resp: Response,
     sessionId: number, startTime: number, state: { endPushed: boolean }) {
     const chunks: Buffer[] = []
     let collected = 0
@@ -460,8 +470,8 @@ export class ProxyService {
       size += chunk.length
       if (size > ProxyService.MAX_REQUEST_BODY) {
         aborted = true
-        req.unpipe(upstreamReq)
-        upstreamReq.destroy(new Error('request body too large'))
+        req.unpipe(upstreamBody)
+        upstreamBody.destroy(new Error('request body too large'))
         if (!resp.headersSent) {
           resp.status(413).json({ code: 9000, msg: 'request body too large' })
         }
@@ -494,9 +504,9 @@ export class ProxyService {
     })
 
     // 客户端中断时 pipe 不会转移错误，必须自己收尾，否则 'error' 无人监听会抛到进程
-    req.on('error', (err) => upstreamReq.destroy(err))
+    req.on('error', (err) => upstreamBody.destroy(err))
 
-    req.pipe(upstreamReq)
+    req.pipe(upstreamBody)
   }
 
   private relayResponse(
@@ -507,7 +517,7 @@ export class ProxyService {
     startTime: number,
     startMono: number,
     delay: number,
-    upstreamResp: http.IncomingMessage,
+    upstreamResp: UpstreamResponse,
     timing: TimingState,
     state: { responded: boolean, finished: boolean, clientGone: boolean, endPushed: boolean },
     complete: () => void,
@@ -522,8 +532,8 @@ export class ProxyService {
     let truncated = false
     let timer: NodeJS.Timeout
 
-    upstreamResp.pause()
-    upstreamResp.on('data', (chunk: Buffer) => {
+    upstreamResp.body.pause()
+    upstreamResp.body.on('data', (chunk: Buffer) => {
       received += chunk.length
       const keep = ProxyMock.RECORD_BODY_LIMIT - collected
       if (keep <= 0) {
@@ -540,7 +550,7 @@ export class ProxyService {
       }
     })
 
-    upstreamResp.on('end', () => {
+    upstreamResp.body.on('end', () => {
       state.endPushed = true
       // 总耗时改用与阶段相同的单调时钟，各段之和加代理开销才能和 time 对齐
       const endMono = nowMono()
@@ -560,7 +570,7 @@ export class ProxyService {
       complete()
     })
 
-    upstreamResp.on('error', (err) => {
+    upstreamResp.body.on('error', (err) => {
       clearTimeout(timer)
       state.endPushed = true
       this.diagnosticService.recordError({
@@ -607,8 +617,8 @@ export class ProxyService {
         const value = headers[name]
         if (value != null) resp.setHeader(name, value as any)
       }
-      upstreamResp.pipe(resp)
-      upstreamResp.resume()
+      upstreamResp.body.pipe(resp)
+      upstreamResp.body.resume()
     }, delay)
   }
 
@@ -619,6 +629,8 @@ export class ProxyService {
   private buildTimings(timing: TimingState, startMono: number, endMono: number,
     complete: boolean): ProxyMock.RequestTiming {
     const timings: ProxyMock.RequestTiming = { reused: timing.reused }
+    // 上游协议随响应头一起确定；连接失败等未拿到响应头的请求不写，列表里也就不显示协议标签
+    if (timing.protocol != null) timings.upstreamProtocol = timing.protocol
     const span = (from: number | null, to: number | null) => from != null && to != null
       ? Math.max(0, Math.round(to - from)) : undefined
 
@@ -978,84 +990,76 @@ export class ProxyService {
         complete()
       }
 
-      let upstreamReq: http.ClientRequest
+      let exchange: UpstreamExchange
       try {
         const target = this.resolveTarget(req)
         const headers = this.buildUpstreamHeaders(req, rawBody, target.host)
-        const transport = target.protocol === 'https:' ? https : http
-        upstreamReq = transport.request({
-          protocol: target.protocol,
-          hostname: target.hostname,
-          port: target.port,
+        exchange = openUpstream(target, {
           method: req.method,
-          path: target.path,
           headers,
-        }, (upstreamResp) => {
-          clearTimeout(timer)
-          responded = true
-          const status = upstreamResp.statusCode ?? 502
-          const responseHeaders = upstreamResp.headers
-          const skip = this.skipResponseHeaders(responseHeaders)
-          if (req.httpVersionMajor < 2 && upstreamResp.statusMessage) resp.statusMessage = upstreamResp.statusMessage
-          resp.statusCode = status
-          for (const name in responseHeaders) {
-            if (skip.has(name)) continue
-            const value = responseHeaders[name]
-            if (value != null) resp.setHeader(name, value as any)
-          }
+          body: rawBody ?? null,
+          retryable: false,
+          timeoutMs: ProxyService.PROXY_DEF_TIMEOUT,
+        }, {
+          onResponse: (upstreamResp) => {
+            responded = true
+            const status = upstreamResp.statusCode ?? 502
+            const responseHeaders = upstreamResp.headers
+            const skip = this.skipResponseHeaders(responseHeaders)
+            if (req.httpVersionMajor < 2 && upstreamResp.statusMessage) resp.statusMessage = upstreamResp.statusMessage
+            resp.statusCode = status
+            for (const name in responseHeaders) {
+              if (skip.has(name)) continue
+              const value = responseHeaders[name]
+              if (value != null) resp.setHeader(name, value as any)
+            }
 
-          const chunks: Buffer[] = []
-          let collected = 0
-          let received = 0
-          let truncated = false
-          upstreamResp.on('data', (chunk: Buffer) => {
-            received += chunk.length
-            const keep = ProxyMock.RECORD_BODY_LIMIT - collected
-            if (keep <= 0) {
-              truncated = true
-              return
-            }
-            if (chunk.length > keep) {
-              chunks.push(chunk.subarray(0, keep))
-              collected += keep
-              truncated = true
-            } else {
-              chunks.push(chunk)
-              collected += chunk.length
-            }
-          })
-          upstreamResp.on('end', () => {
-            pushEnd(status, responseHeaders,
-              this.formatRecordData(concatChunks(chunks), responseHeaders, truncated, received), received)
-            complete()
-          })
-          upstreamResp.on('error', (err) => {
-            pushEnd(-100, responseHeaders, JSON.stringify({ error: err.message }), received)
-            if (resp.headersSent) resp.destroy(err)
-            else resp.status(502).json({ code: 9000, msg: `proxy error: ${err.message}` })
-            complete()
-          })
-          upstreamResp.pipe(resp)
+            const chunks: Buffer[] = []
+            let collected = 0
+            let received = 0
+            let truncated = false
+            upstreamResp.body.on('data', (chunk: Buffer) => {
+              received += chunk.length
+              const keep = ProxyMock.RECORD_BODY_LIMIT - collected
+              if (keep <= 0) {
+                truncated = true
+                return
+              }
+              if (chunk.length > keep) {
+                chunks.push(chunk.subarray(0, keep))
+                collected += keep
+                truncated = true
+              } else {
+                chunks.push(chunk)
+                collected += chunk.length
+              }
+            })
+            upstreamResp.body.on('end', () => {
+              pushEnd(status, responseHeaders,
+                this.formatRecordData(concatChunks(chunks), responseHeaders, truncated, received), received)
+              complete()
+            })
+            upstreamResp.body.on('error', (err) => {
+              pushEnd(-100, responseHeaders, JSON.stringify({ error: err.message }), received)
+              if (resp.headersSent) resp.destroy(err)
+              else resp.status(502).json({ code: 9000, msg: `proxy error: ${err.message}` })
+              complete()
+            })
+            upstreamResp.body.pipe(resp)
+          },
+          onError: (err) => fail(err),
         })
       } catch (err: any) {
         fail(err)
         return
       }
 
-      const timer = setTimeout(() => upstreamReq.destroy(new Error('proxy timeout')),
-        ProxyService.PROXY_DEF_TIMEOUT)
-      upstreamReq.on('error', (err) => {
-        clearTimeout(timer)
-        fail(err)
-      })
       resp.on('close', () => {
         if (resp.writableEnded) return
-        clearTimeout(timer)
-        upstreamReq.destroy()
+        exchange.abort()
       })
 
-      if (rawBody != null) upstreamReq.end(rawBody)
-      else upstreamReq.end()
+      exchange.end(rawBody ?? null)
     })
   }
 

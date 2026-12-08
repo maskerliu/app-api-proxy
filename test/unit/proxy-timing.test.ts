@@ -188,6 +188,7 @@ describe('真实转发的阶段耗时', () => {
     const timings = record.timings
     assert.ok(timings)
     assert.equal(timings.reused, false)
+    assert.equal(timings.upstreamProtocol, 'http/1.1')
     assert.ok((timings.waitMs ?? 0) >= 120, `waitMs=${timings.waitMs}`)
     assert.ok(timings.dnsMs != null)
     assert.ok(timings.tcpMs != null)

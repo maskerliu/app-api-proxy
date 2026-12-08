@@ -1,5 +1,5 @@
 <template>
-  <van-cell-group label-align="right" colon>
+  <van-cell-group label-align="right" colon :border="false">
     <div ref="urlBar" class="url-bar" :style="{ top: `${stickyTop}px`, marginTop: `${stickyTop}px` }">
       <van-cell-group inset title="">
         <van-cell center>
@@ -22,8 +22,15 @@
 
     <section v-if="timingView" class="section-card timing-card">
       <van-row tag="header" class="timing-head" align="center" :wrap="false">
-        <span class="timing-title">{{ $t('proxy.timing.title') }}</span>
-        <span class="timing-note" v-tip="$t('proxy.timing.note')">{{ $t('proxy.timing.note') }}</span>
+        <span class="timing-title" v-tip="$t('proxy.timing.note')">{{ $t('proxy.timing.title') }}</span>
+        <div class="timing-legend">
+          <span v-for="item in timingView.items" :key="item.key" class="timing-legend-item"
+            :class="{ 'has-tip': item.tip != null }" v-tip="item.tip">
+            <i class="timing-dot" :class="`is-${item.key}`"></i>
+            <span>{{ item.label }}</span>
+            <b class="num">{{ item.text }}</b>
+          </span>
+        </div>
         <van-tag v-if="timingView.reused" plain type="primary">{{ $t('proxy.timing.reused') }}</van-tag>
         <span class="timing-total num">{{ timingView.totalText }}</span>
       </van-row>
@@ -31,28 +38,6 @@
         <span v-for="seg in timingView.bars" :key="seg.key" class="timing-seg" :class="`is-${seg.key}`"
           :style="{ width: `${seg.percent}%` }" v-tip="`${seg.label} ${seg.ms}ms`"></span>
       </div>
-      <van-collapse v-model="timingExpanded" :border="false" class="timing-collapse">
-        <van-collapse-item name="rows">
-          <template #title>
-            <div class="timing-legend">
-              <span v-for="seg in timingView.legend" :key="seg.key" class="timing-legend-item">
-                <i class="timing-dot" :class="`is-${seg.key}`"></i>
-                <span>{{ seg.label }}</span>
-                <b class="num">{{ seg.ms }}ms</b>
-              </span>
-            </div>
-          </template>
-          <template #right-icon>
-            <van-icon class="iconfont icon-arrow van-cell__right-icon" />
-          </template>
-          <div class="timing-rows">
-            <div v-for="row in timingView.rows" :key="row.key" class="timing-row">
-              <span class="timing-row-label" :class="{ 'is-sub': row.sub }">{{ row.label }}</span>
-              <span class="timing-row-value num">{{ row.text }}</span>
-            </div>
-          </div>
-        </van-collapse-item>
-      </van-collapse>
       <div v-if="timingView.reason" class="timing-reason">{{ timingView.reason }}</div>
       <div v-else-if="timingView.incomplete" class="timing-reason is-muted">{{ $t('proxy.timing.incomplete') }}</div>
     </section>
@@ -162,8 +147,6 @@ const responseEditor = ref<InstanceType<typeof VueAceEditor>>()
 const stickyInset = ref(stickyTop.value)
 
 const expandedHeaders = ref<string[]>([])
-// 明细默认收起，堆叠条与归因先给出结论，需要逐段核对时再展开
-const timingExpanded = ref<string[]>([])
 
 const requestHeaders = computed(() => toKeyValueEntries(props.record?.headers))
 const responseHeaders = computed(() => toKeyValueEntries(props.record?.responseHeaders))
@@ -209,17 +192,21 @@ const timingView = computed(() => {
 
   const bars = segments.filter(it => it.ms != null && it.ms > 0)
     .map(it => ({ key: it.key, label: it.label, ms: it.ms, percent: percentOf(it.ms) }))
-  const legend = segments.map(it => ({ key: it.key, label: it.label, ms: it.ms ?? 0 }))
 
-  const rows = [
-    { key: 'dns', label: t('proxy.timing.dns'), sub: true, text: formatTimingMs(dns) },
-    { key: 'tcp', label: t('proxy.timing.tcp'), sub: true, text: formatTimingMs(tcp) },
-    { key: 'tls', label: t('proxy.timing.tls'), sub: true, text: formatTimingMs(tls) },
-    { key: 'send', label: t('proxy.timing.send'), sub: false, text: formatTimingMs(send) },
-    { key: 'wait', label: t('proxy.timing.wait'), sub: false, text: formatTimingMs(wait) },
-    { key: 'download', label: t('proxy.timing.download'), sub: false, text: formatTimingMs(download) },
-    { key: 'overhead', label: t('proxy.timing.overhead'), sub: false, text: formatTimingMs(overhead) },
-    { key: 'total', label: t('proxy.timing.total'), sub: false, text: record.time != null ? `${record.time}ms` : '—' },
+  // 每个阶段只出现一次；连接建立的 DNS/TCP/TLS 细分收进悬停提示，避免与主项重复占行
+  const connectionTip = dns == null && tcp == null && tls == null
+    ? null
+    : [
+      `${t('proxy.timing.dns')} ${formatTimingMs(dns)}`,
+      `${t('proxy.timing.tcp')} ${formatTimingMs(tcp)}`,
+      `${t('proxy.timing.tls')} ${formatTimingMs(tls)}`,
+    ].join('\n')
+  const items: { key: string, label: string, text: string, tip?: string | null }[] = [
+    { key: 'connection', label: t('proxy.timing.connection'), text: formatTimingMs(connection), tip: connectionTip },
+    { key: 'send', label: t('proxy.timing.send'), text: formatTimingMs(send) },
+    { key: 'wait', label: t('proxy.timing.wait'), text: formatTimingMs(wait) },
+    { key: 'download', label: t('proxy.timing.download'), text: formatTimingMs(download) },
+    { key: 'overhead', label: t('proxy.timing.overhead'), text: formatTimingMs(overhead) },
   ]
 
   // 归因只在完整响应（有代理开销）且总耗时达到阈值时给出；失败请求没有 overhead，只列已采集阶段
@@ -242,8 +229,7 @@ const timingView = computed(() => {
     reused: timings.reused,
     totalText: record.time != null ? `${record.time}ms` : '—',
     bars,
-    legend,
-    rows,
+    items,
     reason,
     incomplete: overhead == null,
   }
@@ -359,20 +345,13 @@ async function copyLink() {
   flex: 0 0 auto;
   font-size: var(--van-font-size-md);
   font-weight: 600;
-}
-
-/* 说明跟在标题后面，窄面板下省略，悬停看全文 */
-.timing-note {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  color: var(--van-text-color-3);
-  font-size: var(--van-font-size-xs);
+  /* 口径说明收进悬停提示，标题自身即触发区 */
+  cursor: help;
 }
 
 .timing-total {
+  flex: 0 0 auto;
+  margin-left: auto;
   color: var(--van-text-color-2);
   font-size: var(--van-font-size-sm);
 }
@@ -418,11 +397,13 @@ async function copyLink() {
   background: var(--van-text-color-3);
 }
 
-/* 图例现在是折叠标题的内容，去掉原来的上方间距，与右侧箭头保持同一行的垂直居中 */
+/* 阶段明细紧跟标题放在同一行，空间不足时在图例内部换行 */
 .timing-legend {
   display: flex;
+  flex: 1 1 auto;
   flex-wrap: wrap;
   align-items: center;
+  min-width: 0;
   gap: var(--app-sp-sm) var(--app-sp-lg);
 }
 
@@ -432,50 +413,18 @@ async function copyLink() {
   gap: 4px;
   color: var(--van-text-color-2);
   font-size: var(--van-font-size-xs);
+  white-space: nowrap;
+}
+
+/* 带细分的阶段（连接建立）悬停可看提示 */
+.timing-legend-item.has-tip {
+  cursor: help;
 }
 
 .timing-dot {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-}
-
-/* 图例就是折叠面板的标题行，点它展开分段明细 */
-.timing-collapse {
-  margin-top: var(--app-sp-md);
-}
-
-.timing-collapse :deep(.van-cell) {
-  padding-right: 0;
-  padding-left: 0;
-}
-
-.timing-collapse :deep(.van-collapse-item__content) {
-  padding: 0 0 var(--app-sp-sm);
-  color: var(--van-text-color);
-}
-
-.timing-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 2px 0;
-  font-size: var(--van-font-size-sm);
-}
-
-.timing-row-label {
-  color: var(--van-text-color-2);
-}
-
-/* DNS/TCP/TLS 是「连接建立」的子项，缩进一档表示从属关系 */
-.timing-row-label.is-sub {
-  padding-left: var(--app-sp-xl);
-  color: var(--van-text-color-3);
-  font-size: var(--van-font-size-xs);
-}
-
-.timing-row-value {
-  color: var(--van-text-color);
 }
 
 .timing-reason {

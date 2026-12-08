@@ -10,6 +10,7 @@ import { MAIN_API_CMD } from '@shared/ipc.api'
 import './ipc-handlers'
 import { APP_NAME, IS_DEV, TITLE_BAR_LIGHT, USER_DATA_DIR } from './constants'
 import { MainServer } from './MainServer'
+import { clearChromiumData } from './misc/data-maintenance'
 
 const BUILD_CONFIG = JSON.parse(process.env.BUILD_CONFIG!)
 
@@ -25,7 +26,7 @@ export default class MainApp {
   private mainServer: MainServer = new MainServer()
   private shutdownStarted = false
 
-  constructor() {
+  constructor(private readonly pendingDataClear: boolean = false) {
     this.staticDir = path.join(__dirname, IS_DEV ? '../../icons' : './static')
     let ext = os.platform() == 'win32' ? 'ico' : 'png'
     this.trayIconPath = path.join(this.staticDir, `icon.${ext}`)
@@ -82,6 +83,16 @@ export default class MainApp {
       globalShortcut.register('CommandOrControl+r', () => {
         BrowserWindow.getFocusedWindow()?.reload()
       })
+
+      // 清除所有数据后的首次启动：文件已在 index.ts 删除，这里再清 localStorage / IndexedDB / 缓存。
+      // 必须在建窗之前完成，否则渲染层会先读到旧的 localStorage。
+      if (this.pendingDataClear) {
+        try {
+          await clearChromiumData()
+        } catch (err) {
+          console.error('clear chromium data failed:', err)
+        }
+      }
 
       this.initSessionConfig()
       await this.initIPCService()

@@ -68,6 +68,10 @@
           <van-tag v-if="source.type == 5020" type="primary">{{ $t('proxy.statTag') }}</van-tag>
           <van-tag v-if="missBadge" plain type="default">{{ missBadge }}%</van-tag>
           <van-icon v-if="source.isMock" class="iconfont icon-shuiguan mock-icon" />
+          <span v-if="upstreamProtocol" class="snap-proto num"
+            v-tip="$t('proxy.upstreamProtocolTip', { protocol: upstreamProtocol })">
+            {{ upstreamProtocol }}
+          </span>
           <span class="snap-timecost num" :class="{ 'is-slow': (source.time ?? 0) > 500 }">
             {{ source.time != null ? source.time : '-----' }}ms
           </span>
@@ -148,6 +152,8 @@ const isLargeResponse = computed(() => (props.source.responseBodySize ?? 0) > Pr
 
 const isStat = computed(() => props.source.type == ProxyMock.ProxyType.STATISTICS)
 const isSocket = computed(() => props.source.type == ProxyMock.ProxyType.SOCKET)
+// 上游协议标签与 DevTools 的 Protocol 列同义：只有真实转发且拿到响应头的记录才由主进程带这个字段
+const upstreamProtocol = computed(() => props.source.timings?.upstreamProtocol ?? '')
 const socket = computed(() => props.source as ProxyMock.SocketRecord)
 const showLoading = computed(() => isSocket.value
   ? socket.value.wsPhase === 'open'
@@ -359,6 +365,14 @@ const recordStore = ProxyRecordStore()
 
 .snap-timecost {
   color: var(--van-success-color);
+}
+
+/* 上游协议：与 DevTools 的 Protocol 列同义，纯文字不带底色，不和状态码 / 业务码的标签抢注意力；
+   字号固定跟随同行的耗时（xs），加粗让它在灰字里仍能被一眼扫到 */
+.snap-proto {
+  color: var(--van-text-color-3);
+  font-size: var(--van-font-size-xs);
+  font-weight: 700;
 }
 
 /* 响应体越过记录保留上限标黄，方向图标同时跟随文字色，避免绿色箭头配黄数字 */

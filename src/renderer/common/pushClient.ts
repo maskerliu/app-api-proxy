@@ -144,15 +144,20 @@ export class PushClient {
       case ProxyMock.CMDType.REGISTERED: {
         const uid: string = typeof msg.content === 'string' ? msg.content : msg.content?.uid
         if (uid == null) break
+        const registerUid: string | undefined = typeof msg.content === 'string' ? undefined : msg.content?.registerUid
         this.uid = uid
-        this.commonStore.applyUid(uid)
+        this.commonStore.applyRegister(uid, registerUid)
         this.commonStore.updateShowQrCode(false)
         showNotify({ message: $t('proxy.push.registered'), type: 'success', duration: 500 })
         break
       }
       case ProxyMock.CMDType.DEVICE_REGISTERED: {
         const uid: string = typeof msg.content === 'string' ? msg.content : msg.content?.uid
+        const registerUid: string | undefined = typeof msg.content === 'string' ? undefined : msg.content?.registerUid
         this.commonStore.updateShowQrCode(false)
+        this.commonStore.noteDeviceRegistered(uid)
+        // 注册地址一次性：服务端已换发新 uid，二维码/注册地址随即刷新，下一次扫码属于另一台设备
+        if (registerUid != null) this.commonStore.applyRegisterUid(registerUid)
         showNotify({ message: $t('proxy.push.deviceRegistered', { uid }), type: 'success', duration: 800 })
         break
       }

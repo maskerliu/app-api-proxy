@@ -42,6 +42,7 @@ export const MAIN_API_CMD = {
   SetTitleBarDim: 'setTitleBarDim',
   DownloadUpdate: 'downloadUpdate',
   CancelUpdate: 'cancelUpdate',
+  ClearAppData: 'clearAppData',
   WriteClipboard: 'writeClipboard'
 }
 
@@ -77,6 +78,16 @@ export interface SaveFileResult {
 export interface SelectSavePathResult {
   status: 'selected' | 'canceled'
   filePath?: string
+}
+
+/**
+ * @public
+ * 清除本机用户数据的回执。返回 ok 只代表重启标记已写入并已安排重启；
+ * 真正的文件删除发生在下一次启动，失败项只记主进程日志，不再跨重启回传。
+ */
+export interface ClearAppDataResult {
+  status: 'ok' | 'failed'
+  detail?: string
 }
 
 /**
@@ -167,6 +178,9 @@ export interface IMainAPI {
   downloadUpdate(...args: any): void
 
   cancelUpdate(): void
+
+  /** 写重启标记并重启；下次启动删除本机全部用户数据，回到首次启动。 */
+  clearAppData(): Promise<ClearAppDataResult>
 
   onOpenMockRuleMgr(callback: any): () => void
 

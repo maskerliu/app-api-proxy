@@ -87,6 +87,10 @@ export const CommonStore = defineStore('Common', {
       showDebugPanel: false,
       showQrCode: false,
       registerUrl: '',
+      // 注册地址使用的 uid：每次设备接入成功后由服务端换发，和本机 uid 解耦
+      registerUid: '',
+      // 最近一次扫码注册成功的设备 uid，代理页据此默认切到这台设备的记录列表
+      lastDeviceUid: '',
       clientInfos: [] as Array<ProxyMock.ClientInfo>,
       serverConfig: {} as LocalServerConfig,
       onboarded: false,
@@ -186,19 +190,32 @@ export const CommonStore = defineStore('Common', {
       }
     },
     // 注册成功后使用服务端分配的 uid，旧 uid 不再复用
-    applyUid(uid: string) {
+    applyRegister(uid: string, registerUid?: string) {
       if (uid == null || uid.length === 0) return
       this.uid = uid
+      if (registerUid != null && registerUid.length > 0) this.registerUid = registerUid
       updateClientUID(uid)
       this.buildRegisterUrl()
     },
+    // 设备接入成功：服务端换发了新的注册地址 uid，二维码随之刷新，本机 uid 保持不变
+    applyRegisterUid(registerUid: string) {
+      if (registerUid == null || registerUid.length === 0) return
+      this.registerUid = registerUid
+      this.buildRegisterUrl()
+    },
+    // 设备注册成功：记住这台设备，代理页默认把记录列表切到它
+    noteDeviceRegistered(uid: string) {
+      if (uid == null || uid.length === 0) return
+      this.lastDeviceUid = uid
+    },
     buildRegisterUrl() {
       const { protocol, ip, port } = this.serverConfig ?? {} as LocalServerConfig
-      if (!this.uid || !protocol || port == null) {
+      const registerUid = this.registerUid || this.uid
+      if (!registerUid || !protocol || port == null) {
         this.registerUrl = ''
         return
       }
-      this.registerUrl = `${protocol}://${ip || '127.0.0.1'}:${port}${API_URL.MockRegister}/${this.uid}`
+      this.registerUrl = `${protocol}://${ip || '127.0.0.1'}:${port}${API_URL.MockRegister}/${registerUid}`
     },
     updateClientInfos(clientInfos: Array<ProxyMock.ClientInfo>) {
       this.clientInfos = [...clientInfos]

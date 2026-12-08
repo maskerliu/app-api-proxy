@@ -26,7 +26,7 @@
 
     <van-popup class="client-popup" round v-model:show="dialogVisible" teleport="#app">
       <div class="client-popup-head">{{ $t('settings.broadcast.clientDetail') }}</div>
-      <van-cell-group class="client-detail">
+      <van-cell-group class="client-detail" :border="false">
         <van-field label="client id" input-align="right" :model-value="selectClient.uid" readonly />
         <van-field label="client key" input-align="right" :model-value="selectClient.connId" readonly />
         <van-field label="client ip" input-align="right" :model-value="`${selectClient.ip}:${selectClient.port}`"
@@ -131,6 +131,14 @@ function showOpMenu(client: ProxyMock.ClientInfo): void {
 .client-detail :deep(.van-cell) {
   padding-left: var(--app-dialog-gutter);
   padding-right: var(--app-dialog-gutter);
+}
+
+/* 弹层 teleport 到 #app，落在 Settings.vue 的 scoped 分割线规则之外，会吃全站的通栏线；
+   这里按本行自己的横向内边距收回，线与字段文字同列，和设置页其余列表一致。
+   cell-group 的顶/底边线一并关掉（见模板 :border="false"），标题与正文之间不再多一条通栏线 */
+.client-detail :deep(.van-cell:after) {
+  left: var(--app-dialog-gutter);
+  right: var(--app-dialog-gutter);
 }
 
 /* 卡片高度与图标尺寸改为随字号缩放：原先 80px + 30px 图标 + 120px 文本轨三重冻结，

@@ -82,10 +82,6 @@ export function createVariant(base: ProxyMock.MockResponseDef, index: number): P
   }
 }
 
-export function toRawJson(record: ProxyMock.MockRecord): string {
-  return JSON.stringify(record, null, 2)
-}
-
 export interface RecordSnapshot {
   /** 除各 body 之外的字段序列化结果 */
   structure: string

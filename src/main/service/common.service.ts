@@ -43,6 +43,8 @@ export class CommonService {
     const filePath = path.join(USER_DATA_DIR, 'local.config.json')
     const config = this.readLocalConfig(filePath)
     const ips = getLocalIPs()
+    // 已保存的 IP 仅在当前网卡列表中仍存在时沿用；换网络后回到第一块可用网卡
+    const savedIp = config.ip
     this.serverConfig = {
       appVersion: app.getVersion(),
       theme: nativeTheme.shouldUseDarkColors ? 'dark' : 'light',
@@ -55,7 +57,7 @@ export class CommonService {
       statRuleServer: config.statRuleServer ?? DEFAULT_STAT_RULE_SERVER,
       status: config.status,
       protocol: config.protocol ? config.protocol : DEFAULT_PROTOCOL,
-      ip: ips[0]?.address ?? '127.0.0.1',
+      ip: savedIp && ips.some(it => it.address === savedIp) ? savedIp : ips[0]?.address ?? '127.0.0.1',
       port: config.port ? Number(config.port) : DEFAULT_PORT,
       portValid: config.portValid,
       domain: config.domain,

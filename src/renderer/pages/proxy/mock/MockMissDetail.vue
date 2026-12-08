@@ -210,4 +210,16 @@ function buildMarkdown(): string {
   gap: var(--app-sp-md);
   margin-top: var(--app-sp-lg);
 }
+
+/* 浮层里的按钮与应用内弹窗同一口径：Vant small 自带 2.5md 的高度与偏心的小内边距，
+   放在面板里比输入框和同排的纯图标按钮（.btn-icon-only，2.2md）都高半档，一排看起来参差。
+   行内动作只收高度；页脚这三枚按弹窗 footer 那组写：控件基准高 + 正文字号 + 同一档左右内边距 */
+.miss-panel :deep(.van-button) {
+  height: var(--app-control-height);
+}
+
+.miss-actions :deep(.van-button:not(.btn-icon-only)) {
+  padding: 0 var(--app-sp-3xl);
+  font-size: var(--van-font-size-md);
+}
 </style>

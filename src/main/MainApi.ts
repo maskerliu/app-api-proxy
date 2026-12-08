@@ -10,7 +10,7 @@ import type {
 } from '@shared/mock.share'
 import type { MockShareCredentialInput, MockShareCredentialState } from '@shared/mock.share.credential'
 import {
-  IMainAPI, MAIN_API_CMD, MainCallResult, SaveFileResult, SaveMockPackResult, SelectSavePathResult,
+  ClearAppDataResult, IMainAPI, MAIN_API_CMD, MainCallResult, SaveFileResult, SaveMockPackResult, SelectSavePathResult,
 } from '@shared/ipc.api'
 
 let downloadUpdateListener: ((event: any, ...args: any[]) => void) | null = null
@@ -112,6 +112,10 @@ const mainApi: IMainAPI = {
 
   cancelUpdate() {
     ipcRenderer.invoke(MAIN_API_CMD.CancelUpdate)
+  },
+
+  clearAppData(): Promise<ClearAppDataResult> {
+    return ipcRenderer.invoke(MAIN_API_CMD.ClearAppData)
   },
 
   writeClipboard(text: string): Promise<void> {

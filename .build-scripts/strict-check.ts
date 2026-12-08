@@ -10,6 +10,7 @@ const CONFIG = 'tsconfig.strict.json'
 // 已收口清单：这些路径前缀下 strictNullChecks 必须零错误。
 // 每清完一个目录就把前缀加进来，未加入的路径只统计不拦，避免一次性铺开 200 处。
 const CLEAN_PATHS = [
+  'src/main/misc/upstream.transport.ts',
   'src/main/service/mock.migration.ts',
   'src/renderer/common',
   'src/renderer/pages/proxy/delay.preset.ts',

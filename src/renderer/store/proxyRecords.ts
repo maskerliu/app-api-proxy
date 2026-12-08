@@ -24,6 +24,8 @@ export const ProxyRecordStore = defineStore('ProxyRecords', {
     return {
       proxyTypes: [String(ProxyMock.ProxyType.REQUEST), String(ProxyMock.ProxyType.SOCKET)],
       filterKeyword: '' as string | number,
+      // 当前客户端作用域：空串表示不按 uid 过滤（尚未选中任何客户端时）
+      sourceUid: '' as string,
       curRecordId: -1,
       records: new Map() as Map<number, RecordItem>,
       // 记录插入顺序，淘汰时按队列头部清理
@@ -36,6 +38,7 @@ export const ProxyRecordStore = defineStore('ProxyRecords', {
       const types = state.proxyTypes
       const keyword = String(state.filterKeyword ?? '')
       const hasKeyword = keyword.length > 0
+      const sourceUid = state.sourceUid
       // 勾选项在每次重算里先折算成布尔标记：记录条数 × 每条多次 indexOf 变成每条一次判空
       const showRequest = types.indexOf(String(ProxyMock.ProxyType.REQUEST)) != -1
       const showSocket = types.indexOf(String(ProxyMock.ProxyType.SOCKET)) != -1
@@ -45,6 +48,8 @@ export const ProxyRecordStore = defineStore('ProxyRecords', {
       for (let i = state.order.length - 1; i >= 0; i--) {
         const record = state.records.get(state.order[i])
         if (record == null) continue
+        // 列表只展示所选客户端发起的记录，其余客户端的请求仍在内存里，切回去即可见
+        if (sourceUid !== '' && record.uid !== sourceUid) continue
 
         if (record.type == ProxyMock.ProxyType.REQUEST_START
           || record.type == ProxyMock.ProxyType.REQUEST_END) {
@@ -71,11 +76,24 @@ export const ProxyRecordStore = defineStore('ProxyRecords', {
     // 5030 入口徽标：只统计仍在进行的连接，不受列表淘汰影响
     activeSocketCount(state): number {
       let count = 0
-      state.records.forEach(it => { if (isLiveSocket(it)) count++ })
+      state.records.forEach(it => {
+        if (!isLiveSocket(it)) return
+        if (state.sourceUid !== '' && it.uid !== state.sourceUid) return
+        count++
+      })
       return count
     },
-    },
+  },
   actions: {
+    // 切换客户端作用域：列表与 5030 徽标一起换到该 uid，选中项不属于新作用域时清空
+    setSourceUid(uid: string | null) {
+      const next = uid ?? ''
+      if (this.sourceUid === next) return
+      this.sourceUid = next
+      if (next === '') return
+      const cur = this.records.get(this.curRecordId)
+      if (cur != null && cur.uid !== next) this.curRecordId = -1
+    },
     // 刷新/新窗口时恢复仍在进行的连接（只补缺失项，不覆盖实时帧）
     applySocketSnapshot(records: ProxyMock.SocketRecord[]) {
       for (const record of records ?? []) {

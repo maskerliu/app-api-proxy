@@ -623,6 +623,7 @@ export class SocketProxyService {
       type: ProxyMock.ProxyType.SOCKET,
       wsPhase,
       method: 'WS',
+      uid: ctx.uid,
       url: ctx.url,
       timestamp: ctx.startedAt,
       statusCode: 101,
@@ -729,7 +730,7 @@ export class SocketProxyService {
       this.pushService.sendProxyMessage(ctx.uid, record)
     } else {
       // UID 无对应 viewer 时广播给所有 viewer，保证记录实时可见
-      this.pushService.broadcastProxyMessage(record)
+      this.pushService.broadcastProxyMessage(record, ctx.uid)
     }
   }
 

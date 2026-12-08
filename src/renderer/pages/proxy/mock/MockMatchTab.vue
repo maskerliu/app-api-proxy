@@ -46,6 +46,21 @@
         <van-icon class="iconfont icon-undo icon-action action-glyph action-glyph--primary"
           v-tip="$t('mock.match.restorePath')" :aria-label="$t('mock.match.restorePath')" @click="restorePath" />
       </van-row>
+      <!-- Path 匹配的两个布尔选项原先没有控件，只能去已下线的「原始」页改 JSON；
+           收进请求标识卡后与 Method / Path 同卡，改动同样经 touch 打回自定义档位 -->
+      <van-row class="field-row identity-row switch-row path-option-row" align="center" :wrap="false">
+        <span class="row-label">{{ $t('mock.match.pathOptions') }}</span>
+        <div class="path-option" v-tip="$t('mock.match.ignoreCaseHint')">
+          <span class="path-option-label">{{ $t('mock.match.ignoreCase') }}</span>
+          <van-switch :model-value="match.pathIgnoreCase === true" size="var(--app-switch-size)"
+            @update:model-value="togglePathIgnoreCase" />
+        </div>
+        <div class="path-option" v-tip="$t('mock.match.ignoreSlashHint')">
+          <span class="path-option-label">{{ $t('mock.match.ignoreSlash') }}</span>
+          <van-switch :model-value="match.ignoreTrailingSlash !== false" size="var(--app-switch-size)"
+            @update:model-value="toggleIgnoreSlash" />
+        </div>
+      </van-row>
     </div>
 
     <!-- 「Query 参数参与匹配」与「匹配条件」原是两张卡。并表之后忽略成了条件表里的一行，两块的归属本就重合，
@@ -124,6 +139,7 @@ const {
 } = useLevelPreset(props, match)
 const {
   methodOptions, pathTypeOptions, priorityText, togglePriority, priorityTip, restorePath,
+  togglePathIgnoreCase, toggleIgnoreSlash,
 } = useMatchIdentity(match, touch)
 const {
   CONDITIONS_PANEL, expandedSections, lastConditionLocation, locationOptions, operatorOptionsFull,
@@ -289,10 +305,10 @@ defineExpose({ focusField })
   text-align: right;
 }
 
-/* Host 与变体行 / 响应行的「状态码」对齐到同一个样子：标签收进框内，下划线连着标签一起压住。
+/* Host 与响应行的「状态码」对齐到同一个样子：标签收进框内，下划线连着标签一起压住。
    行外标签只能贴在家门口（定宽右对齐会在方法下拉和它之间留一截没有归属的空档），但线就断在输入框左缘。
-   标签排法照 MockRecordEditor 的 .variant-meta-field 与 MockResponseForm 的 .status-field 那一档：
-   不吃 Vant 默认的 6.2em 标签列，随文字收缩。这三处同规格，等编辑器头部那两格的标签间距定了再一起上提。 */
+   标签排法照 MockResponseForm 的 .status-field 那一档：不吃 Vant 默认的 6.2em 标签列，随文字收缩。
+   这两处同规格，等编辑器头部那两格的标签间距定了再一起上提。 */
 .match-field :deep(.van-field__label) {
   flex: none;
   width: auto;
@@ -327,6 +343,27 @@ defineExpose({ focusField })
   gap: var(--app-sp-lg);
   margin-top: var(--app-sp-sm);
   word-break: break-all;
+}
+
+/* Path 选项行的标签列按内容放宽：中文「Path 选项」正好落在 4.8em 的列宽里，
+   英文 "Path options" 更宽，不许换行把这一行撑高 */
+.path-option-row .row-label {
+  width: auto;
+  min-width: calc(var(--van-font-size-md) * 4.8);
+}
+
+/* 两个布尔选项并排：选项名在前、开关在后；组间距由行内 gap 统一给，选项自己不再加外边距 */
+.path-option {
+  display: flex;
+  align-items: center;
+  gap: var(--app-sp-md);
+  flex: none;
+}
+
+.path-option-label {
+  color: var(--van-text-color-2);
+  font-size: var(--van-font-size-md);
+  white-space: nowrap;
 }
 
 .switch-row {

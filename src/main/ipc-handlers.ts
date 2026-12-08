@@ -9,7 +9,7 @@ import type {
   MockPackExportOptions, MockPackImportOptions, MockPackPreviewOptions,
 } from '@shared/mock.pack'
 import { MockError } from '@shared/mock.errors'
-import { MAIN_API_CMD, MainCallResult, SaveFileResult, SaveMockPackResult, SelectSavePathResult } from '@shared/ipc.api'
+import { MAIN_API_CMD, ClearAppDataResult, MainCallResult, SaveFileResult, SaveMockPackResult, SelectSavePathResult } from '@shared/ipc.api'
 import { bizContainer } from './IocContainer'
 import { IOC_TYPES, TITLE_BAR_DARK, TITLE_BAR_LIGHT, USER_DATA_DIR } from './constants'
 import type { MockPackService } from './service/mock.pack.service'
@@ -19,6 +19,7 @@ import type { MockShareCredentialStore } from './service/mock.share.credential'
 import { cancelUpdate, runUpdate } from './update.runner'
 import { getAppWindow } from './misc/utils'
 import { saveDialogOptions, toSaveFileName } from './misc/save-path'
+import { relaunchApp, scheduleDataClear } from './misc/data-maintenance'
 
 // showSaveDialog 的窗口参数不接受 null：没有焦点窗口时改用无父窗口那个重载
 async function showSaveDialog(options: ReturnType<typeof saveDialogOptions>) {
@@ -92,6 +93,26 @@ ipcMain.handle(MAIN_API_CMD.Relaunch, (_) => {
     app.relaunch({ execPath: app.isPackaged ? process.execPath : __dirname })
   }
   app.quit()
+})
+
+ipcMain.handle(MAIN_API_CMD.ClearAppData, (): ClearAppDataResult => {
+  try {
+    scheduleDataClear()
+  } catch (err) {
+    return { status: 'failed', detail: err instanceof Error ? err.message : String(err) }
+  }
+
+  // 留出一次 IPC 往返的时间，让渲染层先把确认按钮切成「正在清除并重启…」再退出进程
+  setTimeout(() => {
+    try {
+      relaunchApp()
+    } catch (err) {
+      console.error('relaunch after clear data failed:', err)
+    }
+    app.quit()
+  }, 500)
+
+  return { status: 'ok' }
 })
 
 ipcMain.handle(MAIN_API_CMD.SelectFile, async (): Promise<string | undefined> => {
