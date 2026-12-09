@@ -1,8 +1,10 @@
 <template>
   <div class="section-card">
     <van-row class="switch-row enabled-row" align="center" :wrap="false">
-      <span class="row-label">{{ $t('mock.match.enabled') }}</span>
-      <span class="switch-hint hint">{{ $t('mock.match.enabledHint') }}</span>
+      <span class="row-label hint-label">
+        {{ $t('mock.match.enabled') }}
+        <van-icon class="iconfont icon-info hint-icon" v-tip="$t('mock.match.enabledHint')" />
+      </span>
       <van-switch :model-value="enabled" size="var(--app-switch-size)"
         @update:model-value="toggleEnabled" />
     </van-row>
@@ -10,9 +12,10 @@
     <!-- 记录关闭后，卡内其余操作（档位、优先级）一起停用；开关本身留在外面，是唯一的恢复入口 -->
     <div class="level-body" :class="{ 'is-disabled': !enabled }" :inert="!enabled">
       <van-row class="level-bar" align="center" :wrap="false">
-        <span class="bar-label">{{ $t('mock.match.levelLabel') }}</span>
-        <span class="level-hint hint truncate"
-          v-tip="$t(`mock.match.levelHint.${currentLevel}`)">{{ $t(`mock.match.levelHint.${currentLevel}`) }}</span>
+        <span class="bar-label hint-label">
+          {{ $t('mock.match.levelLabel') }}
+          <van-icon class="iconfont icon-info hint-icon" v-tip="$t(`mock.match.levelHint.${currentLevel}`)" />
+        </span>
         <van-radio-group :model-value="currentLevel" direction="horizontal" class="level-chips"
           @update:model-value="onLevelClick">
           <van-radio v-for="level in levels" :key="level" :name="level">{{ $t(`mock.match.level.${level}`)
@@ -112,8 +115,7 @@ watch(confirmVisible, value => {
 .level-chips {
   display: flex;
   gap: var(--app-sp-md);
-  /* 档位组整组不换行也不再被挤压：空间不够时让左侧说明先收（省略号），
-     档位始终排在同一行，右缘仍钉在行尾 */
+  /* 档位组整组不换行也不再被挤压：档位始终排在同一行，右缘仍钉在行尾 */
   flex: none;
   flex-wrap: nowrap;
   margin-left: auto;
@@ -124,13 +126,6 @@ watch(confirmVisible, value => {
    与本组 gap 叠成双倍间距；这里统一去掉，间距只由 gap 决定 */
 .level-chips :deep(.van-radio) {
   margin-right: 0;
-}
-
-/* 说明与档位同行排在标签之后：可收缩，放不下时打点收尾（全文走 v-tip），不把单选组挤走 */
-.level-hint {
-  flex: 0 1 auto;
-  min-width: 0;
-  margin: 0;
 }
 
 .switch-row {
@@ -150,23 +145,14 @@ watch(confirmVisible, value => {
   padding: 0;
 }
 
-/* 说明与开关同行排，空间不够时折的是说明自己，不能把开关挤扁 */
 /* 三枚开关的盒高档位写在模板的 size 上，读 global.css 的 --app-switch-size（与 MockRuleMgr 头部开关、
    同排裸图标的字形同高，且随字号缩放）；原先这里写死 18px，既不跟字号也与图标不同档。这里只留不收缩。 */
 .switch-row .van-switch {
   flex: none;
 }
 
-/* 同一条右缘竖线：Query 那一块三行的控制件（主开关、允许额外参数、多值语义）与「启用此记录」行的开关。
-   两元素的行走模板上的 justify="space-between"，带说明的三元素行 space-between 会把说明推到正中、
-   开关停在行中间，所以那一类行连同单选组都由这里钉住（说明文字一律留在控制件左侧）。
-   选择器只列这两处、不放宽成 .section-card > .switch-row：卡里由父组件插槽注入的优先级行也挂 .switch-row，
-   行内边距归父组件自己管，放宽会把两边的节奏绑定在一起。 */
+/* 「启用此记录」的开关钉在行尾；说明已收进标签旁的 help 图标，这一行只剩标签与开关 */
 .enabled-row>.van-switch {
   margin-left: auto;
-}
-
-.switch-hint {
-  min-width: 0;
 }
 </style>

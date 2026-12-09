@@ -38,7 +38,7 @@ const en = {
     bodySizeTip: 'Request / response body size',
     timing: {
       title: 'Timing Breakdown',
-      reused: 'Connection reused',
+      reused: 'Reused',
       incomplete: 'Request did not complete; only collected phases are shown',
       connection: 'Connection',
       send: 'Request send',
@@ -260,6 +260,7 @@ const en = {
       },
       baseResponse: 'Base response',
       baseResponseHint: 'Returned when no serving variant is set; part of the record, so it cannot be deleted or renamed',
+      baseLockedHint: 'The base response belongs to the record and cannot be served, duplicated or deleted',
       duplicateVariant: 'Duplicate variant',
       variantName: 'Variant Name',
       servesVariant: 'Variant in use',
@@ -609,7 +610,7 @@ const en = {
       lastAnalyzed: 'Analyzed {time}',
       path: 'Path Parameterization',
       pathApply: 'Analyze & Parameterize',
-      empty: 'No stability suggestions; re-analyze after changing conditions',
+      empty: 'No suggestions; re-analyze after changes',
       reason: {
         highRisk: 'Request-level noise parameter',
         semanticKey: 'Business semantic key',

@@ -10,7 +10,7 @@ import 'ace-builds/src-min-noconflict/mode-sh'
 import 'ace-builds/src-min-noconflict/theme-cloud_editor'
 import 'ace-builds/src-min-noconflict/theme-cloud_editor_dark'
 import { onMounted, onUnmounted, ref, watch } from 'vue'
-import { CommonStore, FONT_SIZE_MD_OFFSET } from '../../store'
+import { CommonStore, mdFontSizeOf } from '../../store'
 
 const props = defineProps<{
   mode: string
@@ -28,7 +28,7 @@ function themeName(): string {
 }
 
 function fontSize(): number {
-  return commonStore.fontSize + FONT_SIZE_MD_OFFSET
+  return mdFontSizeOf(commonStore.fontSize)
 }
 
 // 隐藏/被遮挡的窗口里 Ace 的重绘会被节流，DOM 可能停留在旧内容，切换片段后主动整屏刷新

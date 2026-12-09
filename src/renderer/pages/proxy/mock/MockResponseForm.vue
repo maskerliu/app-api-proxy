@@ -1,16 +1,5 @@
 <template>
-  <div class="response-form" :class="{ 'fill-body': fillBody }">
-    <van-row class="form-row" :wrap="false">
-      <van-field ref="statusField" class="control-field status-field" type="digit" :label="$t('mock.editor.statusCode')"
-        :placeholder="$t('mock.editor.statusCode')" v-model="statusText" />
-      <van-field ref="delayField" class="control-field delay-field" type="digit" :label="$t('mock.editor.delay')"
-        :placeholder="$t('mock.editor.delay')" v-model="delayText">
-        <template #extra>
-          <span class="field-unit">ms</span>
-        </template>
-      </van-field>
-    </van-row>
-
+  <div ref="formRoot" class="response-form" :class="{ 'fill-body': fillBody }">
     <van-collapse v-model="expandedSections" :border="false" class="header-collapse" @transitionend="syncBodyFill">
       <van-collapse-item name="headers" :title="$t('mock.editor.headers')">
         <template #right-icon>
@@ -30,8 +19,7 @@
       </van-collapse-item>
     </van-collapse>
 
-    <div ref="bodySection" class="section-card form-section body-section"
-      :style="fillBody ? { paddingBottom: `${sectionPadBottom}px` } : null">
+    <div class="section-card form-section body-section">
       <!-- 一行到底：标题、类型单选、体积与两个动作按钮同排，断点触发后也不把工具挤到第二行。
            单选组内部同样不许折行（见下方 .body-type），这一行里唯一会主动让位的是体积数字；
            排得开排不开由 MockRuleMgr 的 @container mgr 分栏阈值保证，那一档就是按这一行反推的。 -->
@@ -57,9 +45,9 @@
       <div v-if="isBinary" class="binary-tip">
         {{ $t('mock.editor.binaryTip', { size: bodySizeText }) }}
       </div>
-      <div v-else ref="editorWrap" class="body-editor">
+      <div v-else class="body-editor">
         <vue-ace-editor ref="bodyEditor" v-model:data="bodyValue" :lang="aceLang" :read-only="false" :fold="false"
-          searchable :fill="fillBody" :fill-max-inset="fillInset" :max-lines="fillBody ? null : 16" />
+          searchable :fill="fillBody" :fill-exact="fillBody" :max-lines="fillBody ? null : 16" />
       </div>
     </div>
   </div>
@@ -67,43 +55,21 @@
 
 <script lang="ts" setup>
 import { MOCK_MAX_BODY_BYTES, ProxyMock, base64ToText, textToBase64, utf8ByteLength } from '@shared'
-import type { FieldInstance } from 'vant'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { compactJson, formatBytes, prettifyJson } from '../../../common/format'
 import VueAceEditor from '../../components/VueAceEditor.vue'
 
 const response = defineModel<ProxyMock.MockResponseDef>({ required: true })
-const props = defineProps<{ fillBody?: boolean }>()
+// 状态码与延迟由编辑器顶部那条编辑行统一承载（变体与基础响应共用），这里只剩响应头与响应体
+defineProps<{ fillBody?: boolean }>()
 
 const bodyTypes: ProxyMock.MockBodyType[] = ['json', 'xml', 'text', 'binary']
+const formRoot = ref<HTMLElement>()
 const headerRows = ref<Array<{ key: string, value: string }>>([])
 const expandedSections = ref<string[]>([])
 const bodyEditor = ref<InstanceType<typeof VueAceEditor>>()
-const editorWrap = ref<HTMLElement>()
-const bodySection = ref<HTMLElement>()
 const headerList = ref<HTMLElement>()
-const statusField = ref<FieldInstance>()
-const delayField = ref<FieldInstance>()
-const fillInset = ref(0)
-// Ace 按整行决定高度，不足一行的余量补进卡片下内边距，底边才能贴合面板底部
-const sectionPadBottom = ref(4)
 let editingHeaders = false
-
-const statusText = computed({
-  get: () => String(response.value?.statusCode ?? ''),
-  set: (value: string) => {
-    const num = Number.parseInt(value)
-    response.value.statusCode = Number.isFinite(num) ? num : 0
-  }
-})
-
-const delayText = computed({
-  get: () => String(response.value?.delayMs ?? 0),
-  set: (value: string) => {
-    const num = Number.parseInt(value)
-    response.value.delayMs = Number.isFinite(num) ? num : 0
-  }
-})
 
 const bodyTypeValue = computed({
   get: () => response.value?.bodyType ?? 'json',
@@ -185,39 +151,13 @@ watch(() => headerRows.value.length, () => nextTick(syncBodyFill))
 // 校验提示出现/消失会让编辑器位置变化
 watch(() => jsonError.value || bodyTooLarge.value, () => nextTick(syncBodyFill))
 
-// 父级在基础响应与变体之间切换会换掉整个绑定对象：变体多一排操作行，响应体可占的高度随之变化。
-// 不重新量的话 Ace 还按上一份的 inset 排版，会在面板底部溢出或被裁掉一截
+// 父级在基础响应与变体之间切换会换掉整个绑定对象，编辑器按新对象重排一次高度
 watch(() => response.value, () => nextTick(syncBodyFill))
 
-// 把编辑器上方内容的高度作为尺寸上限：长正文在 Ace 内部滚动，
-// 否则编辑器会把外层面板撑高，滚动时格式化那一行会被一起滚出可视区
+// 编辑器上方内容（响应头、校验提示、变体行）变化后重算一次高度。
+// 高度由 Ace 按容器剩余空间直接定，不再按整行取整，底边不再留余量
 function syncBodyFill() {
-  const wrap = editorWrap.value
-  const panel = scrollPanelOf(wrap)
-  // 面板隐藏时尺寸为 0，保留上一次的 inset，等真正显示时再重算
-  if (wrap != null && panel != null && panel.clientHeight > 0) {
-    fillInset.value = Math.max(0, Math.round(
-      wrap.getBoundingClientRect().top - panel.getBoundingClientRect().top + panel.scrollTop
-    ))
-  }
-  nextTick(() => {
-    bodyEditor.value?.syncFillHeight()
-    alignSectionBottom()
-  })
-}
-
-// 行数取整后卡片底部会剩不足一行的空隙，补进下内边距让底边贴住列底部。
-// 以编辑器底边为基准计算，结果只取决于布局，重复调用不会累加
-function alignSectionBottom() {
-  if (!props.fillBody || editorWrap.value == null) return
-  const panel = scrollPanelOf(editorWrap.value)
-  if (panel == null || panel.clientHeight === 0) return
-  const panelRect = panel.getBoundingClientRect()
-  const limit = panelRect.height + panel.scrollTop
-  const editorBottom = editorWrap.value.getBoundingClientRect().bottom - panelRect.top + panel.scrollTop
-  // 向下取整，避免四舍五入把面板撑出 1px 滚动条；再减去卡片 1px 下边框
-  const next = Math.max(4, Math.floor(limit - editorBottom - 1))
-  if (next !== sectionPadBottom.value) sectionPadBottom.value = next
+  nextTick(() => bodyEditor.value?.syncFillHeight())
 }
 
 function scrollPanelOf(el: HTMLElement): HTMLElement {
@@ -225,21 +165,10 @@ function scrollPanelOf(el: HTMLElement): HTMLElement {
 }
 
 let panelObserver: ResizeObserver
-let editorObserver: ResizeObserver
-
-// Ace 换行数后高度要等渲染器更新，尺寸稳定后再补底部空隙，避免切换类型时错位
-watch(editorWrap, (el) => {
-  editorObserver?.disconnect()
-  editorObserver = null
-  if (el == null) return
-  editorObserver = new ResizeObserver(() => alignSectionBottom())
-  editorObserver.observe(el)
-  alignSectionBottom()
-})
 
 onMounted(() => {
   syncBodyFill()
-  const panel = scrollPanelOf(editorWrap.value)
+  const panel = scrollPanelOf(formRoot.value)
   if (panel != null) {
     panelObserver = new ResizeObserver(() => syncBodyFill())
     panelObserver.observe(panel)
@@ -249,8 +178,6 @@ onMounted(() => {
 onBeforeUnmount(() => {
   panelObserver?.disconnect()
   panelObserver = null
-  editorObserver?.disconnect()
-  editorObserver = null
 })
 
 function syncHeaders() {
@@ -306,16 +233,9 @@ function compactBody() {
   response.value.body = compactJson(response.value.body)
 }
 
-// 校验失败时把用户带到对应控件：能聚焦的字段直接聚焦，其余滚动到可视区
+// 校验失败时把用户带到对应控件：能聚焦的字段直接聚焦，其余滚动到可视区。
+// 状态码与延迟已移到编辑器顶部那条编辑行，由 MockRecordEditor 自己聚焦
 function focusField(code: string) {
-  if (code === 'statusRange') {
-    statusField.value?.focus()
-    return
-  }
-  if (code === 'delayRange') {
-    delayField.value?.focus()
-    return
-  }
   if (code === 'headerName' || code === 'headerValue') {
     if (!expandedSections.value.includes('headers')) {
       expandedSections.value = [...expandedSections.value, 'headers']
@@ -344,34 +264,16 @@ defineExpose({ focusField })
   padding-bottom: 0;
 }
 
-.form-row {
-  gap: var(--app-sp-xl);
-}
-
-/* 控件外观（下划线、定高、左右内边距、压掉 Vant 发丝线）全在 global.css 的 .control-field，
-   与匹配 tab 的 host、记录列表搜索框、变体编辑行同一口径；这里只留两格在行里的宽度分配。 */
-.status-field,
-.delay-field {
-  flex: 1 1 0;
-}
-
-.status-field :deep(.van-field__label),
-.delay-field :deep(.van-field__label) {
-  flex: none;
-  width: auto;
-  font-size: var(--van-font-size-md);
-}
-
-.field-unit {
-  color: var(--van-text-color-2);
-  font-size: var(--van-font-size-sm);
-}
-
 .form-section {
   /* 卡片外框（描边 / 圆角 / 底色 / lg 内边距）读 global.css 的 .section-card，
-     这里只留它在响应表单列里占满宽度并与上一块拉开 */
-  margin-top: var(--app-sp-xl);
+     这里只留它在响应表单列里占满宽度，并与上方响应头卡片拉开一档 md 沟道 */
+  margin-top: var(--app-sp-md);
   width: 100%;
+}
+
+/* 状态码与延迟已由编辑器顶部的编辑行承载，折叠卡片直接贴住上一行 */
+.response-form .header-collapse {
+  margin-top: 0;
 }
 
 /* 状态行与折叠卡片之间保持默认间距，卡片外观（描边/圆角/底色/裁切）统一由 global.css 的 .header-collapse 提供，
@@ -379,16 +281,23 @@ defineExpose({ focusField })
    水平不留边：global 那份 --van-padding-md 是给代理/Socket 两个详情面板的（那里通栏的卡片自己带同样的边距），
    本列的响应体卡片 .form-section 通栏，响应头要跟着通栏才与它左右缘齐平。
    留着它更麻烦的是与下面 width:100% 相加：margin box = 100% + 32px，面板（overflow:auto）必出横向滚动。 */
+/* 响应头卡片与下方响应体卡片之间只留一档 md：global 那份 margin 的下边距是 padding-md（16px），
+   和下方 .form-section 的上边距会按折叠规则取较大值，不收这里的话只改 .form-section 不起作用 */
 .header-collapse {
   margin-top: var(--app-sp-xl);
+  margin-bottom: var(--app-sp-md);
   margin-left: 0;
   margin-right: 0;
   width: 100%;
 }
 
-/* 只调整折叠标题行，内容区的字段不要一起改 */
+/* 只调整折叠标题行，内容区的字段不要一起改。
+   高度比控件基准略高：行高取控件档、上下各留一档 xs 内边距（合计约 33.8px），
+   比默认的 39.6px 收窄、又比纯控件档 28.6px 松弛，标题文字与右侧「+」靠 align-items:center 居中 */
 .header-collapse :deep(.van-collapse-item > .van-cell) {
-  padding: var(--app-sp-lg);
+  align-items: center;
+  padding: var(--app-sp-xs) var(--app-sp-lg);
+  line-height: var(--app-control-height);
 }
 
 .header-collapse :deep(.van-collapse-item__content) {

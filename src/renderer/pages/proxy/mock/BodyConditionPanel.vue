@@ -1,7 +1,9 @@
 <template>
   <van-row class="switch-row body-mode-row" align="center" justify="space-between" :wrap="false">
-    <span class="row-label">{{ $t('mock.match.bodyParticipate') }}</span>
-    <span class="body-hint hint truncate" v-tip="bodyHintText">{{ bodyHintText }}</span>
+    <span class="row-label hint-label">
+      {{ $t('mock.match.bodyParticipate') }}
+      <van-icon class="iconfont icon-info hint-icon" v-tip="bodyHintText" />
+    </span>
     <van-switch :model-value="bodyMatch?.enabled === true" size="var(--app-switch-size)"
       @update:model-value="toggleBody" />
   </van-row>
@@ -267,12 +269,6 @@ function onValueUpdate(condition: MockBodyCondition, value: string) {
 }
 
 /* Body 卡与 Query 卡同一套排法：开关行 + 参与时的设置行 + 可折叠的条件表 */
-/* 说明紧跟标题、与开关同处一行；宽度不足时省略，全文走 tooltip */
-.body-hint {
-  flex: 1 1 auto;
-  min-width: 0;
-  margin: 0;
-}
 
 .match-select {
   flex: none;

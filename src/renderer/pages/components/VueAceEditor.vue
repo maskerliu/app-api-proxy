@@ -45,7 +45,7 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { formatBitrate, formatBytes, formatDuration, formatSampleRate } from '../../common/format'
 import { mediaKindByUrl, resolveMediaKind, sniffMediaFormat } from '../../common/mediaFormat'
-import { CommonStore, FONT_SIZE_MD_OFFSET } from '../../store'
+import { CommonStore, mdFontSizeOf } from '../../store'
 
 const { t } = useI18n()
 const commonStore = CommonStore()
@@ -58,6 +58,7 @@ interface VueAceEditorProps {
   maxLines: number
   fill: boolean
   fillMaxInset: number
+  fillExact: boolean
   gutter: boolean
   searchable: boolean
 }
@@ -106,6 +107,7 @@ const props = withDefaults(defineProps<Partial<VueAceEditorProps>>(), {
   data: '{}',
   fill: false,
   fillMaxInset: 0,
+  fillExact: false,
   gutter: true,
   searchable: false,
 })
@@ -197,6 +199,15 @@ function syncFillHeight(allowShrink = true) {
   const viewportHeight = parent?.clientHeight ?? window.innerHeight
   const offsetTop = el.getBoundingClientRect().top - viewportTop + (parent?.scrollTop ?? window.scrollY)
   const lineHeight = _editor.renderer.lineHeight || 16
+  // 按容器剩余高度直接定高：高度不再被整行取整，编辑器底边与外层容器之间不留余量。
+  // 行高量化交给 Ace 自己处理（容器比内容高时底部是编辑器背景，滚动时按容器高度裁切）
+  if (props.fillExact) {
+    const height = Math.max(0, Math.floor(viewportHeight - offsetTop - FILL_BOTTOM_GAP))
+    // 面板隐藏时量到的高度接近 0，保留上一次的高度，等真正显示时再定
+    if (height > lineHeight * FILL_MIN_LINES) el.style.height = `${height}px`
+    _editor.resize(true)
+    return
+  }
   const needed = Math.max(FILL_MIN_LINES, Math.floor((viewportHeight - offsetTop - FILL_BOTTOM_GAP) / lineHeight))
   const lines = allowShrink ? needed : Math.max(needed, fillLines)
   const maxInset = Math.max(0, props.fillMaxInset ?? 0)
@@ -251,7 +262,7 @@ onMounted(() => {
   // Ace 改按内容算高并给容器写死 inline height，靠 CSS 填充的详情区因此只画得下一半
   const opts: Partial<Ace.EditorOptions> = Object.assign({}, _defOpts, {
     readOnly: props.readOnly ? props.readOnly : false,
-    fontSize: commonStore.fontSize + FONT_SIZE_MD_OFFSET,
+    fontSize: mdFontSizeOf(commonStore.fontSize),
     theme: aceTheme(),
     showGutter: props.gutter,
   }, props.options)
@@ -318,7 +329,7 @@ watch(() => commonStore.theme, () => {
 })
 
 watch(() => commonStore.fontSize, () => {
-  _editor.setOption('fontSize', commonStore.fontSize + FONT_SIZE_MD_OFFSET)
+  _editor.setOption('fontSize', mdFontSizeOf(commonStore.fontSize))
   _editor.resize()
   if (props.fill) nextTick(syncFillHeight)
 })

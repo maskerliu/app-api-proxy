@@ -18,54 +18,72 @@
     </van-row>
 
     <van-tabs v-model:active="activeTab" class="editor-tabs" shrink>
+      <!-- 变体选择条与页签标题同排：导航行右侧的空白正好容下胶囊条，
+           不再单独占一行，把高度让给下方响应体。只在响应页出现，匹配页没有变体概念 -->
+      <template #nav-right>
+        <van-row v-if="activeTab === 'response'" class="variant-bar" align="center" :wrap="false">
+          <div ref="variantStrip" class="variant-strip" @wheel="onStripWheel">
+            <van-button size="mini" class="variant-chip"
+              :type="selectedVariant == null ? 'primary' : 'default'" :plain="selectedVariant != null"
+              v-tip="$t('mock.editor.baseResponseHint')" @click="selectBase">
+              <span class="variant-chip-name truncate">{{ $t('mock.editor.baseResponse') }}</span>
+              <span class="variant-chip-status num" :class="statusTone(record.response.statusCode)">{{
+                record.response.statusCode }}</span>
+            </van-button>
+            <van-button v-for="variant in record.variants" :key="variant.id" size="mini" class="variant-chip"
+              :type="variant.id === selectedVariantId ? 'primary' : 'default'"
+              :plain="variant.id !== selectedVariantId" v-tip="variant.name" @click="selectVariant(variant)">
+              <span class="variant-chip-name truncate">{{ variant.name || $t('mock.editor.variantName') }}</span>
+              <span class="variant-chip-status num" :class="statusTone(variant.statusCode)">{{ variant.statusCode
+                }}</span>
+              <van-icon v-if="record.activeVariantId === variant.id" class="iconfont icon-check variant-chip-check"
+                v-tip="$t('mock.editor.servesVariantHint', { name: variant.name || $t('mock.editor.variantName') })" />
+            </van-button>
+          </div>
+          <van-tag type="primary" plain>
+            {{ record.variants.length }}/{{ MOCK_MAX_VARIANTS }}
+          </van-tag>
+          <!-- 放在滚动区外，变体再多也始终可见 -->
+          <van-icon class="iconfont icon-plus icon-action action-glyph"
+            :class="atVariantLimit ? 'action-glyph--disabled' : 'action-glyph--primary'" @click="addVariant" />
+        </van-row>
+      </template>
+
       <!-- 响应与变体合并成一页：顶部条里「基础响应」固定第一枚（未设置应答变体时的返回值，不可删改），
            其余是变体；下方只有一个响应表单，选中谁就编辑谁。改前是两个 Tab 共用同一个表单的两个实例，
            用户在「响应」页改完看不到效果，还得自己意识到应答变体在另一页 -->
       <van-tab :title="$t('mock.editor.tab.response')" name="response">
         <div class="tab-body response-tab">
-          <van-row class="variant-bar" align="center" :wrap="false">
-            <div ref="variantStrip" class="variant-strip" @wheel="onStripWheel">
-              <van-button size="mini" class="variant-chip"
-                :type="selectedVariant == null ? 'primary' : 'default'" :plain="selectedVariant != null"
-                v-tip="$t('mock.editor.baseResponseHint')" @click="selectBase">
-                <span class="variant-chip-name truncate">{{ $t('mock.editor.baseResponse') }}</span>
-                <span class="variant-chip-status num" :class="statusTone(record.response.statusCode)">{{
-                  record.response.statusCode }}</span>
-              </van-button>
-              <van-button v-for="variant in record.variants" :key="variant.id" size="mini" class="variant-chip"
-                :type="variant.id === selectedVariantId ? 'primary' : 'default'"
-                :plain="variant.id !== selectedVariantId" v-tip="variant.name" @click="selectVariant(variant)">
-                <span class="variant-chip-name truncate">{{ variant.name || $t('mock.editor.variantName') }}</span>
-                <span class="variant-chip-status num" :class="statusTone(variant.statusCode)">{{ variant.statusCode
-                  }}</span>
-                <van-icon v-if="record.activeVariantId === variant.id" class="iconfont icon-check variant-chip-check"
-                  v-tip="$t('mock.editor.servesVariantHint', { name: variant.name || $t('mock.editor.variantName') })" />
-              </van-button>
-            </div>
-            <van-tag type="primary" plain>
-              {{ record.variants.length }}/{{ MOCK_MAX_VARIANTS }}
-            </van-tag>
-            <!-- 放在滚动区外，变体再多也始终可见 -->
-            <van-icon class="iconfont icon-plus icon-action action-glyph"
-              :class="atVariantLimit ? 'action-glyph--disabled' : 'action-glyph--primary'" @click="addVariant" />
-          </van-row>
-
-          <!-- 变体级操作只在选中变体时出现；状态码与延迟已并回表单首行，与基础响应同一处编辑 -->
-          <van-row v-if="selectedVariant != null" class="variant-editor-bar" align="center" :wrap="false">
-            <van-field class="control-field variant-name-field" v-model="selectedVariant.name"
+          <!-- 名称、状态码、延迟与变体级操作收在同一行，基础响应也走这同一个行容器：
+               基础响应没有自己的名字与操作，名称格显示固定的「基础响应」并禁用输入，
+               右侧三枚变体专用控件只切换禁用态，子项数量与宽度两种模式完全一致 -->
+          <van-row class="variant-editor-bar" align="center" :wrap="false">
+            <van-field class="control-field variant-name-field" v-model="nameText" :disabled="selectedVariant == null"
               :placeholder="$t('mock.editor.variantName')" />
+            <van-field ref="statusField" class="control-field variant-meta-field" type="digit"
+              :label="$t('mock.editor.statusCode')" :placeholder="$t('mock.editor.statusCode')"
+              v-model="statusText" />
+            <van-field ref="delayField" class="control-field variant-meta-field" type="digit"
+              :label="$t('mock.editor.delay')" :placeholder="$t('mock.editor.delay')" v-model="delayText">
+              <template #extra>
+                <span class="meta-unit">ms</span>
+              </template>
+            </van-field>
             <van-row class="variant-active" align="center" :wrap="false">
               <!-- 与同排复制/删除的字形同高，档位读 global.css 的 --app-switch-size（同 MockRuleMgr 头部开关） -->
-              <van-switch :model-value="record.activeVariantId === selectedVariant.id"
-                size="var(--app-switch-size)"
-                v-tip="record.activeVariantId === selectedVariant.id ? $t('mock.editor.servesVariant') : $t('mock.editor.setServing')"
-                @update:model-value="toggleActive(selectedVariant)" />
+              <van-switch :model-value="selectedVariant != null && record.activeVariantId === selectedVariant.id"
+                size="var(--app-switch-size)" :disabled="selectedVariant == null"
+                v-tip="selectedVariant == null ? $t('mock.editor.baseLockedHint') : (record.activeVariantId === selectedVariant.id ? $t('mock.editor.servesVariant') : $t('mock.editor.setServing'))"
+                @update:model-value="selectedVariant != null && toggleActive(selectedVariant)" />
             </van-row>
             <van-icon class="iconfont icon-copy icon-action action-glyph"
-              :class="atVariantLimit ? 'action-glyph--disabled' : 'action-glyph--success'"
-              v-tip="$t('mock.editor.duplicateVariant')" @click="duplicateVariant" />
-            <van-icon class="iconfont icon-delete icon-action action-glyph action-glyph--danger"
-              v-tip="$t('mock.editor.deleteVariant')" @click="removeVariant(selectedVariant)" />
+              :class="selectedVariant == null || atVariantLimit ? 'action-glyph--disabled' : 'action-glyph--success'"
+              v-tip="selectedVariant == null ? $t('mock.editor.baseLockedHint') : $t('mock.editor.duplicateVariant')"
+              @click="selectedVariant != null && duplicateVariant()" />
+            <van-icon class="iconfont icon-delete icon-action action-glyph"
+              :class="selectedVariant == null ? 'action-glyph--disabled' : 'action-glyph--danger'"
+              v-tip="selectedVariant == null ? $t('mock.editor.baseLockedHint') : $t('mock.editor.deleteVariant')"
+              @click="selectedVariant != null && removeVariant(selectedVariant)" />
           </van-row>
 
           <div class="variant-editor">
@@ -109,12 +127,46 @@ const activeTab = ref<'response' | 'match'>('response')
 const selectedVariantId = ref<string>(null)
 const variantStrip = ref<HTMLElement>()
 const pathField = ref<FieldInstance>()
+const statusField = ref<FieldInstance>()
+const delayField = ref<FieldInstance>()
 const responseForm = ref<InstanceType<typeof MockResponseForm>>()
 const matchForm = ref<InstanceType<typeof MockMatchTab>>()
 
 const selectedVariant = computed(() =>
   record.value?.variants?.find(it => it.id === selectedVariantId.value) ?? null
 )
+
+// 编辑行里的状态码与延迟跟随当前选中项：选中变体写变体，否则写基础响应。
+// 两种模式共用这条行，绑定的目标切换时行本身不重建，行高不变
+const metaTarget = computed<ProxyMock.MockResponseDef | null>(() => selectedVariant.value ?? record.value.response)
+// 名称格与状态码/延迟同一条路：选中变体写变体名，否则显示固定的「基础响应」并禁用输入。
+// 基础响应没有自己的名字，用这一格占住同样的位置，两种模式的行宽与子项数量才完全一致
+const nameText = computed({
+  get: () => selectedVariant.value?.name ?? t('mock.editor.baseResponse'),
+  set: (value: string) => {
+    if (selectedVariant.value != null) selectedVariant.value.name = value
+  }
+})
+
+const statusText = computed({
+  get: () => String(metaTarget.value?.statusCode ?? ''),
+  set: (value: string) => {
+    const target = metaTarget.value
+    if (target == null) return
+    const num = Number.parseInt(value)
+    target.statusCode = Number.isFinite(num) ? num : 0
+  }
+})
+
+const delayText = computed({
+  get: () => String(metaTarget.value?.delayMs ?? 0),
+  set: (value: string) => {
+    const target = metaTarget.value
+    if (target == null) return
+    const num = Number.parseInt(value)
+    target.delayMs = Number.isFinite(num) ? num : 0
+  }
+})
 
 // 唯一响应表单的绑定对象：选中变体就编辑变体，否则编辑基础响应。
 // 整份替换时保留变体自己的 id / name（表单只管 MockResponseDef 那部分字段）
@@ -139,6 +191,9 @@ watch(selectedVariantId, () => {
     variantStrip.value?.querySelector('.variant-chip.van-button--primary')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   })
 })
+
+// 变体与基础响应共用同一行，子项数量与宽度不变，切换时不再需要宽度过渡，
+// 只靠禁用态区分基础响应不可用的那几枚控件
 
 // 条内 overflow-y 是 hidden，滚轮默认既滚不动横向也传不上去；把纵向增量转给 scrollLeft。
 // 到端点或不溢出时不拦事件，纵向翻页仍归外层面板，否则鼠标停在条上就滚不动响应体了。
@@ -232,12 +287,26 @@ function focusField(issue: { code: string; field?: string }) {
   }
   if (field.startsWith('variants')) {
     const index = Number.parseInt(field.match(/^variants\[(\d+)\]/)?.[1] ?? '')
-    selectedVariantId.value = (Number.isInteger(index) ? record.value.variants[index] : null)?.id ?? null
-  } else {
-    selectedVariantId.value = null
+    const variant = Number.isInteger(index) ? record.value.variants[index] : null
+    selectedVariantId.value = variant?.id ?? null
+    activeTab.value = 'response'
+    // 状态码与延迟在编辑行里，表单里没有这两格，聚焦要落到行上
+    nextTick(() => nextTick(() => {
+      if (variant == null) return
+      if (issue.code === 'statusRange') statusField.value?.focus()
+      else if (issue.code === 'delayRange') delayField.value?.focus()
+      else responseForm.value?.focusField(issue.code)
+    }))
+    return
   }
+  selectedVariantId.value = null
   activeTab.value = 'response'
-  nextTick(() => nextTick(() => responseForm.value?.focusField(issue.code)))
+  // 基础响应的状态码与延迟也在同一条编辑行里，其余字段仍交给表单
+  nextTick(() => nextTick(() => {
+    if (issue.code === 'statusRange') statusField.value?.focus()
+    else if (issue.code === 'delayRange') delayField.value?.focus()
+    else responseForm.value?.focusField(issue.code)
+  }))
 }
 
 defineExpose({ focusField })
@@ -257,22 +326,28 @@ defineExpose({ focusField })
   flex: none;
 }
 
+/* 名称与路径并成一行：名称只占够短文本的一档、可收缩，路径吃剩余宽度。
+   记录头因此从两行收成一行，省下的高度让给下方响应体 */
 .head-fields {
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
   flex: 1 1 auto;
   gap: var(--app-sp-sm);
   min-width: 0;
 }
 
-/* 名称与路径各占一行，长路径可以完整看到。
-   控件外观（高 / 左右内边距 / 下边那条线）、Vant 发丝线的隐藏与 Field 内部三层的适配全部读 global.css 的 .control-field，
+/* 控件外观（高 / 左右内边距 / 下边那条线）、Vant 发丝线的隐藏与 Field 内部三层的适配全部读 global.css 的 .control-field，
    与匹配 tab 的输入框、右侧的纯图标按钮同一档；标签颜色见 global.css 的 .van-field__label，
    垂直居中走 .control-field 里的 align-items:center（原先是这两格各带一个 Vant center 属性，效果同一条声明）。
-   这里只剩本地的一条：定高控件不许被容器压扁。 */
-.name-field,
+   名称给一个可收缩的基准宽，路径吃掉其余宽度 */
+.name-field {
+  flex: 0 1 calc(var(--van-font-size-md) * 14);
+  min-width: calc(var(--van-font-size-md) * 9);
+}
+
 .path-field {
-  flex: none;
+  flex: 1 1 0;
+  min-width: 0;
 }
 
 .editor-tabs {
@@ -323,61 +398,69 @@ defineExpose({ focusField })
   padding-top: var(--app-sp-md);
 }
 
-/* 响应页把变体条、变体操作行和响应表单收进同一列：响应体已贴合面板底部，额外的下边距会撑出滚动条 */
+/* 响应页把变体操作行和响应表单收进同一列：响应体已贴合面板底部，额外的下边距会撑出滚动条。
+   顶部与匹配页取同一档内边距（变体条已经上移到导航行），两页切换时首行位置不跳。
+   定高必须显式 border-box：默认 content-box 下 height:100% 再加顶部内边距会高出面板 6.5px，
+   右侧那条外框滚动条就是这么来的 */
 .response-tab {
   display: flex;
   flex-direction: column;
+  box-sizing: border-box;
   gap: var(--app-sp-lg);
   height: 100%;
   min-height: 0;
+  padding-top: var(--app-sp-md);
   padding-bottom: 0;
 }
 
-/* 变体条固定在顶部，高度不随变体数量增长，把剩余高度全留给响应体 */
+/* 变体条挂在页签导航行右侧（nav-right 插槽），不再单独占一行：
+   导航行原本只有「响应 / 匹配」两枚收缩后的标题，右侧整段空白正好容下胶囊条，
+   条高直接吃导航行高度，横向滚动条已隐藏，不改变编辑区位置。
+   左缘与页签标题之间空出 3xl，两组同排内容靠这段留白拉开区隔；
+   胶囊在条内右对齐（strip 的 margin-left:auto 吸收剩余空间），计数与「+」固定在最右端 */
 .variant-bar {
   gap: var(--app-sp-lg);
-  flex: none;
+  flex: 1 1 auto;
   min-width: 0;
-  /* 固定高度：出现横向滚动条时不改变编辑区位置；按胶囊 2md + 滚动条 sp-xs 留 1.2md 余量 */
-  height: calc(var(--van-font-size-md) * 2.2);
-  /* 与匹配页同一档上间距，两页切换时首行位置不跳 */
-  margin-top: var(--app-sp-md);
+  height: var(--app-control-height);
+  margin-left: var(--app-sp-3xl);
+  padding-right: var(--app-sp-sm);
 }
 
 .variant-strip {
   display: flex;
   align-items: center;
   gap: var(--app-sp-md);
-  flex: 1 1 auto;
+  /* auto 外边距吃掉页签标题与胶囊之间的剩余空间，把整条推到右侧；
+     胶囊多到放不下时 flex-shrink 把它压到可用宽度，条内横向滚动 */
+  flex: 0 1 auto;
   min-width: 0;
-  padding-bottom: var(--app-sp-xs);
+  margin-left: auto;
+  /* 隐藏横向滚动条：导航行只有 2.2md 高，滚动条会占掉一档，把胶囊整体顶得比页签标题高半档；
+     滚动仍走 @wheel 与触控板的横向手势，变体总数由右侧计数标签提示 */
+  scrollbar-width: none;
   overflow-x: auto;
   overflow-y: hidden;
 }
 
 .variant-strip::-webkit-scrollbar {
-  height: var(--app-sp-xs);
-}
-
-.variant-strip::-webkit-scrollbar-thumb {
-  border-radius: var(--app-sp-xs);
-  background: var(--van-border-color);
+  display: none;
 }
 
 .variant-bar :deep(.van-tag) {
   font-size: var(--van-font-size-sm);
 }
 
-/* 变体胶囊直接用 van-button（mini + round），选中态由 primary 实心样式提供；
-   高度比全站控件档（--app-control-height = 2.2md）矮一档取 2md：条里只有名称与状态码、
-   没有输入框，跟输入控件同高会显得松，也给条下的变体操作行让出高度。同行右侧那枚「+」已是裸图标
-   （盒高 = --app-action-square 的热区，比胶囊矮），靠 align=center 居中，不再与它对齐 */
+/* 变体胶囊直接用 van-button（mini + round），选中态由 primary 实心样式提供。
+   胶囊与页签标题同排，字号比标题小一档（sm，标题读的是 tabFontSize），高度取 mini 档 1.8md、
+   左右内边距收一档：条里只有名称与状态码、没有输入框，不需要控件基准那档的松量。
+   同行右侧那枚「+」已是裸图标（盒高 = --app-action-square 的热区，比胶囊矮），靠 align=center 居中 */
 .variant-chip {
   flex: none;
   max-width: calc(var(--van-font-size-md) * 13.8);
-  height: calc(var(--van-font-size-md) * 2);
-  padding: 0 var(--app-sp-xl);
-  font-size: var(--van-font-size-md);
+  height: calc(var(--van-font-size-md) * 1.8);
+  padding: 0 var(--app-sp-lg);
+  font-size: var(--van-font-size-sm);
 }
 
 /* mini 按钮自带相邻外边距，条内统一交给 gap 控制 */
@@ -403,7 +486,7 @@ defineExpose({ focusField })
 
 .variant-chip-status {
   flex: none;
-  font-size: var(--van-font-size-sm);
+  font-size: var(--van-font-size-xs);
 }
 
 .variant-chip-status.is-success {
@@ -441,11 +524,8 @@ defineExpose({ focusField })
   min-height: 0;
 }
 
-/* 名称编辑与变体级操作合并到一行，替代原来单独的”编辑变体：xxx”标题。
-   状态码与延迟已并回响应表单首行，这一行只剩名称、应答开关与复制/删除。
-   它的宽度不再是编辑列里最宽的一行，MockRuleMgr 的 @container mgr 阈值按响应表单的响应体头部行反推（60em）；
-   动这里的 min-width / gap / 按钮个数，仍要回 MockRuleMgr 那段注释核对阈值要不要再抬，
-   否则窄窗口又会回到「断点还没到、行已经放不下」的那段。 */
+/* 基础响应与变体共用这一个行容器：名称格、两列元信息与三枚变体控件始终在位，
+   基础响应下只把名称输入与开关/复制/删除切成禁用态，行宽与子项数量不变，切换时没有位移可过渡 */
 .variant-editor-bar {
   gap: var(--app-sp-md);
   min-width: 0;
@@ -460,6 +540,38 @@ defineExpose({ focusField })
 
 .variant-name-field :deep(.van-field__control) {
   font-weight: 500;
+}
+
+/* 状态码与延迟作为名称行的紧凑元信息，标签内联不占整行。
+   可收缩是这一行不撑破面板的关键：原先六个子项全是 flex:none + 写死宽，最小宽之和在字号 10 约 561px，
+   已超过默认窗口下编辑列的实测宽（约 557px），多出来的部分只能把右侧按钮顶出面板并撑出横向滚动。
+   现在窄的时候先压这两列，开关与按钮始终留在行内。
+   两列合并成同一档（基准 10em / 地板 7em）：与原先分开的 10.5+9.5、7.5+6.5 之和相等。
+   基准按英文全称 “Status Code” + 数值预留，地板只保证标签与两三位数字，压到地板时由输入框自身裁切。
+   外观同样走 .control-field，这里只剩这一行的宽度分配与字号。 */
+.variant-meta-field {
+  flex: 0 1 auto;
+  width: calc(var(--van-font-size-md) * 10);
+  min-width: calc(var(--van-font-size-md) * 7);
+  font-size: var(--van-font-size-md);
+}
+
+.variant-meta-field :deep(.van-field__label) {
+  flex: none;
+  margin-right: var(--app-sp-sm);
+  width: auto;
+  font-size: var(--van-font-size-md);
+}
+
+.variant-meta-field :deep(.van-field__control) {
+  font-size: var(--van-font-size-md);
+  font-variant-numeric: tabular-nums;
+}
+
+.meta-unit {
+  flex: none;
+  color: var(--van-text-color-2);
+  font-size: var(--van-font-size-sm);
 }
 
 /* 生效开关组只剩开关本身，不收缩；同排的复制/删除是裸图标，flex: none 已在 global.css 的 .icon-action 里 */

@@ -27,12 +27,16 @@ defineProps<{
   --van-cell-value-color: var(--van-text-color);
 }
 
-/* 读数行与上面几行同一条标签竖线，但标题靠左：标签宽度仍留给值列，值不从行首起排。 */
+/* 读数行与上面几行同一条标签竖线，但标题靠左：标签至少占字段标签列宽，值不从行首起排。
+   宽度改为按内容伸缩并禁止折行：英文标签（Last backup）比字段列宽时整行不再折成两行，
+   多出的宽度由右侧值列让出（值列本来就是可收缩的 truncate） */
 .share-readout :deep(.van-cell__title) {
   flex: none;
-  width: var(--van-field-label-width);
+  width: auto;
+  min-width: var(--van-field-label-width);
   margin-right: var(--van-padding-sm);
   text-align: left;
+  white-space: nowrap;
 }
 
 .share-readout :deep(.van-cell__value) {

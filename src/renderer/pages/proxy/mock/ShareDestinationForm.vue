@@ -144,19 +144,6 @@ function onS3PresetInput(value: string | number | boolean) {
 </script>
 
 <style scoped>
-/* 说明类提示收进标签旁的小图标：悬停出 tooltip，正文不再各占一行 */
-.hint-label {
-  align-items: center;
-  display: inline-flex;
-  gap: 2px;
-  white-space: nowrap;
-}
-
-.hint-icon {
-  color: var(--van-text-color-3);
-  font-size: var(--van-font-size-sm);
-}
-
 /* #label 槽替换掉了 Field 自带的 .van-field__label 外壳，把标签列宽、右间距与标签灰补回来，
    免得标题吃掉值列、与上下没带图标的行错开 */
 .hint-label-field :deep(.van-cell__title) {

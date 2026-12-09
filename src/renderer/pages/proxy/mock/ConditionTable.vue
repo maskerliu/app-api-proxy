@@ -2,17 +2,20 @@
   <!-- 这一枚原是两张 radio（「忽略 / 匹配」），换开关是因为引擎在 ignore 档整段放行 Query（testQuery 第一句就
        return true），「参与 / 不参与」才对得上代码 -->
   <van-row class="switch-row query-mode-row" align="center" justify="space-between" :wrap="false">
-    <span class="row-label">{{ $t('mock.match.queryMode') }}</span>
-    <!-- 说明常驻且两态各一句：关着的这一句要让忽略行和条件自己承认不生效，否则界面看着还像在工作 -->
-    <span class="query-hint hint truncate" v-tip="queryModeHint">{{ queryModeHint }}</span>
+    <span class="row-label hint-label">
+      {{ $t('mock.match.queryMode') }}
+      <van-icon class="iconfont icon-info hint-icon" v-tip="queryModeHint" />
+    </span>
     <van-switch :model-value="queryParticipate" size="var(--app-switch-size)"
       @update:model-value="toggleQueryMode" />
   </van-row>
 
   <div v-if="queryParticipate" class="sub-block">
     <van-row class="switch-row" align="center" :wrap="false">
-      <span class="row-label">{{ $t('mock.match.queryAllowExtra') }}</span>
-      <span class="switch-hint hint">{{ $t('mock.match.queryAllowExtraHint') }}</span>
+      <span class="row-label hint-label">
+        {{ $t('mock.match.queryAllowExtra') }}
+        <van-icon class="iconfont icon-info hint-icon" v-tip="$t('mock.match.queryAllowExtraHint')" />
+      </span>
       <van-switch v-model="allowExtra" size="var(--app-switch-size)" @change="touch" />
     </van-row>
     <van-row class="switch-row" align="center" :wrap="false">
@@ -141,13 +144,6 @@ function onValueUpdate(row: ConditionRow, value: string) {
    与下方 allowExtra / multiValue 两行同竖线——见 `.sub-block .switch-row > .van-switch` 那条。 */
 .query-mode-row {
   margin-bottom: var(--app-sp-md);
-}
-
-/* 说明合并到标题后：与标题同处一行，宽度不足时自行换行，不把开关挤出行外 */
-.query-hint {
-  flex: 1 1 auto;
-  min-width: 0;
-  margin: 0;
 }
 
 /* 沟道只留在相邻两枚之间：末档那截右距算进单选组的盒宽，组顶到行尾后会把手柄从右缘往左推一档，
@@ -290,17 +286,12 @@ function onValueUpdate(row: ConditionRow, value: string) {
 }
 
 /* 同一条右缘竖线：Query 那一块三行的控制件（主开关、允许额外参数、多值语义）与「启用此记录」行的开关。
-   两元素的行走模板上的 justify="space-between"，带说明的三元素行 space-between 会把说明推到正中、
-   开关停在行中间，所以那一类行连同单选组都由这里钉住（说明文字一律留在控制件左侧）。
+   开关与单选组一律钉在行尾，说明已收进标签旁的 help 图标，不再参与行内分配。
    选择器只列这两处、不放宽成 .section-card > .switch-row：卡里其余开关行各有自己的内边距节奏，
    放宽会把它们一并清零。 */
 .sub-block .switch-row>.van-switch,
 .sub-block .switch-row .inline-radio {
   margin-left: auto;
-}
-
-.switch-hint {
-  min-width: 0;
 }
 
 .match-select {

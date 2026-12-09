@@ -10,10 +10,12 @@
            原先为对齐 Method / Path 下拉而套的定宽开关列已随卡片搬迁去掉：这里没有下拉列可对，
            开关紧跟标签，数字框随开启出现，说明常驻行尾 -->
       <van-row class="priority-row field-row switch-row" align="center" :wrap="false">
-        <span class="row-label">{{ $t('mock.match.priority') }}</span>
+        <span class="row-label hint-label">
+          {{ $t('mock.match.priority') }}
+          <van-icon class="iconfont icon-info hint-icon" v-tip="priorityTip" />
+        </span>
         <van-field v-if="match.priority != null" ref="priorityField" v-model="priorityText" type="digit"
           class="control-field priority-input" />
-        <span class="switch-hint hint truncate" v-tip="priorityTip">{{ priorityTip }}</span>
         <van-switch :model-value="match.priority != null" size="var(--app-switch-size)"
           @update:model-value="togglePriority" />
       </van-row>
@@ -307,7 +309,7 @@ defineExpose({ focusField })
 
 /* Host 与响应行的「状态码」对齐到同一个样子：标签收进框内，下划线连着标签一起压住。
    行外标签只能贴在家门口（定宽右对齐会在方法下拉和它之间留一截没有归属的空档），但线就断在输入框左缘。
-   标签排法照 MockResponseForm 的 .status-field 那一档：不吃 Vant 默认的 6.2em 标签列，随文字收缩。
+   标签排法照 MockRecordEditor 的 .variant-meta-field 那一档：不吃 Vant 默认的 6.2em 标签列，随文字收缩。
    这两处同规格，等编辑器头部那两格的标签间距定了再一起上提。 */
 .match-field :deep(.van-field__label) {
   flex: none;
@@ -374,15 +376,10 @@ defineExpose({ focusField })
   min-height: var(--app-control-height);
 }
 
-/* 说明与开关同行排，空间不够时折的是说明自己，不能把开关挤扁 */
 /* 三枚开关的盒高档位写在模板的 size 上，读 global.css 的 --app-switch-size（与 MockRuleMgr 头部开关、
    同排裸图标的字形同高，且随字号缩放）；原先这里写死 18px，既不跟字号也与图标不同档。这里只留不收缩。 */
 .switch-row .van-switch {
   flex: none;
-}
-
-.switch-hint {
-  min-width: 0;
 }
 
 /* 优先级行搬进档位卡后与卡内两行同节奏：上距一档 sp-md，标签列同宽 5em 且左对齐
@@ -397,13 +394,13 @@ defineExpose({ focusField })
   white-space: nowrap;
 }
 
-/* 开关钉在行尾，与「启用此记录」那颗同一条右缘；数字框与说明留在左侧 */
+/* 开关钉在行尾，与「启用此记录」那颗同一条右缘；数字框留在左侧 */
 .priority-row .van-switch {
   margin-left: auto;
 }
 
 /* 外框尺寸、内边距与下划线读 global.css 的 .control-field（与 Compare 那几格同源），
-   这里只留「这一格占多宽」：数字框不该撑满整行，窄到装不下时让位的是右侧说明（.switch-hint 的 min-width:0）。 */
+   这里只留「这一格占多宽」：数字框不该撑满整行 */
 .priority-input {
   flex: none;
   width: calc(var(--van-font-size-md) * 7.4);

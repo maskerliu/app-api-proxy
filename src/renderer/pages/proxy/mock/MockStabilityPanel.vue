@@ -254,9 +254,12 @@ async function showConfirm(message: string) {
 }
 
 /* 标题与上方各卡（请求标识 / 匹配条件 / Body）同档：那几处把 .section-title 读成次级文字色，
-   这里若沿用 global 的正文色会比上头的标题重一档 */
+   这里若沿用 global 的正文色会比上头的标题重一档。
+   标题定宽不换行：英文标题在窄列里折成两行会把标题行撑高，空间不够时先让右侧说明省略 */
 .section-title {
   color: var(--van-text-color-2);
+  flex: none;
+  white-space: nowrap;
 }
 
 .panel-head-main {

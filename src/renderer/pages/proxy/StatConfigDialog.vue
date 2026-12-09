@@ -3,14 +3,27 @@
     width="var(--app-popup-w-form)" close-on-click-overlay :show-confirm-button="false">
     <!-- 埋点三件事就地配置：匹配哪条路径、转发给哪个服务、去哪看抓包。转发开关仍由列表顶部的勾选框承载 -->
     <div class="stat-config-body dialog-body">
-      <van-field v-model="draftRequestUrl" :label="$t('proxy.statRequestUrl')"
-        label-width="7.4em" input-align="right" :readonly="isWeb" placeholder="/burying-point" :border="false" />
-      <div class="hint stat-config-hint">{{ $t('proxy.statRequestUrlHint') }}</div>
+      <!-- 两条字段说明各占一行会把弹层撑高，收进各自 label 后的问号 -->
+      <van-field v-model="draftRequestUrl" label-width="auto" input-align="right" :readonly="isWeb"
+        placeholder="/burying-point" :border="false">
+        <template #label>
+          <span class="stat-config-label">
+            {{ $t('proxy.statRequestUrl') }}
+            <van-icon class="iconfont icon-help stat-config-help" v-tip="$t('proxy.statRequestUrlHint')" />
+          </span>
+        </template>
+      </van-field>
       <div class="stat-config-divider" />
 
-      <van-field v-model="draftRuleServer" :label="$t('proxy.statRuleServer')"
-        label-width="7.4em" input-align="right" :readonly="isWeb" :border="false" />
-      <div class="hint stat-config-hint">{{ $t('proxy.statRuleServerHint') }}</div>
+      <van-field v-model="draftRuleServer" label-width="auto" input-align="right" :readonly="isWeb"
+        :border="false">
+        <template #label>
+          <span class="stat-config-label">
+            {{ $t('proxy.statRuleServer') }}
+            <van-icon class="iconfont icon-help stat-config-help" v-tip="$t('proxy.statRuleServerHint')" />
+          </span>
+        </template>
+      </van-field>
       <div class="stat-config-divider" />
 
       <van-cell class="stat-capture-cell" :title="$t('proxy.statOpenCapture')" is-link :border="false"
@@ -91,12 +104,16 @@ async function onSave() {
 </script>
 
 <style scoped>
-/* 说明文字贴在输入行下方，分线落在说明之后：note 坐在分割线上，而不是被线穿过。
-   上移后会压进 van-cell 的底部内边距，而 van-cell 是 position: relative 的定位元素，
-   静态说明会被它的白底盖住顶部；这里同样定位，让说明画在上层。 */
-.stat-config-hint {
-  position: relative;
-  margin-top: calc(var(--app-sp-xs) * -1);
+/* label 宽度随内容走，问号紧跟在文字后；inline-flex 让图标与文字同一基线居中 */
+.stat-config-label {
+  align-items: center;
+  display: inline-flex;
+  gap: var(--app-sp-xs);
+}
+
+.stat-config-help {
+  color: var(--van-text-color-3);
+  cursor: help;
 }
 
 .stat-config-divider {

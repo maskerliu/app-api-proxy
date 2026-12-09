@@ -583,6 +583,23 @@ body {
   white-space: nowrap;
 }
 
+/* 标签后的说明收进一个小图标：悬停出 tooltip，说明不再各占一行。
+   原先 MockImportDialog / ImportLocationPicker / ShareDestinationForm 各抄一份，收成这一档 */
+.hint-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  white-space: nowrap;
+}
+
+.hint-icon {
+  flex: none;
+  /* 比标签正文大一档：原先读 --van-font-size-sm（默认 11px）贴着正文显得偏小；
+     改成由 --van-font-size-md 推导，字号设置切档时跟着一起缩放 */
+  color: var(--van-text-color-3);
+  font-size: calc(var(--van-font-size-md) * 1.1);
+}
+
 /* ProxyRequestDetail 已经用 .hit-value.mono 这个写法，类名沿用它，不再另造。 */
 .mono {
   font-family: var(--app-mono-font);

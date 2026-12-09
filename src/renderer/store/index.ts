@@ -14,7 +14,7 @@ let pushClient: PushClient | null = null
 const GRAYS = ['#333333', '#646566', '#969799', '#c8c9cc', '#dcdee0', '#ebedf0', '#f2f3f5', '#f5f6f8']
 
 // Vant 组件的行高、控件高度与内边距默认是写死的 px/rem，不随全局字号变化；而全站业务尺寸都按
-// calc(var(--van-font-size-md) * N) 缩放，字号调到 10（md=14px）时缩放的内容就长进这些恒定盒子里，表现为拥挤与裁切。
+// calc(var(--van-font-size-md) * N) 缩放，字号调到 10（md=13.5px）时缩放的内容就长进这些恒定盒子里，表现为拥挤与裁切。
 // 因此凡属「结构尺寸」的一律写成 calc(var(--van-font-size-md) * K)：K 按项目约定保留 1 位小数，取值以默认字号 9
 // （md=13px）为锚点，即 13*K ≈ 原像素值，于是字号 9 的观感不变，只有小字号收紧、大字号放宽。
 // ConfigProvider 以 theme-vars-scope="global" 把这些值原样写到 :root，calc 引用的 --van-font-size-md 在同一元素上，
@@ -64,10 +64,22 @@ const BASE_THEME_VARS: ConfigProviderThemeVars = {
 const FONT_SIZE_MIN = 7
 const FONT_SIZE_MAX = 10
 const FONT_SIZE_DEFAULT = 9
-// 正文字号在设置值基础上的偏移，AceEditor 等需要显式 px 的地方复用该值
-const FONT_SIZE_MD_OFFSET = 4
+// 档位只表示刻度，不直接等于像素：原先 7 落到 11px 正文（读不动）、10 落到 14px（整站发胀）。
+// 现以默认 9 的 13px 为锚点，每档收窄到 0.5px，两端夹在 12–13.5px；其余字号按与正文的固定差派生。
+const FONT_SIZE_MD_STEPS = [12, 12.5, 13, 13.5]
+const FONT_SIZE_XS_DELTA = -4
+const FONT_SIZE_SM_DELTA = -2
+const FONT_SIZE_LG_DELTA = 2
+const FONT_SIZE_TAG_DELTA = -4
+const FONT_SIZE_TAB_DELTA = 1
 
-export { FONT_SIZE_MIN, FONT_SIZE_MAX, FONT_SIZE_MD_OFFSET }
+// 正文字号（= --van-font-size-md）：AceEditor 等需要显式 px 的地方也读它
+export function mdFontSizeOf(size: number): number {
+  const level = Math.min(FONT_SIZE_MAX, Math.max(FONT_SIZE_MIN, size))
+  return FONT_SIZE_MD_STEPS[level - FONT_SIZE_MIN]
+}
+
+export { FONT_SIZE_MIN, FONT_SIZE_MAX }
 
 interface MockStatusState {
   ruleId: string
@@ -154,13 +166,14 @@ export const CommonStore = defineStore('Common', {
     updateFontSize() {
       this.fontSize = this.normalizeFontSize(this.fontSize)
       window.localStorage.setItem('fontSize', `${this.fontSize}`)
+      const md = mdFontSizeOf(this.fontSize)
       this.themeVars = Object.assign({}, this.themeVars, {
-        fontSizeXs: `${this.fontSize}px`,
-        fontSizeSm: `${this.fontSize + 2}px`,
-        fontSizeMd: `${this.fontSize + FONT_SIZE_MD_OFFSET}px`,
-        fontSizeLg: `${this.fontSize + 6}px`,
-        tagFontSize: `${this.fontSize}px`,
-        tabFontSize: `${this.fontSize + 5}px`,
+        fontSizeXs: `${md + FONT_SIZE_XS_DELTA}px`,
+        fontSizeSm: `${md + FONT_SIZE_SM_DELTA}px`,
+        fontSizeMd: `${md}px`,
+        fontSizeLg: `${md + FONT_SIZE_LG_DELTA}px`,
+        tagFontSize: `${md + FONT_SIZE_TAG_DELTA}px`,
+        tabFontSize: `${md + FONT_SIZE_TAB_DELTA}px`,
       })
     },
     updateLang(lang: string) {
