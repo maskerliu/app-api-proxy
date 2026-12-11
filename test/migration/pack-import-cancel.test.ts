@@ -139,11 +139,11 @@ describe('取消在批与批之间生效（PRD 4.4.7 / 技术设计 §6.5）', (
       onBatch: (written, count) => {
         batches.push([written, count])
         // 第一批刚落库就取消：取消点落在批与批之间，正是仓库唯一的检查位置
-        if (written === 1) controller.abort()
+        if (written === MOCK_PACK_WRITE_BATCH) controller.abort()
       }
     })
 
-    assert.deepEqual(batches, [[1, 2]], '进度按批次报，每批一次')
+    assert.deepEqual(batches, [[MOCK_PACK_WRITE_BATCH, total]], '进度按累计条数报，每批一次')
     assert.equal(result.created.length, MOCK_PACK_WRITE_BATCH, '已写的那一批不许因为取消而消失')
     assert.equal(result.failed.length, 50)
     assert.deepEqual([...new Set(result.failed.map((it: any) => it.code))], ['packWriteAborted'])
@@ -165,7 +165,7 @@ describe('取消在批与批之间生效（PRD 4.4.7 / 技术设计 §6.5）', (
     const controller = new AbortController()
 
     const result = await importMockPack(repo, text, { mode: 'merge', targetRuleId: ruleId, conflict: 'skip' } as any,
-      { signal: controller.signal, onBatch: (written) => { if (written === 1) controller.abort() } })
+      { signal: controller.signal, onBatch: (written) => { if (written === MOCK_PACK_WRITE_BATCH) controller.abort() } })
 
     assert.equal(result.aborted, true)
     assert.equal(result.created.length, MOCK_PACK_WRITE_BATCH)
@@ -241,7 +241,7 @@ describe('新建模式整批被拒 → 回收已建场景（用户 2026-11-20 �
 })
 
 describe('上限内的正常导入仍按批报进度', () => {
-  it('250 条分两批 → onBatch 恰好两次，读数 (1,2) 与 (2,2)', async () => {
+  it('250 条分两批 → onBatch 两次，读数是累计条数 (200,250) 与 (250,250)', async () => {
     const base = uniqueName('进度')
     const text = packTextOf(scenario(base, Array.from({ length: MOCK_PACK_WRITE_BATCH + 50 },
       (_, i) => packRecord(i))))
@@ -251,12 +251,13 @@ describe('上限内的正常导入仍按批报进度', () => {
       onBatch: (written, count) => { batches.push([written, count]) }
     })
 
-    assert.deepEqual(batches, [[1, 2], [2, 2]], '每批一次、总数是本场景的批数')
+    assert.deepEqual(batches, [[MOCK_PACK_WRITE_BATCH, MOCK_PACK_WRITE_BATCH + 50],
+      [MOCK_PACK_WRITE_BATCH + 50, MOCK_PACK_WRITE_BATCH + 50]], '每批一次，分子分母都是条数')
     assert.deepEqual([result.aborted, result.partial], [false, false])
     assert.equal(result.created.length, MOCK_PACK_WRITE_BATCH + 50)
   })
 
-  it('新建模式跨场景 → 每个场景各报各的批数，总数不累计', async () => {
+  it('新建模式跨场景 → 进度累计到整包，不按场景重置', async () => {
     const base = uniqueName('进度-跨场景')
     const text = packTextOf(
       scenario(`${base}A`, Array.from({ length: MOCK_PACK_WRITE_BATCH + 10 }, (_, i) => packRecord(i))),
@@ -268,7 +269,11 @@ describe('上限内的正常导入仍按批报进度', () => {
       onBatch: (written, count) => { batches.push([written, count]) }
     })
 
-    assert.deepEqual(batches, [[1, 2], [2, 2], [1, 1]],
-      '分批只在仓库那一层，跨场景累计属渲染层口径（R4C-26/27 待裁决）')
+    const total = MOCK_PACK_WRITE_BATCH + 15
+    assert.deepEqual(batches, [
+      [MOCK_PACK_WRITE_BATCH, total],
+      [MOCK_PACK_WRITE_BATCH + 10, total],
+      [total, total],
+    ], '分母固定为整包条数，第二个场景接在第一个场景后面继续累加')
   })
 })

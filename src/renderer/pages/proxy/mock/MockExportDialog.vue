@@ -78,7 +78,7 @@ import { showConfirmDialog, showNotify } from 'vant'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { scrollOptions } from '../../../common/scroll'
-import { isOverImportLimit, normalizeExportFileName, packFileName } from './packExport'
+import { countPackRecords, isOverImportLimit, normalizeExportFileName, packFileName } from './packExport'
 import { normalizeErrorText } from './saveError'
 import MockSharePanel from './MockSharePanel.vue'
 
@@ -180,13 +180,26 @@ async function runExport() {
   try {
     if (isWeb) {
       // silentError：base.api 对 FAIL/ERROR 自己会弹一次提示，这里再由导出统一报「导出失败：原因」
-      downloadPack(fileName, await exportMockPack(options, { silentError: true }))
+      const text = await exportMockPack(options, { silentError: true })
+      downloadPack(fileName, text)
       showNotify({ message: t('mock.export.savedWeb', { fileName }), type: 'success', duration: 2000 })
+      // Web 没有主进程回执，包文本已在手，当场数一遍条数，超限同样提示
+      const recordCount = countPackRecords(text)
+      if (isOverImportLimit(recordCount)) {
+        showNotify({
+          message: t('mock.export.overLimit', { recordCount, limit: MOCK_PACK_MAX_RECORDS }),
+          type: 'warning',
+          duration: 5000
+        })
+      }
       return
     }
     const picked = await window.mainApi.selectSavePath(t('mock.export.saveTitle'), fileName)
-    // 用户在系统保存框里取消不是失败，什么都不提示
-    if (picked.status !== 'selected' || picked.filePath == null) return
+    // 用户在系统保存框里取消不是失败，但静默关闭容易被读成「已导出」，补一句轻提示
+    if (picked.status !== 'selected' || picked.filePath == null) {
+      showNotify({ message: t('mock.export.canceled'), type: 'default', duration: 1200 })
+      return
+    }
     window.mainApi.onExportPackProgress((p) => { progress.value = p })
     const result = await window.mainApi.exportMockPack(picked.filePath, options)
     if (result.status === 'failed') {

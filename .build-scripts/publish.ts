@@ -1,6 +1,7 @@
 'use strict'
 
 import crypto from 'crypto'
+import { execFileSync } from 'child_process'
 import fs from 'fs'
 import minimist from 'minimist'
 import path from 'path'
@@ -39,7 +40,6 @@ interface ReleaseResult {
 }
 
 interface VersionData {
-  forceUpdate: boolean
   fullUpdate: boolean
   updateUrl: string
   message: string
@@ -74,12 +74,11 @@ const UNPACKED_DIRS: ReadonlyArray<{ dir: string; platform: Platform; arch: stri
 ]
 
 const argv = minimist(process.argv.slice(2), {
-  boolean: ['force', 'flatten'],
-  default: { force: true, port: 4000 }
+  boolean: ['flatten'],
+  default: { port: 4000 }
 })
 
 const full = argv.target === 'full' || argv.full === true
-const forceUpdate = argv.force !== false
 // GitHub Release 的资产是扁平的（.../releases/download/<tag>/<文件名>），没有 build/ 下那两级目录；
 // 局域网那种把 build 目录整个静态服务出去的用法照旧走相对路径。
 const flatten = argv.flatten === true
@@ -105,6 +104,21 @@ function resolveBaseUrl(): string {
     ? custom.trim()
     : `http://${lanAddress()}:${Number(argv.port) || 4000}`
   return base.replace(/\/+$/, '')
+}
+
+// 发布前闸门：Windows 全量安装包必须是有效的 Authenticode 签名；非 Windows 环境无法校验，告警后放行
+function assertWindowsInstallerSigned(file: string) {
+  if (process.platform !== 'win32') {
+    console.warn(`[签名] 非 Windows 环境，跳过 ${path.basename(file)} 的签名校验`)
+    return
+  }
+  const literal = file.replace(/'/g, "''")
+  const status = execFileSync('powershell.exe',
+    ['-NoProfile', '-NonInteractive', '-Command', `(Get-AuthenticodeSignature -LiteralPath '${literal}').Status`],
+    { encoding: 'utf8' }).trim()
+  if (status !== 'Valid') {
+    throw new Error(`安装包未签名或签名无效（${status || 'Unknown'}）：${path.basename(file)}`)
+  }
 }
 
 function toUrlPath(file: string): string {
@@ -225,6 +239,24 @@ function writeVersionFile(platform: Platform, arch: string, shell: any, data: Ve
   return file
 }
 
+// 双清单（分平台 version-*.json 与 version.json）都在本脚本写出，
+// 写完必须回读校验：版本号、sha512、updateUrl 前缀任一处不一致，上传后客户端就会下错包或直接失败。
+function verifyManifest(file: string, baseUrl: string): VersionData {
+  const parsed = readJson(file)
+  const data = parsed?.data
+  if (data == null) throw new Error(`${path.basename(file)} 缺少 data`)
+  if (data.version !== pkg.version) {
+    throw new Error(`${path.basename(file)} 版本 ${data.version} 与 package.json 的 ${pkg.version} 不一致`)
+  }
+  if (typeof data.sha512 !== 'string' || data.sha512.length === 0) {
+    throw new Error(`${path.basename(file)} 缺少 sha512`)
+  }
+  if (typeof data.updateUrl !== 'string' || !data.updateUrl.startsWith(`${baseUrl}/`)) {
+    throw new Error(`${path.basename(file)} 的 updateUrl 不在 ${baseUrl} 下：${data.updateUrl}`)
+  }
+  return data
+}
+
 async function main() {
   const baseUrl = resolveBaseUrl()
   const shell = releaseShell()
@@ -234,6 +266,7 @@ async function main() {
   console.log(`更新地址: ${baseUrl}\n`)
 
   const results: ReleaseResult[] = []
+  const versionFiles: string[] = []
 
   for (const target of targets) {
     const meta = metaOf(target.platform)
@@ -255,8 +288,9 @@ async function main() {
         continue
       }
       artifact = installer
+      // Windows 全量包必须是有效签名的安装器；增量包（asar.gz）没有可签对象，不在此列
+      if (target.platform === 'win32') assertWindowsInstallerSigned(installer)
       data = {
-        forceUpdate,
         fullUpdate: true,
         updateUrl: `${baseUrl}/${toUrlPath(installer)}`,
         message: typeof argv.message === 'string' ? argv.message : `快更新到${meta.version}吧！！！`,
@@ -271,7 +305,6 @@ async function main() {
       }
       artifact = path.join(RES_DIR, `app-${target.platform}-${target.arch}-${meta.version}.gz`)
       data = {
-        forceUpdate,
         fullUpdate: false,
         updateUrl: `${baseUrl}/${toUrlPath(artifact)}`,
         message: typeof argv.message === 'string' ? argv.message : `快更新到${meta.version}吧！！！`,
@@ -282,6 +315,7 @@ async function main() {
     }
 
     const versionFile = writeVersionFile(target.platform, target.arch, shell, data)
+    versionFiles.push(versionFile)
     results.push({ platform: target.platform, arch: target.arch, data })
     console.log(`[完成] ${target.platform}-${target.arch}`)
     console.log(`       包: ${path.relative(process.cwd(), artifact)}`)
@@ -296,12 +330,17 @@ async function main() {
   }
 
   const hostResult = results.find(it => it.platform === process.platform && it.arch === process.arch) ?? results[0]
-  fs.writeFileSync(
-    path.join(BUILD_DIR, 'version.json'),
-    JSON.stringify({ ...shell, data: hostResult.data }, null, '\t'),
-    'utf8'
-  )
+  const hostFile = path.join(BUILD_DIR, 'version.json')
+  fs.writeFileSync(hostFile, JSON.stringify({ ...shell, data: hostResult.data }, null, '\t'), 'utf8')
   console.log(`[完成] version.json -> ${hostResult.platform}-${hostResult.arch}`)
+
+  // 回读两份清单，确认写出的内容彼此一致，而不是只看写文件有没有抛错
+  for (const file of versionFiles) verifyManifest(file, baseUrl)
+  const hostData = verifyManifest(hostFile, baseUrl)
+  if (JSON.stringify(hostData) !== JSON.stringify(hostResult.data)) {
+    throw new Error('version.json 的 data 与宿主分平台清单不一致')
+  }
+  console.log(`[校验] ${versionFiles.length} 份分平台清单 + version.json 一致`)
 }
 
 main().catch(err => {

@@ -4,34 +4,34 @@
       <van-cell :title="$t('debug.common.devTools')" clickable @click="openDevTools"></van-cell>
     </van-cell-group>
 
-    <van-cell-group inset title="Event Source">
-      <van-cell title="stream" :label="sseDetail">
+    <van-cell-group inset :title="$t('debug.eventSource.title')">
+      <van-cell :title="$t('debug.eventSource.stream')" :label="sseDetail">
         <template #value>
-          <van-tag :type="sseTagType">{{ sseStatus }}</van-tag>
+          <van-tag :type="sseTagType">{{ sseStatusText }}</van-tag>
         </template>
       </van-cell>
 
-      <van-cell center title="demo push" :label="sseReply">
+      <van-cell center :title="$t('debug.eventSource.demoPush')" :label="sseReply">
         <template #right-icon>
           <div class="sse-actions">
             <van-button size="mini" plain type="primary" :disabled="!sseConnected" @click="runSse(ssePush)">
-              direct
+              {{ $t('debug.eventSource.direct') }}
             </van-button>
             <van-button size="mini" plain type="primary" :disabled="!sseConnected"
-              @click="runSse(sseBroadcast)">broadcast</van-button>
+              @click="runSse(sseBroadcast)">{{ $t('debug.eventSource.broadcast') }}</van-button>
           </div>
         </template>
       </van-cell>
 
-      <van-cell title="last event" :value="sseEventHead">
+      <van-cell :title="$t('debug.eventSource.lastEvent')" :value="sseEventHead">
         <template #label>
           <div class="sse-payload">{{ sseData }}</div>
         </template>
       </van-cell>
     </van-cell-group>
 
-    <van-cell-group inset title="HLS">
-      <van-field center placeholder="HLS URL" label-width="3.7em" v-model="streamUrl">
+    <van-cell-group inset :title="$t('debug.hls.title')">
+      <van-field center :placeholder="$t('debug.hls.urlPlaceholder')" label-width="3.7em" v-model="streamUrl">
         <template #left-icon>
           <div style="display: flex; justify-content: center;">
             <van-icon class="iconfont icon-link" style="color: var(--van-gray-8)" />
@@ -57,11 +57,13 @@
 import { EventStreamContentType, fetchEventSource } from '@microsoft/fetch-event-source'
 import Hls from 'hls.js'
 import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { baseDomain, sseBroadcast, ssePush } from '@shared'
 import { API_URL } from '@shared/api.const'
 import { MOCK_UID_HEADER } from '@shared/http-header'
 import { CommonStore } from '../../store'
 
+const { t } = useI18n()
 const commonStore = CommonStore()
 const sseData = ref<string>('')
 const sseStatus = ref<string>('idle')
@@ -71,6 +73,8 @@ const sseOpens = ref<number>(0)
 const sseEventId = ref<string>('')
 const sseEventName = ref<string>('')
 const sseConnected = computed(() => sseStatus.value === 'connected')
+// 状态机仍是英文枚举，显示时才过一遍语言表，避免把内部值写进界面
+const sseStatusText = computed(() => t(`debug.status.${sseStatus.value}`))
 const sseDetail = computed(() => `uid ${commonStore.uid || '-'} · events ${sseEvents.value} · conns ${sseOpens.value}`)
 const sseEventHead = computed(() => sseEventName.value
   ? `${sseEventId.value ? `#${sseEventId.value} ` : ''}${sseEventName.value}`
@@ -187,7 +191,7 @@ function stopSSE() {
 async function registerSSE() {
   const uid = commonStore.uid
   if (!uid) {
-    sseStatus.value = 'waiting uid'
+    sseStatus.value = 'waitingUid'
     return
   }
 

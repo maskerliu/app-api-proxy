@@ -53,9 +53,9 @@
           <van-tag plain :type="source.statusCode === 200 ? 'success' : 'danger'">
             {{ source.statusCode }}
           </van-tag>
-          <van-tag v-if="source.responseData != null" plain
-            :type="parseInt(source.responseData.code) === 2000 ? 'success' : 'warning'">
-            {{ source.responseData.code }}
+          <van-tag v-if="businessCode" plain
+            :type="parseInt(businessCode) === 2000 ? 'success' : 'warning'">
+            {{ businessCode }}
           </van-tag>
           <span v-if="hasBodySize" class="snap-io snap-body-io num" v-tip="$t('proxy.bodySizeTip')">
             <span v-if="(source.requestBodySize ?? 0) > 0">
@@ -113,6 +113,13 @@ const props = defineProps({
 
 const isCurrent = computed(() => recordStore.curRecordId == props.source.id)
 const markLevel = computed(() => props.density?.mark.level ?? 0)
+
+// 业务码只认响应体里的对象字段：字符串/数组响应没有 code，不能渲染出空标签
+const businessCode = computed(() => {
+  const data = props.source?.responseData as { code?: unknown } | null | undefined
+  if (data == null || typeof data !== 'object' || Array.isArray(data)) return ''
+  return data.code == null ? '' : String(data.code)
+})
 
 // 提示挂在整条时间线列上（比 10px 的圆点好命中）；长连接没有这一列，也就没有提示
 const densityTip = computed(() => {

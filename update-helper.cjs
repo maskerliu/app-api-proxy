@@ -101,7 +101,7 @@ function applyElevated(source) {
   const startedMarker = path.join(path.dirname(source), '.apply-started')
   fs.rmSync(marker, { force: true })
   fs.rmSync(startedMarker, { force: true })
-  spawn(elevate, [
+  const child = spawn(elevate, [
     'powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden',
     '-File', script, RESOURCES, source, marker, startedMarker
   ], { stdio: 'ignore', windowsHide: true })
@@ -120,6 +120,13 @@ function applyElevated(source) {
       started = true
       deadline = Date.now() + 120000
       log('提权脚本已启动，继续等待替换完成')
+    }
+    // elevate.exe 退出码 1223 = ERROR_CANCELLED（用户点了 UAC 取消）；脚本没启动就立即收手
+    if (!started && child.exitCode !== null) {
+      log(child.exitCode == 1223
+        ? '用户取消了 UAC 提权，未做任何替换'
+        : `提权进程退出（code=${child.exitCode}），未应用更新`)
+      return false
     }
     sleep(300)
   }

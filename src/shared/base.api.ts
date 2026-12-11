@@ -86,7 +86,10 @@ export function updateUpdateServer(url?: string) {
 
 export async function versionCheck(platform: string, arch: string, url?: string) {
   const baseURL = url?.trim() ? stripTrailingSlash(url.trim()) : UPDATE_SERVER
-  return request<Version>('GET', `/version-${platform}-${arch}.json`, baseURL ?? DEFAULT_UPDATE_SERVER)
+  const target = baseURL ?? DEFAULT_UPDATE_SERVER
+  // 更新清单与更新包都会从这棵树取，明文 HTTP 允许中间人替换包与 sha512，等于整条校验链失效
+  if (!/^https:\/\//i.test(target)) throw new Error('update server must use https')
+  return request<Version>('GET', `/version-${platform}-${arch}.json`, target)
 }
 
 export function updateClientUID(uid: string) {

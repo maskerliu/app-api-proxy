@@ -145,6 +145,12 @@ describe('方法集与 URL：集合基址不是订阅地址', () => {
     assert.equal(normalizeShareWebDavBase('https://h/dav/#anchor'), 'https://h/dav/')
   })
 
+  it('基址带账号密码直接拒绝：凭据只走凭据存储，detail 不带口令', () => {
+    const err = thrown(() => normalizeShareWebDavBase('https://u:p@h/dav'))
+    assert.equal(err.code, 'remoteUrlInvalid')
+    assert.equal(err.detail, 'stage=list url userinfo')
+  })
+
   it('名字拼进基址：scenes 那一层带自己的斜杠，名字里的空格与中文各编一次', () => {
     const base = normalizeShareWebDavBase('https://h/dav/')
     assert.equal(joinShareWebDavUrl(base, MOCK_SHARE_MANIFEST_FILE), 'https://h/dav/index.json')

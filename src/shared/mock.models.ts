@@ -322,7 +322,6 @@ export interface MockMigrationReportItem {
   autoIgnoredKeys: string[]
   pathParameterized: boolean
   invalidReason?: string
-  revertedAt?: number
   /** v5 搬运条目：这条记录搬了几行忽略、丢了几条 Header 名单；只换承载、没做任何自动放宽 */
   ignoreRowsLifted?: number
   headerIgnoreKeysDropped?: number
@@ -352,22 +351,10 @@ export interface MigrationReport {
   /**
    * v5 搬运计数：搬成忽略行的键数 / 丢弃的 Header 名单键数。
    * 不复用 `autoIgnoredKeyCount`——报告是当次快照，同一个数字在两份报告里不能指两件事。
-   * 只进报告文档：复核页在渲染层零调用方，这两个数今天没有界面出口。
+   * 只进报告文档：报告仅供 `test/migration` 回归读取，没有产品出口。
    */
   ignoreRowsLifted?: number
   headerIgnoreKeysDropped?: number
-}
-
-export interface RevertMockRequest {
-  scope: 'record' | 'all'
-  recordId?: string
-  ruleId?: string
-}
-
-export interface RevertMockResponse {
-  reverted: number
-  failed: Array<{ recordId: string; reason: string }>
-  duplicateDisabled?: string[]
 }
 
 /** 该运算符是否需要取值；忽略行与存在性两档同为无值 */

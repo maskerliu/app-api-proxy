@@ -16,14 +16,22 @@ import {
   resolveTargetUrl, sanitizeHeaders, truncateReason, type ParsedProxyRequest, type ResolvedTarget,
 } from './socket-proxy.contract'
 
-const MAX_CONNECTIONS = 128
-const MAX_PENDING_FRAMES = 1000
-const MAX_PENDING_BYTES = 4 * 1024 * 1024
+// 上限集中成一份可导出的契约：文档、单测与实现读同一个数，改一处不会只改到一半
+export const SOCKET_LIMITS = {
+  maxConnections: 128,
+  maxPendingFrames: 1000,
+  maxPendingBytes: 4 * 1024 * 1024,
+  maxMessageBytes: 50 * 1024 * 1024,
+  maxBufferedBytes: 8 * 1024 * 1024,
+} as const
+const MAX_CONNECTIONS = SOCKET_LIMITS.maxConnections
+const MAX_PENDING_FRAMES = SOCKET_LIMITS.maxPendingFrames
+const MAX_PENDING_BYTES = SOCKET_LIMITS.maxPendingBytes
 const BATCH_INTERVAL = 100
 const BATCH_FRAMES = 50
 const BATCH_BYTES = 256 * 1024
-const MAX_MESSAGE = 50 * 1024 * 1024
-const MAX_BUFFERED = 8 * 1024 * 1024
+const MAX_MESSAGE = SOCKET_LIMITS.maxMessageBytes
+const MAX_BUFFERED = SOCKET_LIMITS.maxBufferedBytes
 const MAX_ERROR_BODY = 4096
 const HANDSHAKE_TIMEOUT = 15000
 // HTTP 代理的会话 ID 从 1 开始、打点记录使用时间戳，WS 用独立区间避免列表键冲突
@@ -50,7 +58,6 @@ interface SocketContext {
   timer?: NodeJS.Timeout | null
   frames: ProxyMock.SocketFrame[]
   pendingBytes: number
-  deliveredFrames: number
   frameSeq: number
   frameCount: number
   droppedFrames: number
@@ -87,6 +94,8 @@ export class SocketProxyService {
       noServer: true,
       perMessageDeflate: false,
       maxPayload: MAX_MESSAGE,
+      // 心跳由代理原样转发给对端，本端不再自动回 pong，否则对端会收到两份 pong
+      autoPong: false,
       // handleUpgrade 前把上游实际选择的子协议挂到 req 上
       handleProtocols: (_protocols, req: any) => req.__wsProtocol ?? false,
     })
@@ -215,6 +224,7 @@ export class SocketProxyService {
     const upstream = new WebSocket(target.url, parsed.protocols, {
       headers,
       perMessageDeflate: false,
+      autoPong: false,
       handshakeTimeout: HANDSHAKE_TIMEOUT,
       maxPayload: MAX_MESSAGE,
       followRedirects: false,
@@ -238,7 +248,6 @@ export class SocketProxyService {
       closed: false,
       frames: [],
       pendingBytes: 0,
-      deliveredFrames: 0,
       frameSeq: 0,
       frameCount: 0,
       droppedFrames: 0,
@@ -295,13 +304,20 @@ export class SocketProxyService {
     })
 
     upstream.on('ping', (data: Buffer) => {
-      if (!ctx.ready) return
+      if (ctx.closed) return
       this.recordFrame(ctx, 's2c', 'ping', data)
+      if (!ctx.ready) {
+        // 客户端握手还没完成，上游心跳不能悬着：先由代理回一帧，避免上游误判超时
+        this.forwardControl(upstream, data, 'pong')
+        return
+      }
+      this.forwardControl(ctx.client, data, 'ping')
     })
 
     upstream.on('pong', (data: Buffer) => {
-      if (!ctx.ready) return
+      if (ctx.closed) return
       this.recordFrame(ctx, 's2c', 'pong', data)
+      if (ctx.ready) this.forwardControl(ctx.client, data, 'pong')
     })
 
     upstream.on('close', (code: number, reason: Buffer) => {
@@ -391,11 +407,15 @@ export class SocketProxyService {
     })
 
     client.on('ping', (data: Buffer) => {
-      if (!ctx.closed) this.recordFrame(ctx, 'c2s', 'ping', data)
+      if (ctx.closed) return
+      this.recordFrame(ctx, 'c2s', 'ping', data)
+      this.forwardControl(upstream, data, 'ping')
     })
 
     client.on('pong', (data: Buffer) => {
-      if (!ctx.closed) this.recordFrame(ctx, 'c2s', 'pong', data)
+      if (ctx.closed) return
+      this.recordFrame(ctx, 'c2s', 'pong', data)
+      this.forwardControl(upstream, data, 'pong')
     })
 
     client.on('close', (code: number, reason: Buffer) => {
@@ -406,6 +426,20 @@ export class SocketProxyService {
       this.failActiveConnection(ctx, ProxyMock.SocketErrorCode.INTERNAL_ERROR,
         `client error: ${err.message}`)
     })
+  }
+
+  /**
+   * 控制帧按原字节转发，心跳才能端到端穿透。
+   * 对端已关闭或发送失败只影响这一帧，不升级成整条连接失败——数据通道的成败仍由 message/close 判定。
+   */
+  private forwardControl(target: WebSocket | null | undefined, data: Buffer, kind: 'ping' | 'pong') {
+    if (target == null || target.readyState !== WebSocket.OPEN) return
+    try {
+      if (kind === 'ping') target.ping(data)
+      else target.pong(data)
+    } catch (err) {
+      // 对端在发送前一刻关闭，忽略即可
+    }
   }
 
   private relayToClient(ctx: SocketContext, buffer: Buffer, isBinary: boolean) {
@@ -643,11 +677,8 @@ export class SocketProxyService {
     ctx.frameSeq++
     ctx.frameCount++
 
-    if (ctx.deliveredFrames + ctx.frames.length >= ProxyMock.SOCKET_MAX_FRAMES) {
-      ctx.droppedFrames++
-      return
-    }
-
+    // 帧窗口在渲染层滚动保留最近 SOCKET_MAX_FRAMES 帧，这里不再按总帧数丢弃新帧；
+    // 只有客户端/viewer 消费不过来、待发队列溢出时才计 droppedFrames
     const encoded = encodeFramePayload(data, opcode)
     const frame: ProxyMock.SocketFrame = {
       seq: ctx.frameSeq,
@@ -695,7 +726,6 @@ export class SocketProxyService {
     const frames = ctx.frames
     ctx.frames = []
     ctx.pendingBytes = 0
-    ctx.deliveredFrames += frames.length
 
     const record: ProxyMock.SocketRecord = {
       id: ctx.id,
@@ -726,12 +756,9 @@ export class SocketProxyService {
 
   private sendSocket(ctx: SocketContext, record: ProxyMock.SocketRecord) {
     if (ctx.uid == null || ctx.uid === '') return
-    if (this.pushService.hasClient(ctx.uid)) {
-      this.pushService.sendProxyMessage(ctx.uid, record)
-    } else {
-      // UID 无对应 viewer 时广播给所有 viewer，保证记录实时可见
-      this.pushService.broadcastProxyMessage(record, ctx.uid)
-    }
+    // 未注册的 UID 可能来自别人的设备，不广播给其他 viewer；诊断缓冲里仍留一条请求/错误
+    if (!this.pushService.hasClient(ctx.uid)) return
+    this.pushService.sendProxyMessage(ctx.uid, record)
   }
 
   private failConnection(opts: {

@@ -2,7 +2,7 @@ import { DEFAULT_STAT_REQUEST_URL, DEFAULT_STAT_RULE_SERVER, DEFAULT_UPDATE_SERV
 import type { LocalServerConfig } from '@shared/base.models'
 import type { Diagnostic } from '@shared/diagnostic.models'
 import { normalizeMockShareConfig } from '@shared/mock.share'
-import { app, nativeTheme } from 'electron'
+import { app } from 'electron'
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'fs'
 import { inject, injectable } from 'inversify'
 import path from 'path'
@@ -47,8 +47,6 @@ export class CommonService {
     const savedIp = config.ip
     this.serverConfig = {
       appVersion: app.getVersion(),
-      theme: nativeTheme.shouldUseDarkColors ? 'dark' : 'light',
-      locales: app.getLocale(),
       platform: process.platform,
       arch: process.arch,
       updateServer: config.updateServer ?? DEFAULT_UPDATE_SERVER,

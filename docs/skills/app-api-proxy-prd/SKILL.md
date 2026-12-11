@@ -30,6 +30,8 @@ description: AppApiProxy（Electron HTTP/WebSocket 代理与 Mock 工具）的�
 > **2026-11-24 增补**：忽略语义已并入匹配条件表并当日交付——`query.ignoreKeys` / `headers.ignoreKeys` 两颗字段**已删**（忽略是 `op: 'ignore'` 的条件行），四条版本线各走各的：库 `SCHEMA_VERSION` 4→5、匹配结构 `MATCH_SCHEMA_VERSION` 1→2、规则包 `MOCK_PACK_VERSION` 1→2、`MockMatchRule.version` **仍为 1**，指纹前缀 `mock-match-v1`→`v2`。**裸写「升到 v2」在这套文档里会指三件事，引用版本必须带宿主名。** 本节下面那些 2026-11-22 的读数（含「命中解释产出 `ignoredKeys`」）指的是 `MockHitMeta.ignoredKeys` 那颗对外字段，它没变。
 >
 > **2026-12-06 复核**：`ProxyConfig` 的 `dataServer` 字段已随 `552f43b` 删除，HTTP 与 WebSocket 目标都只认 `x-mock-host`（WS 另认 `__mock_host`）；下文任何仍描述「按 UID 的 dataServer 覆盖目标」的段落都按此失效，现行口径以 `docs/模块化文档/` 为准。
+>
+> **2026-12-09 复核**：HAR 导入/导出已移出规划，路线图（N 编号顺延）、M03 三件套与验收矩阵同步删除该能力的待办；`mock.har.ts`、`IMPORT_HAR` 与 `suggestions`/`shadowedCount` 暂留代码。下文 R4 交付实况里「HAR 在界面上够不着」等读数按 2026-11-22 当日口径保留，不再作为待办引用。
 
 改动前视为事实；如与代码不符，先验证再更新本节。**下面这些读数只在「判断某能力属不属于某个需求文档的范围」时用，别把工时、卡数、闸门计数抄进提交信息——那些进对应模块 `开发任务.md` 的变更记录行，且引用时要说清是哪天测的。**
 
@@ -57,8 +59,8 @@ description: AppApiProxy（Electron HTTP/WebSocket 代理与 Mock 工具）的�
 
 **文档包含但半成品（后端齐、渲染层零调用；2026-11-22 复测三条结论仍成立，原有行号不再复核，引用时按符号名自己定位）：**
 
-- 迁移复核页与撤销：`src/main/service/mock.migration.ts` 的服务与 `src/shared/proxy.api.ts` 的封装都在，`src/renderer/` 内零调用者（按 `migrationReview` / `MockMigration` 复测为 0 命中）。
-- 命中解释：`mock.matcher.ts` 产出 explain/ignoredKeys，但只在 `MockMatchTab.vue` 的「测试命中」面板里呈现（编辑器主动试算）。真实请求详情页 `ProxyRequestDetail.vue` 只有 R5 录制面板，无命中原因区块——US-12「命中后也能看到为什么命中」在主路径上未闭环。
+- 迁移不纳入产品功能模块：启动升级属内部能力，产品路由与共享封装已移除；迁移报告只保留 runner 内部方法供 `test/migration/**` 回归，撤销实现已移除，`src/renderer/` 无调用入口。
+- 命中解释：`mock.matcher.ts` 产出 explain/ignoredKeys，只在 `MockMatchTab.vue` 的「测试命中」面板里呈现（编辑器主动试算）。真实请求详情页 `ProxyRequestDetail.vue` 只有 R5 录制面板与命中状态按钮——详情页逐条件解释已于 2026-12-09 移出规划，命中原因回测试面板查看。
 - 未命中诊断：`MockMissPanel.vue` 支持复制诊断文本，缺 PRD 4.1 要求的分层引导闭环。
 
 **确认未实现且与文档一致（非缺口）：** 模板变量 `{{ }}` 与 `previewMockRecord`（PRD 4.2.0 已回写延后）。

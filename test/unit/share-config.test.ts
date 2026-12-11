@@ -175,6 +175,7 @@ function fakeSource(defs: { id: string; name?: string; bodies?: number[] }[]): F
 function fakePackService() {
   const seen: { text?: string; read?: { pack: any }; options: unknown }[] = []
   const service = {
+    isImporting: () => false,
     preview: async (text: string, options: unknown) => {
       seen.push({ text, options })
       return { marker: 'preview' }

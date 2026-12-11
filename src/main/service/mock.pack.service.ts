@@ -8,7 +8,7 @@ import type { MockMatchRule } from '@shared/mock.models'
 import {
   MOCK_PACK_FORMAT, MOCK_PACK_MAX_FILE_BYTES, MOCK_PACK_MAX_RECORDS, MOCK_PACK_VERSION, MOCK_PACK_VERSION_BODY,
   MockPackConflict, MockPackConflictStrategy, MockPackExportOptions, MockPackExportProgress, MockPackImportOptions,
-  MockPackImportResult, MockPackIssue, MockPackPreparedRecord, MockPackPreviewOptions,
+  MockPackImportProgress, MockPackImportResult, MockPackIssue, MockPackPreparedRecord, MockPackPreviewOptions,
   MockPackPreviewResult, MockPackRecord, MockPackRecordCheck, MockPackSkipped, MockPack,
   assertMockPackEnvelope, emptyMockPackImportResult, mockPackQuotaOf, mockPackVersionOf, pageMockPackIssues,
   prepareMockPackRecord, readMockPackText, redactPackRecord, suggestMockPackRuleName, validateMockPackRecords,
@@ -374,6 +374,19 @@ interface MockPackTargetIndex {
   byFingerprint: Map<string, MockRecordSummary>
 }
 
+/** `_id` 全局唯一：只扫包内带 id 的记录，找齐即停，不为一次预览把全库翻两遍 */
+async function findRecordIdsInOtherScenes(source: MockPackSource, targetRuleId: string, wanted: Set<string>) {
+  const owners = new Map<string, { name?: string; ruleName: string }>()
+  for (const rule of await source.listRules()) {
+    if (rule._id === targetRuleId) continue
+    for (const summary of await source.listRecordSummaries(rule._id, PACK_EXPORT_PAGE_SIZE)) {
+      if (wanted.has(summary._id)) owners.set(summary._id, { name: summary.name, ruleName: rule.name ?? rule._id })
+    }
+    if (owners.size >= wanted.size) break
+  }
+  return owners
+}
+
 async function indexMockPackTarget(source: MockPackSource, ruleId: string): Promise<MockPackTargetIndex> {
   const byId = new Map<string, MockRecordSummary>()
   const byFingerprint = new Map<string, MockRecordSummary>()
@@ -407,9 +420,9 @@ function classifyMockPackClash(index: MockPackTargetIndex, item: MockPackPrepare
  * `countRecords`/`listRecordSummaries`）里没有一把写得住东西，
  * 「预览不落库」因此是结构事实，不是一句约定。
  *
- * 冲突只在合并模式算，且只在**目标场景内**比：指纹查重在库里就是规则级的（`findByFingerprint(ruleId, …)`），
- * 跨场景同指纹是合法的。**但 `_id` 是全局唯一的**，所以「包里的 id 属于别的场景」这种必败情况
- * 在这一层看不见，只能等 R4C-15 写库时被 PouchDB 顶回来——要不要在预览就查全库 id，属 R4C-15 的取舍。
+ * 冲突只在合并模式算：指纹查重在库里就是规则级的（`findByFingerprint(ruleId, …)`），跨场景同指纹合法；
+ * **但 `_id` 是全局唯一的**，所以除了目标场景内的同 id，还要扫一遍别的场景——包里带 id 的记录一旦被
+ * 别的场景占住，写库必然整批失败，这盏灯必须在预览就亮，不能留到 R4C-15 被 PouchDB 顶回来。
  */
 export async function previewMockPack(source: MockPackSource, text: string | undefined,
   options: MockPackPreviewOptions): Promise<MockPackPreviewResult> {
@@ -428,6 +441,7 @@ async function previewMockPackRead(source: MockPackSource, read: MockPackRead,
     variantCount: read.prepared.reduce((sum, it) => sum + (it.record.variants?.length ?? 0), 0),
     invalidCount: read.invalidCount,
     conflictCount: 0,
+    enabledConflictCount: 0,
     issues: pageMockPackIssues(read.issues),
     issueTotal: read.issues.length,
     conflicts: [],
@@ -452,6 +466,7 @@ async function previewMockPackRead(source: MockPackSource, read: MockPackRead,
   result.quota = mockPackQuotaOf(await source.countRecords(ruleId), read.prepared.length)
   const index = await indexMockPackTarget(source, ruleId)
   const conflicts: MockPackConflict[] = []
+  const idsOutsideTarget = new Set<string>()
   for (const item of read.prepared) {
     const existingOf = (existing: MockRecordSummary) => ({
       ruleIndex: item.ruleIndex, recordIndex: item.recordIndex, recordId: item.record.id ?? undefined,
@@ -459,10 +474,29 @@ async function previewMockPackRead(source: MockPackSource, read: MockPackRead,
     })
     const clash = classifyMockPackClash(index, item)
     if (clash.sameId != null) conflicts.push({ kind: 'id', ...existingOf(clash.sameId) })
+    else if (item.record.id != null) idsOutsideTarget.add(item.record.id)
     if (clash.sameFingerprint != null) conflicts.push({ kind: 'fingerprint', ...existingOf(clash.sameFingerprint) })
+  }
+  // `_id` 全局唯一：包里带 id 的记录若命中别的场景，写库必然整批失败，预览就把这盏灯点亮
+  if (idsOutsideTarget.size > 0) {
+    const owners = await findRecordIdsInOtherScenes(source, ruleId, idsOutsideTarget)
+    for (const item of read.prepared) {
+      const id = item.record.id
+      if (id == null) continue
+      const owner = owners.get(id)
+      if (owner == null) continue
+      conflicts.push({
+        kind: 'idOtherScene', ruleIndex: item.ruleIndex, recordIndex: item.recordIndex,
+        recordId: id, existingRecordId: id, existingName: owner.name, existingRuleName: owner.ruleName,
+      })
+    }
   }
   result.conflicts = pageMockPackIssues(conflicts)
   result.conflictCount = conflicts.length
+  // 覆盖影响面：一条库内记录可能同时被 id 与指纹两条包内记录撞上，按 `_id` 去重才是「会替换几条」
+  result.enabledConflictCount = new Set(conflicts
+    .filter(it => it.kind !== 'idOtherScene' && it.existingEnabled === true)
+    .map(it => it.existingRecordId)).size
   return result
 }
 
@@ -540,7 +574,8 @@ interface MockPackWriteItem {
  * 所以这个数是「实际写入」，不是「尝试写入」，靠它才能判出「这个场景是不是空壳」。
  */
 async function writeMockPackItems(source: MockPackWriteSource, result: MockPackImportResult,
-  ruleId: string, items: MockPackWriteItem[], runtime?: MockPackImportRuntime): Promise<number> {
+  ruleId: string, items: MockPackWriteItem[], runtime?: MockPackImportRuntime,
+  progress?: { offset: number; total: number }): Promise<number> {
   if (items.length === 0) return 0
   const locatedOf = (index: number) => ({
     ruleIndex: items[index].ruleIndex,
@@ -552,7 +587,12 @@ async function writeMockPackItems(source: MockPackWriteSource, result: MockPackI
     // 时间戳恒注入：两种模式共用同一条优先级（新建取包值、覆盖取库内原值，Q3），
     // 包里没写的条目由 `toRecordDoc` 自己回落 `now`，不需要这里再判一次
     outcome = await source.importRecords(ruleId, items.map(it => it.record), {
-      preserveTimestamps: true, signal: runtime?.signal, onBatch: runtime?.onBatch
+      preserveTimestamps: true, signal: runtime?.signal,
+      onBatch: (written, total) => {
+        // 服务层把一个包里的多个场景累加成同一条进度：分母固定，分子按已完成场景之后累加
+        if (progress == null) runtime?.onBatch?.(written, total)
+        else runtime?.onBatch?.(progress.offset + written, progress.total)
+      }
     })
   } catch (err: any) {
     // 整批被拒（`recordTooMany`、迁移闸门）：抛错那次调用一条都没写。回收与否由调用方看返回值决定（R4C-19）
@@ -586,6 +626,9 @@ async function writeMockPackItems(source: MockPackWriteSource, result: MockPackI
 async function importMockPackAsNewRules(source: MockPackWriteSource, read: MockPackRead,
   result: MockPackImportResult, runtime?: MockPackImportRuntime) {
   const takenNames = (await source.listRules()).map(it => it.name)
+  // 分母在整包范围内固定：多场景包逐场景写入时进度只前进，不按场景重置
+  const totalPrepared = read.prepared.length
+  let done = 0
   for (let ruleIndex = 0; ruleIndex < read.pack.rules.length; ruleIndex++) {
     const items: MockPackWriteItem[] = read.prepared
       .filter(it => it.ruleIndex === ruleIndex)
@@ -604,7 +647,9 @@ async function importMockPackAsNewRules(source: MockPackWriteSource, read: MockP
     // 场景先写记录、写满了才记账：`ruleIds` 是结果页「跳到哪几个场景」的入口，留一个空壳进去
     // 等于让用户点进一个什么都没有的场景。整批被拒（`recordTooMany`、迁移闸门）与取消在首批之前
     // 发生是同一种局面——本场景零写入，那个刚建出来的壳没有理由留下（用户 2026-11-20 裁决）。
-    const written = await writeMockPackItems(source, result, ruleId, items, runtime)
+    const written = await writeMockPackItems(source, result, ruleId, items, runtime,
+      { offset: done, total: totalPrepared })
+    done += items.length
     if (written === 0) {
       await source.delete(ruleId)
       continue
@@ -640,7 +685,7 @@ async function importMockPackIntoRule(source: MockPackWriteSource, read: MockPac
     })
   }
   result.ruleIds.push(targetRuleId)
-  await writeMockPackItems(source, result, targetRuleId, items, runtime)
+  await writeMockPackItems(source, result, targetRuleId, items, runtime, { offset: 0, total: items.length })
 }
 
 /**
@@ -768,6 +813,11 @@ export class MockPackService {
   /** 同时只跑一个导入（R4C-19）；`import()` 进门前判空、`finally` 里交还，取消与进度都读它 */
   private importTask: MockPackImportTask | null = null
 
+  /** 备份开始前先问一句：导入写库期间读到的会是半成品 */
+  isImporting(): boolean {
+    return this.importTask != null
+  }
+
   // 预统计没有调用方，是刻意留的：技术设计 5.3 原写「>5,000 显示耗时预估」，但预估要把全库数一遍，
   // 比实测 283ms 的写盘还贵；条数改由落盘回执给出。若将来要做真正的耗时预估，别接回这里。
   async estimate(options: MockPackExportOptions) {
@@ -856,12 +906,10 @@ export class MockPackService {
   }
 
   /**
-   * 进度读数（R4C-19）：`written`/`total` 是**当前这一次 `importRecords` 的批次号**，
-   * 新建模式几个场景就重置几次（分批只发生在仓库那层，跨场景累计没人算）。
-   * 渲染层要的是哪种口径（累计条数还是当前场景第几批）、走 IPC 还是 HTTP 推，都属 R4C-26/27；
-   * 这里只保证「按批次不按字节」这一句有地方能读到。
+   * 进度读数（R4C-19）：`written`/`total` 是**整次导入**的累计条数，一个包里的多个场景共用一个分母。
+   * 渲染层按 `running` 决定轮询起止，按 `written / total` 显示百分比；批次口径已在服务层折算成条数。
    */
-  getImportProgress() {
+  getImportProgress(): MockPackImportProgress {
     const task = this.importTask
     if (task == null) return { running: false, written: 0, total: 0 }
     return { running: true, written: task.written, total: task.total }

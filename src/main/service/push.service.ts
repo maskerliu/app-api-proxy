@@ -82,21 +82,6 @@ export class PushService {
     this.sendMessage(clientUid, pushMsg)
   }
 
-  // WebSocket 客户端 UID 无对应 viewer 时，广播给所有 viewer
-  public broadcastProxyMessage(
-    data: ProxyMock.ProxyRequestRecord | ProxyMock.ProxyStatRecord | ProxyMock.SocketRecord,
-    originUid?: string | null) {
-    this.stampUid(data, originUid)
-    const pushMsg: ProxyMock.PushMsg<ProxyMock.ProxyRequestRecord | ProxyMock.ProxyStatRecord | ProxyMock.SocketRecord> = {
-      type: ProxyMock.PushMsgType.TXT,
-      payload: {
-        type: ProxyMock.BizType.Proxy,
-        content: data
-      }
-    }
-    this.safeBroadcast(pushMsg)
-  }
-
   // 记录带上发起方 uid（设备用自己的、桌面端用 viewer 的），渲染层按当前所选客户端把列表分开；
   // 注册地址 uid 优先归到消费它的设备，没人消费时归到所属 viewer
   private stampUid(

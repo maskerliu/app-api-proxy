@@ -3,7 +3,7 @@ import { ProxyMock } from '@shared/proxy.models'
 
 
 // 单条响应在主进程已截断到 1MB，40 条是展示上限，避免长时间挂机内存持续增长
-const MAX_RECORDS = 40
+export const MAX_RECORDS = 40
 
 type RecordItem = ProxyMock.ProxyRequestRecord | ProxyMock.ProxyStatRecord | ProxyMock.SocketRecord
 
@@ -13,6 +13,13 @@ function isSocket(record: RecordItem): record is ProxyMock.SocketRecord {
 
 function isLiveSocket(record: RecordItem): boolean {
   return isSocket(record) && record.wsPhase !== 'close'
+}
+
+// 失败行保留下来供排查：HTTP 4xx/5xx 与带错误码的 WS 关闭行不参与淘汰
+function isFailedRecord(record: RecordItem | undefined): boolean {
+  if (record == null) return false
+  if (isSocket(record)) return record.wsPhase === 'close' && record.errorCode != null
+  return Number((record as ProxyMock.ProxyRequestRecord).statusCode ?? 0) >= 400
 }
 
 function urlMatches(url: unknown, keyword: string): boolean {
@@ -30,6 +37,8 @@ export const ProxyRecordStore = defineStore('ProxyRecords', {
       records: new Map() as Map<number, RecordItem>,
       // 记录插入顺序，淘汰时按队列头部清理
       order: [] as number[],
+      // 因超过展示上限被清理的条数，列表页据此提示一次
+      trimmedCount: 0,
     }
   },
   getters: {
@@ -177,8 +186,18 @@ export const ProxyRecordStore = defineStore('ProxyRecords', {
         return
       }
 
-      // close：断开后从列表中移除
-      this.removeRecord(record.id)
+      // close：不删行，把关闭码/原因/关闭方与时长并进原记录，列表里仍可复查
+      existing.wsPhase = 'close'
+      existing.closeCode = record.closeCode ?? existing.closeCode
+      existing.closeReason = record.closeReason ?? existing.closeReason
+      existing.closeBy = record.closeBy ?? existing.closeBy
+      existing.time = record.time ?? existing.time
+      existing.errorCode = record.errorCode ?? existing.errorCode
+      existing.errorMessage = record.errorMessage ?? existing.errorMessage
+      existing.bytesSent = record.bytesSent ?? existing.bytesSent
+      existing.bytesReceived = record.bytesReceived ?? existing.bytesReceived
+      existing.frameCount = record.frameCount ?? existing.frameCount
+      existing.droppedFrames = record.droppedFrames ?? existing.droppedFrames
     },
     removeRecord(id: number) {
       const idx = this.order.indexOf(id)
@@ -188,12 +207,14 @@ export const ProxyRecordStore = defineStore('ProxyRecords', {
     },
     trimRecords() {
       while (this.order.length > MAX_RECORDS) {
-        // 选中项与进行中的连接不参与淘汰，避免详情或 5030 徽标失真
+        // 选中项、进行中的连接与失败行不参与淘汰，避免详情、5030 徽标或排查线索丢失
         const evictedIdx = this.order.findIndex(id => id !== this.curRecordId
-          && !isLiveSocket(this.records.get(id)))
+          && !isLiveSocket(this.records.get(id))
+          && !isFailedRecord(this.records.get(id)))
         if (evictedIdx < 0) break
         const [evicted] = this.order.splice(evictedIdx, 1)
         this.records.delete(evicted)
+        this.trimmedCount++
       }
     },
     parseResponseData(data: any) {
@@ -210,6 +231,7 @@ export const ProxyRecordStore = defineStore('ProxyRecords', {
       this.records.clear()
       this.order.length = 0
       this.curRecordId = -1
+      this.trimmedCount = 0
     },
     curRecord() {
       return this.records.get(this.curRecordId)

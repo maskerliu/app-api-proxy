@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import {
-  decodeQueryPart, decodeRawToken, normalizePathname, pathSegments, PLACEHOLDER_BASE,
+  decodeQueryPart, decodeRawToken, maskUrlTokens, normalizePathname, pathSegments, PLACEHOLDER_BASE,
   parseLooseUrl, queryParts, queryTokenOf, splitHostPort, statIngestUrl, statRequestPath,
   statVerifyUrl, stripTrailingSlash, toAbsoluteTarget, UrlTargetError,
 } from '@shared/url'
@@ -104,6 +104,22 @@ describe('queryTokenOf 取单个控制参数', () => {
 
   it('重复键取第一次出现', () => {
     assert.equal(queryTokenOf('/a?k=1&k=2', 'k'), '1')
+  })
+})
+
+describe('maskUrlTokens 报告脱敏', () => {
+  it('只替换敏感 query 值，其余字节保持原样', () => {
+    assert.equal(maskUrlTokens('/a?token=abc&page=2'), '/a?token=***&page=2')
+    assert.equal(maskUrlTokens('https://x.com/p?access_token=a&key=b&q=c#h'),
+      'https://x.com/p?access_token=***&key=***&q=c#h')
+    assert.equal(maskUrlTokens('/a?Token=abc'), '/a?Token=***')
+  })
+
+  it('键名编码可识别，非敏感参数与无 query 的地址不变', () => {
+    assert.equal(maskUrlTokens('/a?%74oken=abc'), '/a?%74oken=***')
+    assert.equal(maskUrlTokens('/a?page=2'), '/a?page=2')
+    assert.equal(maskUrlTokens('/a'), '/a')
+    assert.equal(maskUrlTokens(undefined as any), '')
   })
 })
 

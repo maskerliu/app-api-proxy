@@ -8,6 +8,8 @@ import os from 'os'
 import path from 'path'
 import { MAIN_API_CMD } from '@shared/ipc.api'
 import './ipc-handlers'
+import en from '../lang/en'
+import zhCN from '../lang/zh-CN'
 import { APP_NAME, IS_DEV, TITLE_BAR_LIGHT, USER_DATA_DIR } from './constants'
 import { MainServer } from './MainServer'
 import { clearChromiumData } from './misc/data-maintenance'
@@ -20,6 +22,8 @@ export default class MainApp {
   private mainWindow: BrowserWindow | null = null
   private devToolsWin: BrowserWindow | null = null
   private tray: Tray | null = null
+  /** 托盘文案跟着界面语言走；渲染层在配置就绪与切语言时经 SetAppLanguage 同步过来 */
+  private trayLang: 'zh-CN' | 'en' = 'zh-CN'
   private winURL: string = IS_DEV ? `${BUILD_CONFIG.protocol}://localhost:9080` : `file://${__dirname}/index.html`
   private staticDir: string
   private trayIconPath: string
@@ -271,13 +275,19 @@ export default class MainApp {
   }
 
   private createTrayMenu() {
+    // 语言切换时整个菜单重建，旧图标先销毁，避免任务栏里叠出第二个托盘图标
+    if (this.tray != null) {
+      this.tray.destroy()
+      this.tray = null
+    }
 
     let iconDir = IS_DEV ? path.join(this.staticDir, 'common') : this.staticDir
     this.tray = new Tray(path.join(iconDir, 'icon-tray.png'))
+    const text = this.trayLang === 'en' ? en.tray : zhCN.tray
     const contextMenu = Menu.buildFromTemplate([
       {
         icon: path.join(iconDir, 'ic-rule.png'),
-        label: '用例管理',
+        label: text.rules,
         click: () => {
           this.mainWindow?.show()
           this.mainWindow?.webContents.send(MAIN_API_CMD.OpenMockRuleMgr)
@@ -285,7 +295,7 @@ export default class MainApp {
       },
       {
         icon: path.join(iconDir, 'ic-setting.png'),
-        label: '设置',
+        label: text.settings,
         click: () => {
           this.mainWindow?.show()
           this.mainWindow?.webContents.send(MAIN_API_CMD.OpenSettings)
@@ -293,23 +303,24 @@ export default class MainApp {
       },
       {
         icon: path.join(iconDir, 'ic-rule.png'),
-        label: '接入向导',
+        label: text.onboarding,
         click: () => {
           this.mainWindow?.show()
           this.mainWindow?.webContents.send(MAIN_API_CMD.OpenOnboarding)
         }
       },
-      {
+      // 开发者面板不走 IPC：原先发给渲染层的 OpenDevTools 没有监听方，点了等于没反应
+      ...(IS_DEV ? [{
         icon: path.join(iconDir, 'ic-debug.png'),
-        label: '开发者面板',
+        label: text.devTools,
         click: () => {
           this.mainWindow?.show()
-          this.mainWindow?.webContents.send(MAIN_API_CMD.OpenDevTools)
+          this.openDevTools()
         }
-      },
+      }] : []),
       {
         icon: path.join(iconDir, 'ic-exit.png'),
-        label: '退出', click: () => {
+        label: text.quit, click: () => {
           // 统一交给 will-quit 收尾，避免这里与 will-quit 并发调用 stop()
           app.quit()
         }
@@ -384,6 +395,14 @@ export default class MainApp {
       const config = JSON.parse(configJson)
       await this.mainServer.updateBizConfig(config)
       return this.mainServer.getBizConfig()
+    })
+
+    // 托盘在渲染层之外，语言只能由界面显式同步；配置就绪与切语言各推一次
+    ipcMain.handle(MAIN_API_CMD.SetAppLanguage, (_, lang: string) => {
+      const next = lang === 'en' ? 'en' : 'zh-CN'
+      if (next === this.trayLang) return
+      this.trayLang = next
+      if (this.tray != null) this.createTrayMenu()
     })
   }
 

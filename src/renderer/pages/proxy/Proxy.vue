@@ -130,7 +130,7 @@ import { useRouter } from 'vue-router'
 import { copyToClipboard } from '../../common/clipboard'
 import { perfMark } from '../../common/perf'
 import { scrollOptions } from '../../common/scroll'
-import { CommonStore, ProxyRecordStore } from '../../store'
+import { CommonStore, MAX_RECORDS, ProxyRecordStore } from '../../store'
 import MiniSelect from '../components/MiniSelect.vue'
 import Settings from '../settings/Settings.vue'
 import ProxyRecordSnap from './ProxyRecordSnap.vue'
@@ -224,6 +224,12 @@ watch(() => commonStore.uid, (uid) => {
 const socketEmptyQuery = computed(() => String(recordStore.filterKeyword ?? '').trim() !== '')
 const showSocketEmpty = computed(() => recordStore.proxyTypes.includes(String(ProxyMock.ProxyType.SOCKET))
   && recordStore.visibleRecords.length === 0)
+
+// 超过展示上限的旧记录开始被清理时提示一次；失败行、进行中连接与选中项始终保留
+watch(() => recordStore.trimmedCount, (count, prev) => {
+  if (count === 0 || (prev ?? 0) > 0) return
+  showNotify({ message: t('proxy.recordsTrimmed', { limit: MAX_RECORDS }), type: 'warning', duration: 2400 })
+})
 
 // 波次密度：长连接不是请求突发，不参与切波；其余按渲染顺序（上=新）用相邻时间差算同组连线
 const densityById = computed(() => {

@@ -9,6 +9,7 @@ import path from 'path'
 import tcpPortUsed from 'tcp-port-used'
 import { API_URL } from '@shared/api.const'
 import type { LocalServerConfig } from '@shared/base.models'
+import { parsePort } from '@shared/port'
 import { bizContainer } from './IocContainer'
 import { IOC_TYPES, IS_DEV } from './constants'
 import { AppMockRouter, ProxyRouter } from './router'
@@ -101,9 +102,10 @@ export class MainServer {
 
   public async updateBizConfig(config: LocalServerConfig) {
     const current = this.commonService.serverConfig
-    // 渲染层的端口可能来自输入框字符串，比较前统一成数字，避免每次保存都重启服务
-    const nextPort = Number.parseInt(String(config.port ?? ''))
-    const portChanged = Number.isFinite(nextPort) && nextPort !== current.port
+    // 渲染层的端口可能来自输入框字符串，比较前统一成数字；非法范围直接拒绝，不能静默回落
+    const nextPort = parsePort(config.port)
+    if (nextPort == null) throw new Error('端口需为 1–65535 的整数')
+    const portChanged = nextPort !== current.port
     if (portChanged || current.protocol !== config.protocol) {
       this.commonService.saveServerConfig(config)
       await this.start()
@@ -264,17 +266,28 @@ export class MainServer {
 
   private async proxyCorsMedia(req: Request, resp: Response) {
     try {
-      let target = req.query['target']
+      // 该入口只服务媒体预览：限定读方法与 http/https 目标，避免被当成任意方法、任意协议的开放代理
+      if (!['GET', 'HEAD'].includes(req.method)) {
+        resp.status(HttpStatusCode.BadRequest).send('corsMediaProxy only supports GET/HEAD')
+        return
+      }
+      const target = String(req.query['target'] ?? '')
+      if (!/^https?:\/\//i.test(target)) {
+        resp.status(HttpStatusCode.BadRequest).send('target must be an http(s) URL')
+        return
+      }
       let headers: Record<string, string> = {}
       // 透传范围请求，音视频才能边下边播、拖动进度
       if (req.headers.range) headers['range'] = req.headers.range as string
       if (req.headers['if-range']) headers['if-range'] = req.headers['if-range'] as string
 
       let proxyResp = await axios({
-        url: target as string,
+        url: target,
         method: req.method as Method,
         headers,
         responseType: 'stream',
+        // 连不上或迟迟不回响应头时释放连接，避免预览请求无限挂起
+        timeout: 30_000,
         // 原样透传字节，避免与转发的 content-encoding/content-length 不一致
         decompress: false
       })

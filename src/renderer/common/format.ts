@@ -96,3 +96,18 @@ export function compactJson(text: string): string {
     return text
   }
 }
+
+/** 响应体编辑器语法：Content-Type 含 xml 时按 XML，其余字符串按纯文本，结构化数据按 JSON。 */
+export function responseBodyLang(contentType: string, data: unknown): 'json' | 'xml' | 'text' {
+  const type = String(contentType ?? '').toLowerCase()
+  if (type.includes('xml')) return 'xml'
+  if (typeof data === 'string') return 'text'
+  return 'json'
+}
+
+/** 响应体展示文本：XML/纯文本原样返回，避免 JSON.stringify 给正文再套一层引号与转义。 */
+export function responseBodyText(data: unknown, lang: 'json' | 'xml' | 'text'): string {
+  if (data == null) return '{}'
+  if (lang !== 'json' && typeof data === 'string') return data
+  return JSON.stringify(data, null, '\t')
+}

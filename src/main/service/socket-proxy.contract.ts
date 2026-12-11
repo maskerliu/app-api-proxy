@@ -178,11 +178,16 @@ export function encodeFramePayload(data: Buffer, opcode: ProxyMock.SocketOpcode)
   }
 }
 
+// 记录里只留可展示的头：认证与 Cookie 原文不落 UI，代理转发仍使用原始头
+const SENSITIVE_HEADERS = new Set(['authorization', 'proxy-authorization', 'cookie', 'set-cookie'])
+const MASKED_VALUE = '******'
+
 export function sanitizeHeaders(headers: NodeJS.Dict<string | string[]>): Record<string, string | string[]> {
   const result: Record<string, string | string[]> = {}
   for (const key of Object.keys(headers)) {
     const value = headers[key]
-    if (value != null) result[key] = value
+    if (value == null) continue
+    result[key] = SENSITIVE_HEADERS.has(key.toLowerCase()) ? MASKED_VALUE : value
   }
   return result
 }

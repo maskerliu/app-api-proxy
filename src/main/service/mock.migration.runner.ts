@@ -1,9 +1,8 @@
 import { inject, injectable } from 'inversify'
 import type { ProxyMock } from '@shared/proxy.models'
 import type {
-  MigrationReport, MockMigrationReportItem, RevertMockRequest, RevertMockResponse,
+  MigrationReport,
 } from '@shared/mock.models'
-import { MockError } from '@shared/mock.errors'
 import { IOC_TYPES } from '../constants'
 import { MockRepo } from '../repository/mock.repo'
 import type {
@@ -14,7 +13,6 @@ import {
   MIGRATION_REPORT_TYPE, RECORD_SCHEMA_VERSION, RECORD_TYPE, RULE_TYPE, SCHEMA_VERSION, assertBulkOk, isMigratedV5,
   legacyRecordId, legacyRecordsOf, responseFromLegacy, sourceFromLegacy, summaryToRecord,
 } from '../repository/mock.docs'
-import { restoreStrict } from './mock.derive'
 import { MigrationPatch, applyMigrationPatch, planMigrationV5 } from './mock.migration'
 
 const MIGRATION_BATCH = 50
@@ -292,78 +290,6 @@ export class MockMigrationRunner {
     if (doc == null) return null
     const { _id, _rev, type, ...report } = doc as any
     return report as MigrationReport
-  }
-
-  public async revertMatch(request: RevertMockRequest): Promise<RevertMockResponse> {
-    const result: RevertMockResponse = { reverted: 0, failed: [], duplicateDisabled: [] }
-    const report = await this.getMigrationReport()
-    const now = Date.now()
-    const targets: Array<{ recordId: string; item?: MockMigrationReportItem }> = []
-
-    if (request?.scope === 'all') {
-      for (const item of report?.items ?? []) {
-        if (item.invalidReason != null || item.revertedAt != null) continue
-        // v5 的搬运条目不进撤销目标集：这条记录没被自动放宽过，撤销会把它手写的条件重建成 URL 上那几条
-        if (item.ignoreRowsLifted != null && (item.autoIgnoredKeys ?? []).length === 0 && !item.pathParameterized) continue
-        if (request.ruleId != null && item.ruleId !== request.ruleId) continue
-        targets.push({ recordId: item.recordId, item })
-      }
-    } else {
-      if (request?.recordId == null) throw new MockError('recordMissing')
-      targets.push({
-        recordId: request.recordId,
-        item: report?.items?.find(it => it.recordId === request.recordId),
-      })
-    }
-
-    for (const target of targets) {
-      const record = await this.repo.getRecordById(target.recordId)
-      if (record == null) {
-        result.failed.push({ recordId: target.recordId, reason: 'recordMissing' })
-        continue
-      }
-      const reverted = await this.revertRecord(record, now, result)
-      if (reverted && target.item != null) target.item.revertedAt = now
-    }
-
-    if (report != null && targets.some(it => it.item != null)) {
-      await this.saveMigrationReport(report)
-    }
-    return result
-  }
-
-  private async revertRecord(record: ProxyMock.MockRecord, analyzedAt: number,
-    result: RevertMockResponse): Promise<boolean> {
-    const recordId = record.id
-    // 撤销只针对已落库记录；id 缺失说明调用链传入了未保存草稿，直接按失败返回
-    if (recordId == null) return false
-    if (record.match == null) {
-      result.failed.push({ recordId, reason: 'matchMissing' })
-      return false
-    }
-
-    const restored = restoreStrict(record, analyzedAt)
-    if (restored.match == null || restored.reason != null) {
-      result.failed.push({ recordId, reason: restored.reason ?? 'sourceMissing' })
-      return false
-    }
-
-    try {
-      // 撤销是显式迁移动作，不受 UI 乐观锁影响
-      await this.repo.saveRecord({ ...record, match: restored.match, matchInvalid: undefined })
-      result.reverted++
-      return true
-    } catch (err) {
-      if (err instanceof MockError && err.code === 'matchDuplicate') {
-        // 撤销后与另一条记录条件相同：按最新优先停用本条并写回报告
-        await this.repo.markRecordInvalid(recordId, 'duplicateAfterRevert')
-        result.failed.push({ recordId, reason: 'matchDuplicate' })
-        ;(result.duplicateDisabled ??= []).push(recordId)
-        return false
-      }
-      result.failed.push({ recordId, reason: (err as Error)?.message ?? String(err) })
-      return false
-    }
   }
 
   private async saveMigrationReport(report: MigrationReport) {

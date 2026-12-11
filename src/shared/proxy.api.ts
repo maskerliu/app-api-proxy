@@ -3,12 +3,12 @@ import type { Diagnostic } from './diagnostic.models'
 import type { ProxyMock } from './proxy.models'
 import type {
   AnalyzeMockRequest, AnalyzeMockResponse, MatchMockRequest, MatchMockResponse,
-  MigrationReport, MockMatchWarning, RevertMockRequest, RevertMockResponse,
+  MockMatchWarning,
 } from './mock.models'
 import { formPost, get, post, RequestOptions } from './base.api'
 import { API_URL } from './api.const'
 import type {
-  MockPackExportOptions, MockPackImportOptions, MockPackImportResult, MockPackPreviewOptions,
+  MockPackExportOptions, MockPackImportOptions, MockPackImportProgress, MockPackImportResult, MockPackPreviewOptions,
   MockPackPreviewResult,
 } from './mock.pack'
 // 客户端 HTTP API：依赖 axios / vant，仅限渲染进程使用；
@@ -68,15 +68,6 @@ export function matchMockRecord(request: MatchMockRequest, options?: RequestOpti
 export function analyzeMockMatch(request: AnalyzeMockRequest, options?: RequestOptions) {
   return post<AnalyzeMockResponse>(
     API_URL.ANALYZE_MOCK_MATCH, undefined, undefined, request, options)
-}
-
-export function getMockMigrationReport() {
-  return get<MigrationReport>(API_URL.GET_MOCK_MIGRATION_REPORT)
-}
-
-export function revertMockMatch(request: RevertMockRequest) {
-  return post<RevertMockResponse>(
-    API_URL.REVERT_MOCK_MATCH, undefined, undefined, request)
 }
 
 export function getMockMatchWarnings(ruleId: string) {
@@ -162,6 +153,11 @@ export function importHar(file: File | Blob, options: MockPackImportOptions,
  */
 export function cancelMockPackImport(requestOptions?: RequestOptions) {
   return post<boolean>(API_URL.CANCEL_MOCK_PACK_IMPORT, undefined, undefined, undefined, requestOptions)
+}
+
+/** 写库期间的累计进度读数：弹窗在等导入回执时按固定间隔读它，running 变 false 即结束 */
+export function getMockPackImportProgress(requestOptions?: RequestOptions) {
+  return get<MockPackImportProgress>(API_URL.MOCK_PACK_IMPORT_PROGRESS, undefined, undefined, requestOptions)
 }
 
 /** 批量打开记录的启用位；入参是 id 列表，返回三种去向的计数，见 `ProxyMock.MockRecordEnableResult` */

@@ -547,23 +547,31 @@ function compareCandidates(a: CompiledMatchRecord, b: CompiledMatchRecord): { or
 
 export function findBestMatch(records: CompiledMatchRecord[], request: NormalizedRequest): MatchedCandidate | null {
   let best: CompiledMatchRecord | null = null
-  let ordering: MockMatchOrdering = 'record-id'
+  // 同时记住第二名：排序依据是「第一名靠哪一维压过第二名」，而不是「它替换过谁」
+  let runnerUp: CompiledMatchRecord | null = null
 
   for (const compiled of records) {
     if (!passesRecord(compiled, request)) continue
     if (best == null) {
       best = compiled
-      ordering = 'record-id'
       continue
     }
     const compared = compareCandidates(compiled, best)
     if (compared.order > 0) {
+      // 旧第一名此前赢过所有其他人，替换后自然是新的第二名
+      runnerUp = best
       best = compiled
-      ordering = compared.ordering
+    } else if (runnerUp == null || compareCandidates(compiled, runnerUp).order > 0) {
+      runnerUp = compiled
     }
   }
 
-  return best == null ? null : { compiled: best, ordering }
+  if (best == null) return null
+  // 只有一个候选时没有比较对象，沿用 record-id
+  const ordering: MockMatchOrdering = runnerUp == null
+    ? 'record-id'
+    : compareCandidates(best, runnerUp).ordering
+  return { compiled: best, ordering }
 }
 
 // ---------------- 命中解释 ----------------
@@ -795,16 +803,22 @@ function normalizedEditDistance(a: string, b: string): number {
 }
 
 function failureSuggestion(dimension: MockMatchDimensionName): MockMissSuggestion {
-  if (dimension === 'query' || dimension === 'header') return 'ignore-key'
-  if (dimension === 'method' || dimension === 'host' || dimension === 'path' || dimension === 'body') return 'edit-record'
+  // Header 没有「忽略键」这个动作，建议必须落在用户能点的地方
+  if (dimension === 'query') return 'ignore-key'
+  if (dimension === 'method' || dimension === 'host' || dimension === 'path' || dimension === 'body'
+    || dimension === 'header') return 'edit-record'
   return 'loosen'
 }
 
-function buildFailures(compiled: CompiledMatchRecord, request: NormalizedRequest, check: MatchCheck): MockMissFailure[] {
+/**
+ * 逐维独立评估，不复用 `checkRecord` 的短路结果：那个函数在第一个失败维度就返回，
+ * 后面的维度全是 false，照它生成失败项会把「根本没看」写成「不匹配」。
+ */
+function buildFailures(compiled: CompiledMatchRecord, request: NormalizedRequest): MockMissFailure[] {
   const match = compiled.match
   const failures: MockMissFailure[] = []
 
-  if (!check.method) {
+  if (!methodMatches(compiled.method, request)) {
     failures.push({
       dimension: 'method',
       expected: compiled.method,
@@ -812,7 +826,7 @@ function buildFailures(compiled: CompiledMatchRecord, request: NormalizedRequest
       suggestion: failureSuggestion('method'),
     })
   }
-  if (!check.host) {
+  if (!hostMatches(compiled.hostPattern, request)) {
     failures.push({
       dimension: 'host',
       expected: compiled.host,
@@ -820,7 +834,7 @@ function buildFailures(compiled: CompiledMatchRecord, request: NormalizedRequest
       suggestion: failureSuggestion('host'),
     })
   }
-  if (!check.path) {
+  if (!compiled.testPath(request.path)) {
     failures.push({
       dimension: 'path',
       expected: `${match.pathType} ${match.path}`,
@@ -828,7 +842,7 @@ function buildFailures(compiled: CompiledMatchRecord, request: NormalizedRequest
       suggestion: failureSuggestion('path'),
     })
   }
-  if (!check.query && match.query.mode === 'match') {
+  if (match.query.mode === 'match' && !testQuery(compiled, request)) {
     const multiValue = match.query.multiValue === 'all' ? 'all' : 'any'
     const ignored = queryKeysOf(compiled.queryConditions).ignored
     const prepared = compiled.queryConditions
@@ -857,7 +871,7 @@ function buildFailures(compiled: CompiledMatchRecord, request: NormalizedRequest
       })
     }
   }
-  if (!check.header) {
+  if (compiled.headerConditions.length > 0 && !testHeaders(compiled, request)) {
     const prepared = compiled.headerConditions
     const failed = prepared.find(condition =>
       !evaluateValues(condition, request.headers.get(condition.key), 'any'))
@@ -868,12 +882,12 @@ function buildFailures(compiled: CompiledMatchRecord, request: NormalizedRequest
         expected: maskValue(failed.key, `${failed.key} ${failed.op} ${failed.value}`),
         actual: maskValue(failed.key, actualHeader(request, failed.key)),
         detail: 'conditionMismatch',
-        suggestion: 'ignore-key',
+        suggestion: 'edit-record',
       })
     }
   }
-  if (check.bodyEvaluated && !check.body) {
-    const bodyResult = testBody(match.body, request)
+  const bodyResult = testBody(match.body, request)
+  if (bodyResult.evaluated && !bodyResult.passed) {
     if (bodyResult.reason === 'tooLarge') {
       failures.push({
         dimension: 'body',
@@ -986,7 +1000,7 @@ export function diagnoseMiss(records: CompiledMatchRecord[], request: Normalized
 
   if (best == null) return null
 
-  const failures = buildFailures(best.compiled, request, checkRecord(best.compiled, request))
+  const failures = buildFailures(best.compiled, request)
   const suggestion = failures.find(it => it.dimension === 'query' || it.dimension === 'header')?.suggestion
     ?? 'edit-record'
 

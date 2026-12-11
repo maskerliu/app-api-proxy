@@ -99,7 +99,7 @@ describe('updateSocketRecord 合并语义', () => {
     assert.equal(record.frames[999].seq, 1200)
   })
 
-  it('close 后连接从列表移除，选中项一并清空', () => {
+  it('close 后保留行并写入关闭码、原因与时长', () => {
     const store = newStore()
     store.insertRecord(socketRecord(7, 'open'))
     store.updateSocketRecord(socketRecord(7, 'frames', { frames: [frame(1), frame(2)], frameCount: 2 }))
@@ -108,10 +108,18 @@ describe('updateSocketRecord 合并语义', () => {
       closeCode: 1000, closeReason: 'bye', closeBy: 'client', time: 1200,
     }))
 
-    assert.equal(store.records.has(7), false)
-    assert.equal(store.order.includes(7), false)
-    assert.equal(store.curRecordId, -1)
+    const record = store.records.get(7)
+    assert.ok(record != null)
+    assert.equal(record.wsPhase, 'close')
+    assert.equal(record.closeCode, 1000)
+    assert.equal(record.closeReason, 'bye')
+    assert.equal(record.closeBy, 'client')
+    assert.equal(record.time, 1200)
+    // 帧与统计不因关闭丢失
+    assert.equal(record.frames.length, 2)
+    // 已关闭连接不再占 5030 徽标，但选中项仍指向这一行
     assert.equal(store.activeSocketCount, 0)
+    assert.equal(store.curRecordId, 7)
   })
 
   it('失败连接只收到 close 时按新行补入', () => {

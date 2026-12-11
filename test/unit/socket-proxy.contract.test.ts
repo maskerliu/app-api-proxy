@@ -6,7 +6,7 @@ import { MOCK_HOST_HEADER, MOCK_UID_HEADER } from '@shared/http-header'
 import {
   buildUpstreamHeaders, encodeFramePayload, isProxyPath, isSendableCloseCode, mapUpstreamError,
   MAX_CLOSE_REASON, parseProtocols, parseProxyRequest,
-  resolveTargetUrl, truncateReason,
+  resolveTargetUrl, sanitizeHeaders, truncateReason,
 } from '@main/service/socket-proxy.contract'
 
 type FakeRequest = Pick<IncomingMessage, 'url' | 'headers' | 'rawHeaders'>
@@ -114,6 +114,27 @@ describe('buildUpstreamHeaders', () => {
       ['X-Bad', 'line\r\ninjected: 1'],
     ])))
     assert.deepEqual({ ...headers }, { 'x-trace': ['a', 'b'] })
+  })
+})
+
+describe('sanitizeHeaders', () => {
+  it('认证与 Cookie 的值在记录里打码，其余头原样保留', () => {
+    const headers = sanitizeHeaders({
+      host: 'api.example.com',
+      Authorization: 'Bearer abc',
+      cookie: 'sid=1',
+      'set-cookie': ['a=1', 'b=2'],
+      'proxy-authorization': 'Basic xx',
+      'x-trace': '1',
+    })
+    assert.deepEqual(headers, {
+      host: 'api.example.com',
+      Authorization: '******',
+      cookie: '******',
+      'set-cookie': '******',
+      'proxy-authorization': '******',
+      'x-trace': '1',
+    })
   })
 })
 

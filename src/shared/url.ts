@@ -170,6 +170,28 @@ export function queryTokenOf(rawUrl: string, key: string): string | null {
   return null
 }
 
+const SENSITIVE_QUERY_KEY = /^(access_token|api_key|apikey|auth|authorization|client_secret|code|id_token|key|password|passwd|pwd|refresh_token|secret|sig|signature|token)$/i
+
+/** 报告/分享用的 URL 脱敏：只替换 query 里像令牌的参数值，其余字节保持原样。 */
+export function maskUrlTokens(rawUrl: string): string {
+  const raw = String(rawUrl ?? '')
+  const queryIndex = raw.indexOf('?')
+  if (queryIndex < 0) return raw
+  const hashIndex = raw.indexOf('#', queryIndex)
+  const head = raw.slice(0, queryIndex + 1)
+  const body = raw.slice(queryIndex + 1, hashIndex < 0 ? undefined : hashIndex)
+  const tail = hashIndex < 0 ? '' : raw.slice(hashIndex)
+  let changed = false
+  const parts = body.split('&').map(part => {
+    const eq = part.indexOf('=')
+    if (eq < 0) return part
+    if (!SENSITIVE_QUERY_KEY.test(decodeQueryPart(part.slice(0, eq)))) return part
+    changed = true
+    return `${part.slice(0, eq + 1)}***`
+  })
+  return changed ? `${head}${parts.join('&')}${tail}` : raw
+}
+
 /** 主机与端口：IPv6 取方括号内，端口非纯数字时整体视为主机名。 */
 export function splitHostPort(value: string): { host: string; port: number | null } {
   const host = String(value ?? '').trim().toLowerCase()

@@ -26,7 +26,8 @@ const en = {
     push: {
       registered: 'Registered',
       deviceRegistered: 'Device [{uid}] registered',
-      kickedDown: 'Kicked offline'
+      kickedDown: 'Kicked offline',
+      unhandled: 'Unhandled push type: {code}'
     },
     statTag: 'Tracking',
     statEvent: 'Event',
@@ -94,6 +95,7 @@ const en = {
     densityFromTip: 'This burst starts at {time}',
     densityTo: 'to',
     densityToTip: 'This burst ends at {time}',
+    recordsTrimmed: 'Only the latest {limit} records are kept; older ones are cleared automatically (failed records and live connections stay)',
     socket: {
       dropped: '{count} dropped',
       all: 'All',
@@ -268,6 +270,7 @@ const en = {
       servesVariantHint: 'Requests matching this record return variant “{name}”; without a serving variant the base response is returned',
       setServing: 'Serve this variant',
       deleteVariant: 'Delete Variant',
+      deleteActiveVariantPrompt: 'This variant is currently serving responses. Deleting it falls back to the base response. Continue?',
       copySuffix: 'copy',
       validation: {
         statusRange: 'Status code must be between 100 and 599',
@@ -330,6 +333,7 @@ const en = {
     // so the first thing a remote error has to answer is whether this machine was touched.
     share: {
       remotePathMissing: 'The backup folder is missing or was removed; choose it again',
+      remoteUrlInvalid: 'Remove user:pass@ from the address and fill in the account fields',
       remoteUnreachable: 'The backup location is unreachable (offline folder or timeout); local data untouched',
       remoteNotFound: 'No backup in this folder yet',
       remoteForbidden: 'No permission to read or write the backup location',
@@ -401,14 +405,18 @@ const en = {
       confirmPlain: 'Start import',
       confirm: 'Import {count}',
       importing: 'Importing…',
+      progress: '{written} / {total} written',
       cancelImport: 'Cancel import',
       cancelSent: 'Cancelling…',
       again: 'Import again',
       done: 'Done',
       failed: 'Import failed',
       conflictId: 'Same record id',
+      conflictIdOtherScene: 'Record id taken by another scene',
       conflictFingerprint: 'Same match condition',
       conflictWith: 'existing “{name}”',
+      conflictScene: 'in scene “{name}”',
+      conflictAffected: '{count} enabled record(s) will be replaced on overwrite',
       conflictEnabled: 'currently enabled'
     },
     export: {
@@ -438,6 +446,7 @@ const en = {
       saved: 'Exported {ruleCount} scenarios / {recordCount} records',
       savedWeb: 'Downloaded {fileName}',
       failed: 'Export failed: {reason}',
+      canceled: 'Export canceled',
       overLimit: 'The pack has {recordCount} records, above the import limit of {limit}: this app can read it, but importing it is rejected as a whole',
       webTip: 'Web has no save dialog; the whole pack is read into the browser before download. Use the desktop app for large packs.'
     },
@@ -458,6 +467,7 @@ const en = {
       sortPriority: 'Priority',
       limitWarn: '{count} records; consider splitting the scenario',
       limitReject: 'More than {limit} records; enabling is disabled',
+      total: '{count} in total',
       noMatch: 'No records match the filter',
       clearFilter: 'Clear Filter',
       warning: {
@@ -582,6 +592,7 @@ const en = {
       testRun: 'Test',
       testSeed: 'Fill recorded request',
       testUrlRequired: 'Enter a request URL',
+      testSavedOnly: 'Tests use the saved rule; draft edits are not included',
       testFailed: 'Match test failed',
       testNotEnabled: 'No match result; make sure the rule is saved',
       testHitUrl: 'Matched "{record}"',
@@ -680,6 +691,7 @@ const en = {
       serverDomain: 'Server Domain',
       port: 'Server Port',
       portError: 'Port has been used',
+      portInvalid: 'Port must be an integer between 1 and 65535',
       updateServer: 'App Update Server',
       apiDefineServer: 'API Define Server',
       theme: 'Theme',
@@ -694,7 +706,13 @@ const en = {
     broadcast: {
       onlineClient: 'Online Clients',
       clientDetail: 'Client detail',
-      placeholder: 'Please enter message'
+      clientId: 'Client ID',
+      clientKey: 'Connection key',
+      clientIp: 'Client address',
+      placeholder: 'Please enter message',
+      emptyTitle: 'No clients connected',
+      emptyDesc: 'Online devices appear here once the app under test sends requests through the proxy',
+      emptyAction: 'Open onboarding'
     },
     data: {
       title: 'Data Management',
@@ -810,12 +828,38 @@ const en = {
       failed: 'Action did not complete'
     },
   },
-  // 开发者面板：面板内 Event Source / HLS 等分组标题仍是组件里硬编码的技术名，未走 i18n
   debug: {
     common: {
       title: 'Common',
       devTools: 'Developer Tools'
+    },
+    eventSource: {
+      title: 'Event Stream',
+      stream: 'Connection',
+      demoPush: 'Demo push',
+      direct: 'Direct',
+      broadcast: 'Broadcast',
+      lastEvent: 'Last event'
+    },
+    hls: {
+      title: 'HLS',
+      urlPlaceholder: 'HLS URL'
+    },
+    status: {
+      idle: 'Idle',
+      waitingUid: 'Waiting for UID',
+      connecting: 'Connecting',
+      connected: 'Connected',
+      reconnecting: 'Reconnecting',
+      error: 'Error'
     }
+  },
+  tray: {
+    rules: 'Rules',
+    settings: 'Settings',
+    onboarding: 'Onboarding',
+    devTools: 'Developer Panel',
+    quit: 'Quit'
   },
   onboarding: {
     title: 'Onboarding',
@@ -891,6 +935,10 @@ const en = {
     desc: 'Inspect service health, recent requests and errors, and test whether a target is reachable.',
     refresh: 'Refresh',
     report: 'Copy Report',
+    reportMarkdown: 'Copy Markdown Report',
+    reportMarkdownCopied: 'Markdown report copied (masked)',
+    reportGeneratedAt: 'Generated at',
+    reportVersion: 'App version',
     reportCopied: 'Diagnostic report copied (masked)',
     reportFailed: 'Failed to copy report',
     address: 'Address',
@@ -920,6 +968,17 @@ const en = {
       tcp: 'TCP',
       tls: 'TLS',
       http: 'HTTP'
+    },
+    hint: {
+      timeout: { title: 'Connection timed out', action: 'Check network reachability, target address and port, then retry' },
+      dnsNotFound: { title: 'DNS lookup failed', action: 'Check the hostname spelling and whether the current DNS can resolve it' },
+      dnsTemp: { title: 'DNS temporarily unavailable', action: 'Retry later; if it persists, change DNS or check the intranet DNS setup' },
+      refused: { title: 'Connection refused', action: 'Make sure a service listens on the port and is not blocked by a firewall' },
+      unreachable: { title: 'Network unreachable', action: 'Verify connectivity, routing, VPN and intranet access permissions' },
+      reset: { title: 'Connection reset', action: 'The service or an intermediary closed it; check server logs and gateway policy, then retry' },
+      certificate: { title: 'Untrusted certificate', action: 'The target uses a self-signed or expired certificate; use a trusted one for real access' },
+      tls: { title: 'TLS handshake failed', action: 'Confirm the port serves HTTPS and that protocol versions and cipher suites match' },
+      unknown: { title: 'Diagnosis failed', action: 'Verify the address and network, then retry; if it still fails, copy the report with the raw error' }
     }
   }
 } satisfies LocaleMessages

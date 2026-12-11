@@ -22,6 +22,12 @@
               <van-icon class="iconfont icon-copy" />
             </template>
           </van-button>
+          <van-button class="btn-icon-only" plain type="primary" size="small" v-tip="$t('diagnostic.reportMarkdown')"
+            :aria-label="$t('diagnostic.reportMarkdown')" @click="copyMarkdownReport">
+            <template #icon>
+              <van-icon class="iconfont icon-edit" />
+            </template>
+          </van-button>
         </van-row>
       </van-row>
 
@@ -104,7 +110,11 @@
           <div v-for="step in result.steps" :key="step.step" class="result-step">
             <van-tag :type="step.ok ? 'success' : 'danger'" plain>{{ $t(`diagnostic.step.${step.step}`) }}</van-tag>
             <span class="step-ms">{{ step.ms }}ms</span>
-            <span class="step-detail">{{ step.detail || (step.statusCode == null ? '' : `HTTP ${step.statusCode}`) }}</span>
+            <span class="step-detail" :title="step.ok ? undefined : step.detail">
+              {{ step.ok
+                ? step.detail || (step.statusCode == null ? '' : `HTTP ${step.statusCode}`)
+                : stepHint(step) }}
+            </span>
           </div>
         </div>
       </OverlayScrollbarsComponent>
@@ -113,7 +123,8 @@
 </template>
 
 <script lang="ts" setup>
-import { Diagnostic, diagnose } from '@shared'
+import { Diagnostic, diagnose, diagnosticHintOf } from '@shared'
+import { maskUrlTokens } from '@shared/url'
 import { OverlayScrollbarsComponent } from 'overlayscrollbars-vue'
 import { showNotify } from 'vant'
 import { computed, ref } from 'vue'
@@ -167,6 +178,12 @@ function maskUid(uid?: string) {
   return `${uid.slice(0, 4)}***${uid.slice(-2)}`
 }
 
+// 失败步骤给「可读原因 + 下一步动作」，原始错误留在悬停提示里供排查
+function stepHint(step: Diagnostic.DiagnoseStep) {
+  const kind = diagnosticHintOf(step.detail)
+  return `${t(`diagnostic.hint.${kind}.title`)} — ${t(`diagnostic.hint.${kind}.action`)}`
+}
+
 function formatTime(at?: number) {
   if (at == null) return '--'
   const date = new Date(at)
@@ -175,6 +192,7 @@ function formatTime(at?: number) {
 
 function buildReport() {
   const info = health.value
+  const diag = result.value
   return {
     generatedAt: new Date().toISOString(),
     app: {
@@ -186,10 +204,17 @@ function buildReport() {
     },
     clients: info?.clients,
     activeMockRules: info?.activeMockRules,
-    unknownUidRequests: (info?.unknownUidRequests ?? []).map(it => ({ ...it, uid: maskUid(it.uid) })),
-    recentRequests: (info?.recentRequests ?? []).map(it => ({ ...it, uid: maskUid(it.uid) })),
-    errors: (info?.errors ?? []).map(it => ({ ...it, uid: maskUid(it.uid) })),
-    diagnose: result.value,
+    unknownUidRequests: (info?.unknownUidRequests ?? []).map(it => ({
+      ...it, uid: maskUid(it.uid), url: maskUrlTokens(it.url),
+    })),
+    recentRequests: (info?.recentRequests ?? []).map(it => ({
+      ...it, uid: maskUid(it.uid), url: maskUrlTokens(it.url),
+    })),
+    errors: (info?.errors ?? []).map(it => ({
+      ...it, uid: maskUid(it.uid), url: maskUrlTokens(it.url), error: maskUrlTokens(it.error),
+    })),
+    // 诊断目标与请求一样可能带 query 令牌，报告里统一脱敏
+    diagnose: diag == null ? null : { ...diag, target: maskUrlTokens(diag.target) },
   }
 }
 
@@ -198,6 +223,56 @@ async function copyReport() {
   try {
     await copyToClipboard(text)
     showNotify({ message: t('diagnostic.reportCopied'), type: 'success', duration: 1000 })
+  } catch (err) {
+    showNotify({ message: t('diagnostic.reportFailed'), type: 'danger', duration: 1200 })
+  }
+}
+
+// 群聊/Issue 里比 JSON 更好贴：概览用列表，三类缓冲用条目，诊断结果逐层展开
+function buildMarkdownReport(): string {
+  const report = buildReport()
+  const lines: string[] = [
+    `# ${t('diagnostic.title')}`,
+    '',
+    `- ${t('diagnostic.reportGeneratedAt')}: ${report.generatedAt}`,
+    `- ${t('diagnostic.reportVersion')}: ${report.app.version ?? '--'}`,
+    `- ${t('diagnostic.address')}: ${report.app.protocol ?? '--'}://${report.app.ip ?? '127.0.0.1'}:${report.app.port ?? '--'}`,
+    `- ${t('diagnostic.uptime')}: ${formatUptime(report.app.uptimeSec)}`,
+    `- ${t('diagnostic.clients')}: ${report.clients?.viewers ?? 0} / ${report.clients?.devices ?? 0}`,
+    `- ${t('diagnostic.activeMocks')}: ${report.activeMockRules ?? '--'}`,
+    '',
+  ]
+
+  const section = (title: string, items: string[], empty: string) => {
+    lines.push(`## ${title}`, '')
+    lines.push(...(items.length > 0 ? items : [empty]), '')
+  }
+
+  section(t('diagnostic.unknownUid'), report.unknownUidRequests.map(it =>
+    `- ${formatTime(it.at)} \`${it.method}\` ${it.url} (UID: ${it.uid}, ${it.host || '--'})`), t('diagnostic.unknownUidEmpty'))
+  section(t('diagnostic.requests'), report.recentRequests.map(it =>
+    `- ${formatTime(it.at)} \`${it.method}\` ${it.url} (UID: ${it.uid}, ${it.host || '--'}, ${it.uidKnown ? t('diagnostic.uidKnown') : t('diagnostic.uidUnknown')})`),
+  t('diagnostic.requestsEmpty'))
+  section(t('diagnostic.errors'), report.errors.map(it =>
+    `- ${formatTime(it.at)} ${it.error} (UID: ${it.uid}, ${it.url || '--'})`), t('diagnostic.errorsEmpty'))
+
+  lines.push(`## ${t('diagnostic.target')}`, '')
+  if (report.diagnose == null) {
+    lines.push('--')
+  } else {
+    lines.push(`- ${report.diagnose.target}: ${report.diagnose.ok ? t('diagnostic.reachable') : t('diagnostic.unreachable')}`)
+    for (const step of report.diagnose.steps ?? []) {
+      const detail = step.ok ? (step.detail || (step.statusCode == null ? '' : `HTTP ${step.statusCode}`)) : stepHint(step)
+      lines.push(`  - ${t(`diagnostic.step.${step.step}`)}: ${step.ok ? t('diagnostic.reachable') : t('diagnostic.unreachable')} (${step.ms}ms) ${detail}`)
+    }
+  }
+  return `${lines.join('\n')}\n`
+}
+
+async function copyMarkdownReport() {
+  try {
+    await copyToClipboard(buildMarkdownReport())
+    showNotify({ message: t('diagnostic.reportMarkdownCopied'), type: 'success', duration: 1000 })
   } catch (err) {
     showNotify({ message: t('diagnostic.reportFailed'), type: 'danger', duration: 1200 })
   }

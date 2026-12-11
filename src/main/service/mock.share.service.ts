@@ -1,6 +1,7 @@
 import { inject, injectable } from 'inversify'
 import 'reflect-metadata'
 import type { MockPackImportOptions, MockPackImportResult, MockPackPreviewOptions, MockPackPreviewResult } from '@shared/mock.pack'
+import { MockError } from '@shared/mock.errors'
 import type {
   MockShareBackupEstimate, MockShareBackupProgress, MockShareBackupResult, MockShareCheckResult,
   MockShareConfig, MockShareRemoteOverview,
@@ -114,6 +115,8 @@ export class MockShareService {
    * 落进同一份缓存（同一次装配、同一个 `capabilityOf`），所以这一句读到的就是改过之后的值。
    */
   async backup(onProgress?: (progress: MockShareBackupProgress) => void): Promise<MockShareBackupResult> {
+    // 导入写库期间读到的会是半成品：备份与导入互斥，宁可让用户等导入结束
+    if (this.mockPackService.isImporting()) throw new MockError('packImportInProgress')
     const endpoint = await this.endpoint()
     const result = await runShareBackup(this.mockRepo, shareEndpointDirectory(endpoint), onProgress)
     if (endpoint.channel === 'webdav') result.capability = await endpoint.capability.current()

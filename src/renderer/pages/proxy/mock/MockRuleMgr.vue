@@ -130,7 +130,8 @@
     <van-row class="mgr-body">
       <van-col class="record-pane">
         <van-row class="record-pane-head" align="center" justify="space-between" :wrap="false">
-          <span class="record-pane-title">{{ $t('mock.records') }}</span>
+          <span class="record-pane-title">{{ $t('mock.records') }}<span v-if="recordTotal > 0"
+              class="record-total">{{ $t('mock.list.total', { count: recordTotal }) }}</span></span>
           <van-icon class="iconfont icon-plus icon-action action-glyph"
             :class="curRule._id == null ? 'action-glyph--disabled' : 'action-glyph--primary'"
             @click="curRule._id != null && addRecord()" />
@@ -1057,6 +1058,13 @@ watch(showHeadMenu, async (open) => {
   font-size: var(--van-font-size-md);
   font-weight: 500;
   color: var(--van-text-color);
+}
+
+.record-total {
+  margin-left: calc(var(--van-font-size-md) * 0.5);
+  font-size: var(--van-font-size-sm);
+  font-weight: 400;
+  color: var(--van-text-color-2);
 }
 
 .record-filter {

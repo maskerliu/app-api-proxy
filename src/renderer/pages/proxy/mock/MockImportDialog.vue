@@ -117,6 +117,7 @@
       <van-row v-if="step !== 'pick' || sourceKind !== 'backup'" class="import-actions actions-bar"
         align="center" justify="end" :wrap="false">
         <template v-if="writing">
+          <span v-if="progressText" class="import-progress">{{ progressText }}</span>
           <van-button size="small" plain type="danger" :disabled="cancelSent" @click="onCancelImport">
             {{ cancelSent ? $t('mock.import.cancelSent') : $t('mock.import.cancelImport') }}
           </van-button>
@@ -165,7 +166,7 @@ const {
   step, sourceKind, urlDraft, mode, conflict, preview, result, packError, busy, writing, cancelSent, enabling,
   headTitle, modeHint, willImportText, sourceLabel, urlInsecure, sourceProblemTitle, canImport,
   quotaText, quotaReject, fileNote, headCounts, headAlarms, writtenCount, sceneCount, createdCount,
-  enableTargets, enableSummary, groups,
+  enableTargets, enableSummary, groups, progressText,
   onPickFile, onReadUrl, onShareSource, onChangeSource, onImport, onCancelImport, onEnableRecords, onRestart,
   onGoto,
 } = useImportSession({
@@ -191,6 +192,18 @@ const {
   color: var(--van-text-color-2);
   flex: none;
   font-size: var(--van-font-size-sm);
+}
+
+/* 写库进度占掉按钮行前面的剩余空间，读数出现在取消按钮左侧 */
+.import-progress {
+  color: var(--van-text-color-2);
+  flex: 1;
+  font-size: var(--van-font-size-sm);
+  min-width: 0;
+  overflow: hidden;
+  text-align: end;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* 自带内容的弹窗：沟道、横向内边距归零与上下小内边距走全局 .dialog-body（见 global.css 的弹窗一节），

@@ -184,7 +184,9 @@ export function shareCapabilityPathOf(runtime: MockShareCapabilityRuntime = {}):
  */
 export function shareCapabilityKeyOf(credential: Pick<MockShareWebDavCredential, 'baseUrl' | 'username'>,
   base?: string): string {
-  const normalized = new URL(normalizeShareWebDavBase(base ?? credential.baseUrl))
+  // userinfo 不进哈希素材：粘在地址里的口令不能再造一份副本，而集合本来就是同一个
+  const stripped = (base ?? credential.baseUrl).replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/@]*@/i, '$1')
+  const normalized = new URL(normalizeShareWebDavBase(stripped))
   const source = [MOCK_SHARE_CAPABILITY_TAG, `${normalized.origin}${normalized.pathname}${normalized.search}`,
     String(credential.username ?? '').trim()].join('\n')
   return createHash('sha1').update(source, 'utf8').digest('hex').slice(0, 16)

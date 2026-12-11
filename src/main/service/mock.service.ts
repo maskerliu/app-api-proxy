@@ -2,7 +2,7 @@ import { inject, injectable } from 'inversify'
 import { ProxyMock } from '@shared/proxy.models'
 import type {
   AnalyzeMockRequest, AnalyzeMockResponse, MatchMockRequest, MatchMockResponse, MockHitMeta,
-  MockMatchWarning, RevertMockRequest,
+  MockMatchWarning,
 } from '@shared/mock.models'
 import { MOCK_RECORD_REJECT_LIMIT, ignoredKeysOf, levelOf } from '@shared/mock.models'
 
@@ -413,15 +413,6 @@ export class MockService {
       pathOriginal: analyzed.pathOriginal,
       pathSuggested: analyzed.pathSuggested,
     }
-  }
-
-  async getMockMigrationReport() {
-    return this.migration.getMigrationReport()
-  }
-
-  async revertMockMatch(request: RevertMockRequest) {
-    if (request?.scope !== 'record' && request?.scope !== 'all') throw new MockError('recordMissing')
-    return this.migration.revertMatch(request)
   }
 
   isMigrationPending(): boolean {

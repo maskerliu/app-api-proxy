@@ -20,12 +20,10 @@ registerHooks({
   },
 })
 
-const { SocketProxyService } = await import('@main/service/socket-proxy.service')
+const { SocketProxyService, SOCKET_LIMITS } = await import('@main/service/socket-proxy.service')
 
 const UID = 'ws-it'
 const pushed: ProxyMock.SocketRecord[] = []
-// UID 无对应 viewer 时的兜底广播，与 PushService.broadcastProxyMessage 同名同参
-const broadcasted: ProxyMock.SocketRecord[] = []
 const diagnostics = {
   requests: [] as any[],
   errors: [] as any[],
@@ -35,7 +33,6 @@ const diagnostics = {
 const pushService = {
   hasClient: (uid: string) => uid === UID,
   sendProxyMessage: (_uid: string, record: ProxyMock.SocketRecord) => { pushed.push(record) },
-  broadcastProxyMessage: (record: ProxyMock.SocketRecord) => { broadcasted.push(record) },
 }
 const proxyService = {
   getProxyConfig: (_uid: string) => ({ status: false, delay: 0 }),
@@ -170,6 +167,18 @@ after(async () => {
   await lab.close()
 })
 
+describe('SocketProxyService 上限契约', () => {
+  it('并发、帧、消息与背压上限与文档一致', () => {
+    assert.deepEqual(SOCKET_LIMITS, {
+      maxConnections: 128,
+      maxPendingFrames: 1000,
+      maxPendingBytes: 4 * 1024 * 1024,
+      maxMessageBytes: 50 * 1024 * 1024,
+      maxBufferedBytes: 8 * 1024 * 1024,
+    })
+  })
+})
+
 describe('SocketProxyService 经 /_proxy 端到端', () => {
   it('查询参数接入：欢迎帧、命令头被剥离、快照可见', async () => {
     const { ws, inbox } = await openProxy(proxyQuery('name=it-a&echo=1'))
@@ -218,6 +227,27 @@ describe('SocketProxyService 经 /_proxy 端到端', () => {
     await waitFor(() => service.getActiveConnections().length === 0, 'connection not released')
   })
 
+  it('ping/pong 端到端穿透并记录帧', async () => {
+    const { ws, inbox } = await openProxy(proxyQuery('name=it-ping&echo=1'))
+    await inbox.next(msg => msg.kind === 'welcome')
+
+    let pongData: Buffer | null = null
+    ws.once('pong', (data: Buffer) => { pongData = Buffer.from(data) })
+    ws.ping('hb')
+    await waitFor(() => pongData != null, 'pong not forwarded to client')
+    assert.deepEqual(pongData, Buffer.from('hb'), 'pong 必须原样携带心跳内容')
+
+    const encoded = Buffer.from('hb').toString('base64')
+    await waitFor(() => {
+      const frames = pushed.filter(it => it.wsPhase === 'frames').flatMap(it => it.frames ?? [])
+      return frames.some(f => f.dir === 'c2s' && f.opcode === 'ping' && f.data === encoded)
+        && frames.some(f => f.dir === 's2c' && f.opcode === 'pong' && f.data === encoded)
+    }, 'ping/pong frames not recorded')
+
+    ws.close(1000, 'done')
+    await waitFor(() => service.getActiveConnections().length === 0, 'ping connection not released')
+  })
+
   it('客户端关闭时记录关闭码、原因与关闭方', async () => {
     const before = pushed.length
     const { ws, inbox } = await openProxy(proxyQuery('name=it-c&echo=0'))
@@ -254,18 +284,18 @@ describe('SocketProxyService 经 /_proxy 端到端', () => {
       && it.errorCode === ProxyMock.SocketErrorCode.CONNECT_FAILED), 'failed connection not pushed')
   })
 
-  it('未注册 uid 走兜底广播，代理链路仍完成', async () => {
+  it('未注册 uid 不广播，只在诊断缓冲留痕', async () => {
     const sentBefore = pushed.length
-    const broadcastBefore = broadcasted.length
+    const requestsBefore = diagnostics.requests.length
     const query = `__mock_host=${encodeURIComponent(`127.0.0.1:${labPort}`)}&__mock_uid=offline-uid&name=it-f&echo=1`
     const { ws, inbox } = await openProxy(query)
     const welcome = await inbox.next(msg => msg.kind === 'welcome')
     assert.equal(welcome.query.name, 'it-f')
 
     ws.close(1000, 'done')
-    await waitFor(() => broadcasted.slice(broadcastBefore).some(it => it.wsPhase === 'close'),
-      'offline uid not broadcast')
-    // 未注册的 uid 不该再走定向推送，否则会写进别人会话的缓冲区
+    await waitFor(() => diagnostics.requests.length > requestsBefore, 'offline uid request not recorded')
+    // 未注册 uid 不推给任何 viewer，避免把别人的连接串写进当前会话
     assert.equal(pushed.length, sentBefore)
+    await waitFor(() => service.getActiveConnections().length === 0)
   })
 })

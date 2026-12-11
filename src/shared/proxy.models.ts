@@ -160,6 +160,7 @@ export namespace ProxyMock {
 
   export type SocketPhase = 'open' | 'frames' | 'close'
   export type SocketDirection = 'c2s' | 's2c'
+  // 帧级 opcode；`close` 为预留值，当前关闭信息统一走 SocketRecord 的 closeCode/closeReason/closeBy
   export type SocketOpcode = 'text' | 'binary' | 'ping' | 'pong' | 'close'
   export type SocketCloseBy = 'client' | 'upstream' | 'proxy'
 
@@ -175,6 +176,7 @@ export namespace ProxyMock {
     data: string // 文本原样；二进制 base64；超限截断
     encoding: 'utf8' | 'base64'
     truncated?: boolean
+    // 预留：WS Mock（握手/脚本/消息回复）尚未实现，当前没有写入方
     mock?: boolean
   }
 
@@ -203,6 +205,7 @@ export namespace ProxyMock {
 
   export enum SocketErrorCode {
     MISSING_TARGET = 'WS-E01',
+    // 预留：UID 未注册的连接仍会被代理并广播，当前不会抛出该错误码
     UNKNOWN_UID = 'WS-E02',
     UNSUPPORTED_PROTOCOL = 'WS-E03',
     CONNECT_FAILED = 'WS-E04',

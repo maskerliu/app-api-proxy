@@ -381,19 +381,6 @@ export class AppMockRouter extends BaseRouter {
 
     this.addApiInfo({
       method: BizNetwork.Method_Get,
-      path: API_URL.GET_MOCK_MIGRATION_REPORT,
-      handler: () => this.mockService.getMockMigrationReport()
-    })
-
-    this.addApiInfo({
-      method: BizNetwork.Method_Post,
-      path: API_URL.REVERT_MOCK_MATCH,
-      params: [{ key: 'request', type: ParamType.FormBody }],
-      handler: (request) => this.mockService.revertMockMatch(request)
-    })
-
-    this.addApiInfo({
-      method: BizNetwork.Method_Get,
       path: API_URL.GET_MOCK_MATCH_WARNINGS,
       params: [{ key: 'ruleId', type: ParamType.Query }],
       handler: (ruleId) => this.mockService.getMockMatchWarnings(ruleId)
@@ -497,6 +484,14 @@ export class AppMockRouter extends BaseRouter {
       // `packWriteAborted`；这里只负责把信号递给服务层那个单例，不自己判「有没有任务」——判据只有一处。
       // 回布尔而不是抛错：弹窗在等那次上传的回执，没有任务时这一次点击不是失败。
       handler: () => this.mockPackService.cancelImport()
+    })
+
+    this.addApiInfo({
+      method: BizNetwork.Method_Get,
+      path: API_URL.MOCK_PACK_IMPORT_PROGRESS,
+      // 导入的写库请求本身在正文里等回执，进度只能另开一条读通道：口径是整次导入的累计条数，
+      // 由 `getImportProgress` 统一折算，弹窗按固定间隔读它，写完自然回到 running=false。
+      handler: () => this.mockPackService.getImportProgress()
     })
 
     this.addApiInfo({

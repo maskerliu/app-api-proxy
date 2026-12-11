@@ -1,4 +1,4 @@
-import { cancelMockPackImport, enableMockRecords } from '@shared'
+import { cancelMockPackImport, enableMockRecords, getMockPackImportProgress } from '@shared'
 import type {
   MockPackConflict, MockPackImportMode, MockPackImportOptions, MockPackImportResult,
   MockPackIssue, MockPackPreviewResult, MockPackConflictStrategy,
@@ -6,7 +6,7 @@ import type {
 import { MOCK_PACK_CODES, MOCK_SHARE_CODES } from '@shared/mock.errors'
 import type { MainCallResult } from '@shared/ipc.api'
 import { showConfirmDialog, showNotify } from 'vant'
-import { computed, ref, watch } from 'vue'
+import { computed, onScopeDispose, ref, watch } from 'vue'
 import type { Ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { pickPackFile } from '../../../common/packFile'
@@ -57,6 +57,9 @@ export function useImportSession(options: ImportSessionOptions) {
   const packError = ref('')
   const busy = ref(false)
   const writing = ref(false)
+  // 写库期间的累计进度：服务层按整次导入的条数报，弹窗只负责显示
+  const progress = ref({ written: 0, total: 0 })
+  let progressTimer: ReturnType<typeof setInterval> | null = null
   const cancelSent = ref(false)
   // 这一次点「启用这 N 条」实际翻开过的 id：结果页要按它把那句说明换成「已启用几条」，也让按钮只数还没开的
   const enabledIds = ref<Set<string>>(new Set())
@@ -212,7 +215,11 @@ export function useImportSession(options: ImportSessionOptions) {
           rows: rowsOf(p.issues, (item) => `${codeText(item.code)}${fieldOf(item)} ${item.detail ?? ''}`.trim()),
         },
         {
-          key: 'conflicts', title: t('mock.import.stateProblem'), total: p.conflictCount,
+          key: 'conflicts',
+          title: p.enabledConflictCount > 0
+            ? `${t('mock.import.stateProblem')} · ${t('mock.import.conflictAffected', { count: p.enabledConflictCount })}`
+            : t('mock.import.stateProblem'),
+          total: p.conflictCount,
           more: p.conflictCount - p.conflicts.length, rows: rowsOf(p.conflicts, conflictText),
         },
         {
@@ -240,10 +247,12 @@ export function useImportSession(options: ImportSessionOptions) {
   })
 
   function conflictText(item: MockPackConflict): string {
-    const kind = t(item.kind === 'id' ? 'mock.import.conflictId' : 'mock.import.conflictFingerprint')
+    const kind = t(item.kind === 'id' ? 'mock.import.conflictId'
+      : item.kind === 'idOtherScene' ? 'mock.import.conflictIdOtherScene' : 'mock.import.conflictFingerprint')
     const target = item.existingName ?? item.existingRecordId
     const enabled = item.existingEnabled === true ? ` · ${t('mock.import.conflictEnabled')}` : ''
-    return `${kind} · ${t('mock.import.conflictWith', { name: target })}${enabled}`
+    const scene = item.existingRuleName ? ` · ${t('mock.import.conflictScene', { name: item.existingRuleName })}` : ''
+    return `${kind} · ${t('mock.import.conflictWith', { name: target })}${scene}${enabled}`
   }
 
   watch(show, (open) => {
@@ -355,11 +364,41 @@ export function useImportSession(options: ImportSessionOptions) {
     }
   }
 
+  /** 写库进度：分母为 0 时不显示，避免第一批量还没落库就闪一个 0/0 */
+  const progressText = computed(() => progress.value.total > 0
+    ? t('mock.import.progress', { written: progress.value.written, total: progress.value.total })
+    : '')
+
+  function stopProgressPolling() {
+    if (progressTimer == null) return
+    clearInterval(progressTimer)
+    progressTimer = null
+  }
+
+  async function pollProgress() {
+    try {
+      const current = await getMockPackImportProgress({ silentError: true })
+      if (current == null) return
+      progress.value = { written: current.written, total: current.total }
+    } catch (err) {
+      // 进度读不到不影响写库本身；下一次轮询再试，失败不弹提示
+    }
+  }
+
+  function startProgressPolling() {
+    stopProgressPolling()
+    progress.value = { written: 0, total: 0 }
+    progressTimer = setInterval(pollProgress, 300)
+  }
+
+  onScopeDispose(stopProgressPolling)
+
   async function onImport() {
     const source = activeSource.value
     if (source == null) return
     writing.value = true
     cancelSent.value = false
+    startProgressPolling()
     try {
       const imported = await source.import(importOptions())
       result.value = imported
@@ -368,6 +407,7 @@ export function useImportSession(options: ImportSessionOptions) {
       // 写库那一步的包级失败（recordTooMany、迁移闸门、并发导入）同样就地说明，库里没动过
       packError.value = failureText(err)
     } finally {
+      stopProgressPolling()
       writing.value = false
       // 预览是写库之前算的，写完之后条数与冲突都变了，不重算就等于让用户照着过期的数字再点一次
       if (result.value != null) preview.value = null
@@ -450,7 +490,7 @@ export function useImportSession(options: ImportSessionOptions) {
     step, sourceKind, urlDraft, mode, conflict, preview, result, packError, busy, writing, cancelSent, enabling,
     headTitle, modeHint, willImportText, sourceLabel, urlInsecure, sourceProblemTitle, canImport,
     quotaText, quotaReject, fileNote, headCounts, headAlarms, writtenCount, sceneCount, createdCount,
-    enableTargets, enableSummary, groups,
+    enableTargets, enableSummary, groups, progressText,
     onPickFile, onReadUrl, onShareSource, onChangeSource, onImport, onCancelImport, onEnableRecords, onRestart,
     onGoto: onGotoAction,
   }

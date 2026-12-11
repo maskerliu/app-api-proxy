@@ -893,6 +893,11 @@ export async function readShareUrlPack(url: string, runtime: MockShareUrlRuntime
     // 只带协议出来：地址里可能藏着口令，detail 会进响应体也会被界面原样摊出来
     throw new MockError('remotePathMissing', shareErrorDetailOf('list', `scheme=${protocol}`))
   }
+  // 带 user:pass@ 的地址一律拒绝：凭据只走凭据存储，不进 URL、日志与错误 detail
+  const parsedUrl = new URL(url)
+  if (parsedUrl.username !== '' || parsedUrl.password !== '') {
+    throw new MockError('remoteUrlInvalid', shareErrorDetailOf('list', 'url userinfo'))
+  }
   const get = runtime.get ?? defaultShareUrlGet
   const wait = runtime.wait ?? waitShareRetry
   let attempt = 0

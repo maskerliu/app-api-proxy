@@ -190,8 +190,13 @@ describe('订阅 URL 读侧（C4 / S-A5）', () => {
     }
   })
 
-  it('协议只认 http/https：ftp 与看不懂的串按「地址填错了」报，且不回显地址本身', async () => {
-    const ftp = await rejectCode(readShareUrlPack('ftp://host/x.json', { get: stubGet([]).get }))
+  it('带账号密码的地址直接拒绝，错误 detail 不回显口令', async () => {
+    const err = await rejectCode(readShareUrlPack('https://user:secret@host/x.json', { get: stubGet([]).get }))
+    assert.equal(err.code, 'remoteUrlInvalid', 'user:pass@ 只留在地址里就是绕过凭据存储，必须拦')
+    assert.equal(err.detail, 'stage=list url userinfo', 'detail 进响应体，不能把口令摊出来')
+  })
+
+  it('协议只认 http/https：ftp 与看不懂的串按「地址填错了」报，且不回显地址本身', async () => {    const ftp = await rejectCode(readShareUrlPack('ftp://host/x.json', { get: stubGet([]).get }))
     assert.equal(ftp.code, 'remotePathMissing')
     assert.equal(ftp.detail, 'stage=list scheme=ftp:')
     const junk = await rejectCode(readShareUrlPack('host without scheme', { get: stubGet([]).get }))

@@ -303,7 +303,7 @@ describe('v3 → v5 迁移计划（AC-R1-09）', () => {
     const proxy = readFileSync(PROXY_SERVICE_PATH, 'utf8')
     assert.ok(proxy.includes('if (attempt.matched)'))
     assert.ok(proxy.includes('this.sendMockResponse(resp, attempt.response, delay)'))
-    assert.ok(proxy.includes('await this.proxy(sessionId, req, resp, startTime, startMono, delay, rawBody, miss)'))
+    assert.ok(proxy.includes('await this.proxy(sessionId, req, resp, startTime, startMono, delay, rawBody, miss ?? undefined)'))
     assert.ok(proxy.includes("console.warn('mock failed, fallback to proxy:'"))
 
     const mock = readFileSync(MOCK_SERVICE_PATH, 'utf8')

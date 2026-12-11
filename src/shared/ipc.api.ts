@@ -39,6 +39,7 @@ export const MAIN_API_CMD = {
   GetBizConfig: 'getBizConfig',
   UpdateBizConfig: 'updateBizConfig',
   SetAppTheme: 'setAppTheme',
+  SetAppLanguage: 'setAppLanguage',
   SetTitleBarDim: 'setTitleBarDim',
   DownloadUpdate: 'downloadUpdate',
   CancelUpdate: 'cancelUpdate',
@@ -191,6 +192,9 @@ export interface IMainAPI {
   getBizConfig(callback: (result: LocalServerConfig) => void): void
 
   setAppTheme(theme: ('system' | 'light' | 'dark')): void
+
+  /** 把界面语言同步给主进程，托盘菜单跟着换文案 */
+  setAppLanguage(lang: string): void
 
   /**
    * 弹框遮罩的等效不透明度（0~1，0 表示没有遮罩）。Windows 的窗口控制按钮由系统绘制在网页之上，

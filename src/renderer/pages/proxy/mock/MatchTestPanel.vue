@@ -13,6 +13,7 @@
       </van-button>
       <van-icon class="iconfont icon-refresh icon-action action-glyph" v-tip="$t('mock.match.testSeed')" @click="seedTest" />
     </van-row>
+    <div class="test-saved-hint">{{ $t('mock.match.testSavedOnly') }}</div>
     <!-- 只有 POST 才展示请求体：其余方法按空正文测试，隐藏的输入不会偷偷参与判定 -->
     <van-field v-if="testMethod === 'POST'" v-model="testBody" type="textarea" rows="2" autosize
       class="control-field test-body" :placeholder="$t('mock.match.testBody')" />
@@ -93,6 +94,12 @@ const emit = defineEmits<{ edit: [] }>()
 
 .test-body {
   margin-top: var(--app-sp-md);
+}
+
+.test-saved-hint {
+  margin-top: var(--app-sp-sm);
+  color: var(--van-text-color-3);
+  font-size: var(--van-font-size-xs);
 }
 
 .test-url {

@@ -244,6 +244,7 @@ describe('previewMockPack：合并模式在目标场景内建冲突索引', () =
     assert.deepEqual(result.conflicts.map(it => [it.kind, it.recordIndex, it.existingRecordId]),
       [['id', 0, 'rec_0'], ['fingerprint', 1, 'rec_9']])
     assert.equal(result.conflictCount, 2)
+    assert.equal(result.enabledConflictCount, 2, '两条命中记录都开着，覆盖影响面就报两条')
     assert.equal(result.invalidCount, 0)
   })
 
@@ -251,13 +252,23 @@ describe('previewMockPack：合并模式在目标场景内建冲突索引', () =
     const source = mergeSource([summaryOf(0)])
     const result = await previewMockPack(source, packOf([ruleOf(1)]), { mode: 'merge', targetRuleId: 'rule_1' })
     assert.deepEqual(result.conflicts.map(it => it.kind), ['id'], '两个维度都指回同一条记录，报两条是把一次碰撞数成两次')
+    assert.equal(result.enabledConflictCount, 1, '同一条记录被两个维度撞上，覆盖影响面仍只算一条')
   })
 
   it('跨场景同指纹不算冲突：查重在库里就是规则级的', async () => {
-    const source = mergeSource([summaryOf(0, { ruleId: 'rule_2' })])
+    const source = mergeSource([summaryOf(0, { _id: 'rec_other', ruleId: 'rule_2' })])
     const result = await previewMockPack(source, packOf([ruleOf(1)]), { mode: 'merge', targetRuleId: 'rule_1' })
     assert.deepEqual(result.conflicts, [])
     assert.equal(result.conflictCount, 0)
+  })
+
+  it('包里的 id 被别的场景占住时预览就报 idOtherScene，并带上场景名', async () => {
+    const source = mergeSource([summaryOf(0, { _id: 'rec_0', ruleId: 'rule_2' })], ['订单中心', '库存中心'])
+    const result = await previewMockPack(source, packOf([ruleOf(1)]), { mode: 'merge', targetRuleId: 'rule_1' })
+    assert.deepEqual(result.conflicts.map(it => [it.kind, it.existingRecordId, it.existingRuleName]),
+      [['idOtherScene', 'rec_0', '库存中心']], '写库必败的 id 冲突不能留到导入失败才报')
+    assert.equal(result.conflictCount, 1)
+    assert.equal(result.enabledConflictCount, 0, '别的场景占住的 id 只会拦下写入，不算覆盖影响面')
   })
 
   it('existingEnabled 取库内那条记录的启用状态，覆盖风险提示靠它', async () => {
@@ -268,6 +279,7 @@ describe('previewMockPack：合并模式在目标场景内建冲突索引', () =
     const result = await previewMockPack(source, packOf([ruleOf(1)]), { mode: 'merge', targetRuleId: 'rule_1' })
     assert.equal(result.conflicts.length, 1)
     assert.equal(result.conflicts[0].existingEnabled, false, '被覆盖的是条没启用的规则，提示不该说「将影响生效规则」')
+    assert.equal(result.enabledConflictCount, 0, '停用记录不进覆盖影响面')
   })
 
   it('同指纹在库里出现两次（历史脏数据），冲突只报第一条', async () => {

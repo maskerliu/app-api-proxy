@@ -71,7 +71,7 @@ export interface MockRecordImportOptions {
    * 只在批与批之间看，批内不看不等于批内能断——`bulkDocs` 的原子单位就是这一批。
    */
   signal?: AbortSignal
-  /** 每写完一批报一次（已写批数 / 本次调用的总批数）：§6.5 定的是按批次计量，不按字节 */
+  /** 每写完一批报一次（本批写到的记录数 / 本次调用要写的记录数）；服务层再把多个场景累加成整次导入的进度 */
   onBatch?: (written: number, total: number) => void
 }
 
@@ -584,7 +584,6 @@ export class MockRepo extends BaseRepo<ProxyMock.MockRule> {
 
       const created: string[] = []
       const updated: string[] = []
-      const totalBatches = Math.ceil(docs.length / MOCK_PACK_WRITE_BATCH)
       let aborted = false
       for (let start = 0, batch = 0; start < docs.length; start += MOCK_PACK_WRITE_BATCH, batch++) {
         if (options?.signal?.aborted === true) {
@@ -610,7 +609,7 @@ export class MockRepo extends BaseRepo<ProxyMock.MockRule> {
         })
         // 按批作废整个场景的快照与响应缓存；「导入即生效」由 R4C-17 钉成集成断言
         this.notifyRecordChanged({ type: 'invalidate', ruleId })
-        options?.onBatch?.(batch + 1, totalBatches)
+        options?.onBatch?.(Math.min((batch + 1) * MOCK_PACK_WRITE_BATCH, docs.length), docs.length)
       }
 
       return {

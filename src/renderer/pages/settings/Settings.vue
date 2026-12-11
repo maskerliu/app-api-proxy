@@ -25,7 +25,7 @@
       </van-cell-group>
       <version-theme />
       <client-mgr />
-      <data-reset v-if="!isWeb" />
+      <data-reset v-if="canSaveConfig" />
     </div>
   </OverlayScrollbarsComponent>
 </template>
@@ -34,6 +34,7 @@
 import { OverlayScrollbarsComponent } from 'overlayscrollbars-vue'
 import { useRouter } from 'vue-router'
 import { scrollOptions } from '../../common/scroll'
+import { capabilities } from '../../common/capabilities'
 import ClientMgr from './ClientMgr.vue'
 import DataReset from './DataReset.vue'
 import SysInfo from './SysInfo.vue'
@@ -41,6 +42,7 @@ import VersionTheme from './VersionTheme.vue'
 
 const router = useRouter()
 const isWeb = window.isWeb
+const canSaveConfig = capabilities.canSaveConfig
 
 function open(path: string) {
   router.push(path)

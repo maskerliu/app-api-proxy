@@ -93,6 +93,10 @@ export function normalizeShareWebDavBase(raw: string): string {
   if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
     throw new MockError('remotePathMissing', shareErrorDetailOf('list', `scheme=${parsed.protocol}`))
   }
+  // 带 user:pass@ 的地址一律拒绝：凭据只走凭据存储，不进 URL、日志与错误 detail
+  if (parsed.username !== '' || parsed.password !== '') {
+    throw new MockError('remoteUrlInvalid', shareErrorDetailOf('list', 'url userinfo'))
+  }
   const path = parsed.pathname.split('/')
     // 折叠连续斜杠与丢掉空段：`//dav//AppApiProxy//` 与 `//dav/AppApiProxy/` 指的是同一个集合
     .filter((segment, index) => index === 0 || segment !== '')

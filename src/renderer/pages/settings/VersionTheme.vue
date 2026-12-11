@@ -45,7 +45,7 @@
       <template #right-icon>
         <!-- 加载圈默认 30px，字号小的时候比版本号那一格高；读同一控件高度，检测态行高不跳 -->
         <van-loading v-if="versionChecking" size="var(--app-control-height)" />
-        <van-button v-if="hasNewVersion" class="btn-icon-only" type="warning" plain size="small"
+        <van-button v-if="hasNewVersion && canDownloadUpdate" class="btn-icon-only" type="warning" plain size="small"
           @click="downloadNewVersion">
           <van-icon class="iconfont icon-version-update" />
         </van-button>
@@ -94,9 +94,12 @@ import { useI18n } from 'vue-i18n'
 import MiniSelect from '../components/MiniSelect.vue'
 import { scrollOptions } from '../../common/scroll'
 import { CommonStore, FONT_SIZE_MAX, FONT_SIZE_MIN } from '../../store'
+import { capabilities } from '../../common/capabilities'
 
 const commonStore = CommonStore()
 const i18n = useI18n()
+// Web 版没有主进程下载/安装通道，更新按钮不渲染，避免可点却毫无反馈
+const canDownloadUpdate = capabilities.canDownloadUpdate
 const versionChecking = ref<boolean>(false)
 const hasNewVersion = ref<boolean>(false)
 const showDownload = ref<boolean>(false)

@@ -135,6 +135,16 @@ export interface MockPackPreviewOptions {
   targetRuleId?: string | null
 }
 
+/**
+ * 导入进度：`written / total` 是**整次导入**的累计条数，不是一个场景内的批次数。
+ * 新建模式一个包里有几个场景都从同一个分母算起，多场景包不会来回重置。
+ */
+export interface MockPackImportProgress {
+  running: boolean
+  written: number
+  total: number
+}
+
 export interface MockPackImportOptions extends MockPackPreviewOptions {
   conflict?: MockPackConflictStrategy
   /** HAR 专用：默认跳过 js/css/图片 */
@@ -159,12 +169,14 @@ export interface MockPackIssue {
 
 /** 与库内既有记录的冲突点；`fingerprint` 型不会撞 `_id`，覆盖时按库内记录落点 */
 export interface MockPackConflict {
-  kind: 'id' | 'fingerprint'
+  kind: 'id' | 'fingerprint' | 'idOtherScene'
   ruleIndex: number
   recordIndex: number
   recordId?: string
   existingRecordId: string
   existingName?: string
+  /** `idOtherScene` 时给出占用该 id 的场景名，方便用户定位 */
+  existingRuleName?: string
   /** 覆盖会替换正在生效的规则，预览页据此给出「将影响 N 条已生效规则」 */
   existingEnabled?: boolean
 }
@@ -217,6 +229,11 @@ export interface MockPackPreviewResult {
   invalidCount: number
   /** 按「维度 × 条目」计：一条记录 `_id` 与指纹都撞就算两条，四象限要分开给策略 */
   conflictCount: number
+  /**
+   * 覆盖策略下会被替换、且此刻处于启用状态的库内记录数（按 `_id` 去重）。
+   * `idOtherScene` 不计：它只会拦下整批写入，不会替换任何记录。
+   */
+  enabledConflictCount: number
   /** 仅前 MOCK_PACK_ISSUE_PAGE_LIMIT 条；总数看 issueTotal */
   issues: MockPackIssue[]
   issueTotal: number

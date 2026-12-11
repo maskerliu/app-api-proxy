@@ -16,8 +16,6 @@ export const API_URL = {
     GetMockRecordByUrl: `${APPMOCK}/getMockRecordByUrl`,
     MATCH_MOCK_RECORD: `${APPMOCK}/matchMockRecord`,
     ANALYZE_MOCK_MATCH: `${APPMOCK}/analyzeMockMatch`,
-    GET_MOCK_MIGRATION_REPORT: `${APPMOCK}/getMockMigrationReport`,
-    REVERT_MOCK_MATCH: `${APPMOCK}/revertMockMatch`,
     GET_MOCK_MATCH_WARNINGS: `${APPMOCK}/getMockMatchWarnings`,
     // R4 规则导入/导出：与 R1 匹配引擎同批新增的端点一律用 UPPER_SNAKE 键，旧 PascalCase 不改名
     EXPORT_MOCK_PACK: `${APPMOCK}/exportMockPack`,
@@ -25,6 +23,7 @@ export const API_URL = {
     IMPORT_MOCK_PACK: `${APPMOCK}/importMockPack`,
     IMPORT_HAR: `${APPMOCK}/importHar`,
     CANCEL_MOCK_PACK_IMPORT: `${APPMOCK}/cancelMockPackImport`,
+    MOCK_PACK_IMPORT_PROGRESS: `${APPMOCK}/mockPackImportProgress`,
     ENABLE_MOCK_RECORDS: `${APPMOCK}/enableMockRecords`,
     GetServerConfig: `${APPMOCK}/getServerConfig`,
     SaveProxyConfig: `${APPMOCK}/saveProxyConfig`,

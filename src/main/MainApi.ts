@@ -132,6 +132,10 @@ const mainApi: IMainAPI = {
     ipcRenderer.invoke(MAIN_API_CMD.SetAppTheme, theme)
   },
 
+  setAppLanguage(lang: string) {
+    ipcRenderer.invoke(MAIN_API_CMD.SetAppLanguage, lang)
+  },
+
   setTitleBarDim(dim: number) {
     ipcRenderer.invoke(MAIN_API_CMD.SetTitleBarDim, dim)
   },

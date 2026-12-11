@@ -81,6 +81,7 @@ export const MOCK_PACK_CODES = [
  */
 export const MOCK_SHARE_CODES = [
   'remotePathMissing',
+  'remoteUrlInvalid',
   'remoteUnreachable',
   'remoteNotFound',
   'remoteForbidden',

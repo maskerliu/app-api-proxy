@@ -89,7 +89,7 @@
       <van-cell style="padding: 0;">
         <template #value>
           <vue-ace-editor ref="responseEditor" :fold="false" :fill="true" :fill-max-inset="stickyInset" searchable
-            :data="responseText" />
+            :lang="responseLang" :data="responseText" />
         </template>
       </van-cell>
     </van-cell-group>
@@ -98,10 +98,12 @@
 
 <script lang="ts" setup>
 import { ProxyMock } from '@shared'
+import { pickHeader } from '@shared/http-header'
 import { showToast } from 'vant'
 import { computed, nextTick, onMounted, onUnmounted, PropType, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { copyToClipboard } from '../../common/clipboard'
+import { responseBodyLang, responseBodyText } from '../../common/format'
 import { toKeyValueEntries } from '../../common/headerUtil'
 import VueAceEditor from '../components/VueAceEditor.vue'
 import MockRecordPanel from './mock/MockRecordPanel.vue'
@@ -151,11 +153,12 @@ const expandedHeaders = ref<string[]>([])
 const requestHeaders = computed(() => toKeyValueEntries(props.record?.headers))
 const responseHeaders = computed(() => toKeyValueEntries(props.record?.responseHeaders))
 const requestParams = computed(() => toKeyValueEntries(props.record?.requestData))
+// 响应语法跟随 Content-Type：XML 单独高亮，纯文本原样展示，结构化数据仍按 JSON 缩进
+const responseContentType = computed(() =>
+  String(pickHeader(props.record?.responseHeaders, 'content-type') ?? ''))
+const responseLang = computed(() => responseBodyLang(responseContentType.value, props.record?.responseData))
 // 响应体最多 1MB：放进 computed，避免每次重渲染（切换记录、滚动、计时）都重新序列化一遍
-const responseText = computed(() => {
-  const data = props.record?.responseData
-  return data == null ? '{}' : JSON.stringify(data, null, '\t')
-})
+const responseText = computed(() => responseBodyText(props.record?.responseData, responseLang.value))
 
 type TimingBarKey = 'connection' | 'send' | 'wait' | 'download' | 'overhead'
 

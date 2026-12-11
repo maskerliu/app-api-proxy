@@ -165,8 +165,8 @@ describe('导入单例（R4C-19：并发导入互相写同一个库）', () => {
   })
 })
 
-describe('进度读数（按批次，不按字节）', () => {
-  it('没在跑 → running:false；跑起来 → 当前场景的批次号；跑完 → 归零', async () => {
+describe('进度读数（累计条数，不按字节）', () => {
+  it('没在跑 → running:false；跑起来 → 累计已写条数；跑完 → 归零', async () => {
     const { service, state } = newService()
     assert.deepEqual(service.getImportProgress(), { running: false, written: 0, total: 0 })
 
@@ -177,8 +177,8 @@ describe('进度读数（按批次，不按字节）', () => {
 
     state.gates[0].before.resolve()
     await waitFor(() => service.getImportProgress().written === 1, '第一批的读数')
-    assert.deepEqual(service.getImportProgress(), { running: true, written: 1, total: 1 },
-      'onBatch 的读数要读得到，形式就是分子/分母那一对')
+    assert.deepEqual(service.getImportProgress(), { running: true, written: 1, total: 2 },
+      'onBatch 的读数要读得到，形式就是已写条数/整包条数')
 
     state.gates[0].after.resolve()
     await running

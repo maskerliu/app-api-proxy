@@ -135,7 +135,7 @@ export class PushClient {
         break
       }
       default:
-        showNotify({ message: 'unhandled code:' + msg.type, type: 'warning' })
+        showNotify({ message: $t('proxy.push.unhandled', { code: msg.type }), type: 'warning' })
     }
   }
 

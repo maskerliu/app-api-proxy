@@ -57,3 +57,15 @@ export function formatDay(date: Date): string {
 export function isOverImportLimit(recordCount?: number): boolean {
   return (recordCount ?? 0) > MOCK_PACK_MAX_RECORDS
 }
+
+/** Web 导出没有主进程回执，只能自己数包内记录；解析意外失败按 0 处理，不因此判导出失败 */
+export function countPackRecords(text: string): number {
+  try {
+    const pack = JSON.parse(text)
+    const rules = Array.isArray(pack?.rules) ? pack.rules : []
+    return rules.reduce((sum: number, rule: any) =>
+      sum + (Array.isArray(rule?.records) ? rule.records.length : 0), 0)
+  } catch {
+    return 0
+  }
+}

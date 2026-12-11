@@ -134,6 +134,7 @@ async function onConfigReady(config?: LocalServerConfig) {
   await commonStore.init(config)
   i18n.locale.value = commonStore.lang
   window.mainApi?.setAppTheme(commonStore.theme)
+  window.mainApi?.setAppLanguage(commonStore.lang)
   canRender.value = true
   clearTimeout(loadingTimer)
   closeLoading?.close()

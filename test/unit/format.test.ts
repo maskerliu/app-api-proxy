@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import {
   compactJson, formatBitrate, formatBytes, formatClock, formatDuration, formatElapsed, formatFrameOffset,
-  formatSampleRate, formatUptime, prettifyJson,
+  formatSampleRate, formatUptime, prettifyJson, responseBodyLang, responseBodyText,
 } from '@renderer/common/format'
 
 describe('formatBytes 字节阶梯', () => {
@@ -109,6 +109,23 @@ describe('JSON 美化与压缩', () => {
     assert.equal(prettifyJson('123'), '123')
     assert.equal(prettifyJson('null'), 'null')
     assert.equal(compactJson('[1,  2]'), '[1,2]')
+  })
+})
+
+describe('响应体语法与展示文本', () => {
+  it('Content-Type 含 xml 时按 XML，其余字符串按纯文本，结构化数据按 JSON', () => {
+    assert.equal(responseBodyLang('application/xml; charset=utf-8', '<a/>'), 'xml')
+    assert.equal(responseBodyLang('text/xml', null), 'xml')
+    assert.equal(responseBodyLang('text/plain', 'hello'), 'text')
+    assert.equal(responseBodyLang('application/json', { a: 1 }), 'json')
+    assert.equal(responseBodyLang('', null), 'json')
+  })
+
+  it('XML 与纯文本原样返回，不再套引号与转义；JSON 仍按制表符缩进', () => {
+    assert.equal(responseBodyText('<a>\n  <b>1</b>\n</a>', 'xml'), '<a>\n  <b>1</b>\n</a>')
+    assert.equal(responseBodyText('hello', 'text'), 'hello')
+    assert.equal(responseBodyText({ a: 1 }, 'json'), '{\n\t"a": 1\n}')
+    assert.equal(responseBodyText(null, 'json'), '{}')
   })
 })
 

@@ -26,7 +26,8 @@ const zhCN = {
     push: {
       registered: '注册成功',
       deviceRegistered: '设备[{uid}]注册成功',
-      kickedDown: '被踢下线'
+      kickedDown: '被踢下线',
+      unhandled: '未处理的推送类型：{code}'
     },
     statTag: '埋点',
     statEvent: '事件',
@@ -94,6 +95,7 @@ const zhCN = {
     densityFromTip: '这一段起于{time}',
     densityTo: '止',
     densityToTip: '这一段止于{time}',
+    recordsTrimmed: '列表只保留最近 {limit} 条记录，更早的已自动清理（失败记录与进行中的连接不清理）',
     socket: {
       dropped: '丢弃{count}',
       all: '全部',
@@ -268,6 +270,7 @@ const zhCN = {
       servesVariantHint: '命中此记录时返回变体「{name}」的响应；未设置应答变体时返回「基础响应」',
       setServing: '设为应答变体',
       deleteVariant: '删除变体',
+      deleteActiveVariantPrompt: '该变体正在作为应答变体，删除后将回退到基础响应，确定删除吗？',
       copySuffix: '副本',
       validation: {
         statusRange: '状态码需在100–599之间',
@@ -330,6 +333,7 @@ const zhCN = {
     // 用户看到远端报错时第一件要知道的就是本机有没有被动过。
     share: {
       remotePathMissing: '备份目录不存在或已被移除，请重新选择',
+      remoteUrlInvalid: '地址里不能带账号密码，请把凭据填到账号与密码栏',
       remoteUnreachable: '备份目录无法连接（网络盘离线或超时），本地库未受影响',
       remoteNotFound: '该目录中还没有备份',
       remoteForbidden: '没有权限读写备份位置，请检查该目录的权限',
@@ -401,14 +405,18 @@ const zhCN = {
       confirmPlain: '开始导入',
       confirm: '导入{count}条',
       importing: '导入中…',
+      progress: '已写入 {written} / {total} 条',
       cancelImport: '取消导入',
       cancelSent: '取消中…',
       again: '继续导入',
       done: '完成',
       failed: '导入失败',
       conflictId: '记录 ID 相同',
+      conflictIdOtherScene: '记录 ID 已被其他场景占用',
       conflictFingerprint: '匹配条件相同',
       conflictWith: '库内「{name}」',
+      conflictScene: '位于场景「{name}」',
+      conflictAffected: '其中 {count} 条已生效，覆盖后将被替换',
       conflictEnabled: '该条正在生效'
     },
     export: {
@@ -438,6 +446,7 @@ const zhCN = {
       saved: '已导出{ruleCount}个场景/{recordCount}条记录',
       savedWeb: '已下载{fileName}',
       failed: '导出失败：{reason}',
+      canceled: '已取消导出',
       overLimit: '包内{recordCount}条记录已超过导入上限{limit}条：这份包本程序读得动，导入时会被整包拒绝',
       webTip: 'Web 端不提供保存对话框，整个包会先读入浏览器再下载；场景较多或体积较大时建议使用桌面端。'
     },
@@ -458,6 +467,7 @@ const zhCN = {
       sortPriority: '优先级',
       limitWarn: '记录数已达{count}，建议拆分场景',
       limitReject: '记录数超过{limit}，启用操作已禁用',
+      total: '共 {count} 条',
       noMatch: '没有符合条件的记录',
       clearFilter: '清除筛选',
       warning: {
@@ -582,6 +592,7 @@ const zhCN = {
       testRun: '测试',
       testSeed: '填入录制请求',
       testUrlRequired: '请输入请求URL',
+      testSavedOnly: '测试使用已保存的规则，草稿改动不参与',
       testFailed: '匹配测试失败',
       testNotEnabled: '未获得匹配结果，请确认规则已保存',
       testHitUrl: '命中「{record}',
@@ -680,6 +691,7 @@ const zhCN = {
       serverDomain: '服务域名',
       port: '代理服务端口',
       portError: '端口已被占用，请更换',
+      portInvalid: '端口需为 1–65535 的整数',
       updateServer: '应用更新服务',
       apiDefineServer: 'API定义服务',
       theme: '主题',
@@ -694,7 +706,13 @@ const zhCN = {
     broadcast: {
       onlineClient: '在线客户端',
       clientDetail: '客户端详情',
-      placeholder: '请输入内容'
+      clientId: '客户端 ID',
+      clientKey: '连接标识',
+      clientIp: '客户端地址',
+      placeholder: '请输入内容',
+      emptyTitle: '还没有客户端接入',
+      emptyDesc: '被测 App 通过代理地址发来请求后，会在这里出现在线设备',
+      emptyAction: '打开接入向导'
     },
     data: {
       title: '数据管理',
@@ -810,12 +828,38 @@ const zhCN = {
       failed: '操作未完成'
     },
   },
-  // 开发者面板：面板内 Event Source/HLS等分组标题仍是组件里硬编码的技术名，未走i18n
   debug: {
     common: {
       title: '通用',
       devTools: '开发者工具'
+    },
+    eventSource: {
+      title: '事件流',
+      stream: '连接状态',
+      demoPush: '演示推送',
+      direct: '单发',
+      broadcast: '广播',
+      lastEvent: '最近事件'
+    },
+    hls: {
+      title: 'HLS',
+      urlPlaceholder: 'HLS 地址'
+    },
+    status: {
+      idle: '空闲',
+      waitingUid: '等待 UID',
+      connecting: '连接中',
+      connected: '已连接',
+      reconnecting: '重连中',
+      error: '出错'
     }
+  },
+  tray: {
+    rules: '用例管理',
+    settings: '设置',
+    onboarding: '接入向导',
+    devTools: '开发者面板',
+    quit: '退出'
   },
   onboarding: {
     title: '接入向导',
@@ -891,6 +935,10 @@ const zhCN = {
     desc: '查看服务健康状态、最近请求与错误，并排查目标地址是否可达',
     refresh: '刷新',
     report: '复制诊断报告',
+    reportMarkdown: '复制 Markdown 报告',
+    reportMarkdownCopied: 'Markdown 报告已复制（已脱敏）',
+    reportGeneratedAt: '生成时间',
+    reportVersion: '应用版本',
     reportCopied: '诊断报告已复制（已脱敏）',
     reportFailed: '报告复制失败',
     address: '服务地址',
@@ -920,6 +968,17 @@ const zhCN = {
       tcp: 'TCP 连接',
       tls: 'TLS 握手',
       http: 'HTTP 响应'
+    },
+    hint: {
+      timeout: { title: '连接超时', action: '检查网络是否可达、地址与端口是否正确，或稍后重试' },
+      dnsNotFound: { title: '域名解析失败', action: '检查域名拼写，确认当前网络使用的 DNS 能解析该域名' },
+      dnsTemp: { title: 'DNS 暂时不可用', action: '稍后重试；持续失败时更换 DNS 或检查内网 DNS 配置' },
+      refused: { title: '连接被拒绝', action: '确认目标端口有服务在监听，检查服务是否启动或被防火墙拦截' },
+      unreachable: { title: '网络不可达', action: '确认目标地址与本机连通，检查路由、VPN 或内网访问权限' },
+      reset: { title: '连接被重置', action: '目标服务或中间设备主动断开，检查服务端日志与网关策略后重试' },
+      certificate: { title: '证书不受信任', action: '目标使用自签名或过期证书；正式接入前需换成受信任证书' },
+      tls: { title: 'TLS 握手失败', action: '确认目标端口提供的是 HTTPS，且协议版本与加密套件兼容' },
+      unknown: { title: '诊断未通过', action: '核对地址与网络后重试；仍失败时复制诊断报告并附上原始错误' }
     }
   }
 }

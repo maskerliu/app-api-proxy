@@ -1,5 +1,5 @@
 <template>
-  <van-cell-group inset :title="$t('settings.broadcast.onlineClient') + '[' + clients.length + ']'">
+  <van-cell-group v-if="clients.length > 0" inset :title="$t('settings.broadcast.onlineClient') + '[' + clients.length + ']'">
     <van-field :border="false" :placeholder="$t('settings.broadcast.placeholder')" v-model="broadcastMsg">
       <template #right-icon>
         <van-button class="btn-icon-only" plain size="small" type="primary" @click="sendBroadcastMsg">
@@ -27,10 +27,10 @@
     <van-popup class="client-popup" round v-model:show="dialogVisible" teleport="#app">
       <div class="client-popup-head">{{ $t('settings.broadcast.clientDetail') }}</div>
       <van-cell-group class="client-detail" :border="false">
-        <van-field label="client id" input-align="right" :model-value="selectClient.uid" readonly />
-        <van-field label="client key" input-align="right" :model-value="selectClient.connId" readonly />
-        <van-field label="client ip" input-align="right" :model-value="`${selectClient.ip}:${selectClient.port}`"
-          readonly />
+        <van-field :label="$t('settings.broadcast.clientId')" input-align="right" :model-value="selectClient.uid" readonly />
+        <van-field :label="$t('settings.broadcast.clientKey')" input-align="right" :model-value="selectClient.connId" readonly />
+        <van-field :label="$t('settings.broadcast.clientIp')" input-align="right"
+          :model-value="`${selectClient.ip}:${selectClient.port}`" readonly />
 
         <van-field :placeholder="$t('settings.broadcast.placeholder')" v-model="imMsg">
           <template #right-icon>
@@ -44,16 +44,28 @@
       </van-cell-group>
     </van-popup>
   </van-cell-group>
+
+  <!-- 空态不只说「没有」：直接给出接入向导入口，省掉用户回头找菜单 -->
+  <div v-else class="client-empty">
+    <van-icon class="iconfont icon-network-data client-empty-icon" />
+    <div class="client-empty-title">{{ $t('settings.broadcast.emptyTitle') }}</div>
+    <div class="hint">{{ $t('settings.broadcast.emptyDesc') }}</div>
+    <van-button size="small" plain type="primary" @click="openOnboarding">
+      {{ $t('settings.broadcast.emptyAction') }}
+    </van-button>
+  </div>
 </template>
 <script lang="ts" setup>
 import { ProxyMock, getAllPushClients } from '@shared'
 import { OverlayScrollbarsComponent } from 'overlayscrollbars-vue'
 import { showNotify } from 'vant'
 import { computed, onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { scrollOptions } from '../../common/scroll'
 import { CommonStore } from '../../store'
 
 const commonStore = CommonStore()
+const router = useRouter()
 const dialogVisible = ref(false)
 const selectClient = ref<ProxyMock.ClientInfo>()
 const broadcastMsg = ref('')
@@ -101,8 +113,38 @@ function showOpMenu(client: ProxyMock.ClientInfo): void {
   selectClient.value = client
 }
 
+function openOnboarding(): void {
+  router.push('/onboarding')
+}
+
 </script>
 <style scoped>
+/* 空态占位：与列表卡片同宽同圆角，虚线框只在没有客户端时出现 */
+.client-empty {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--app-sp-sm);
+  margin: 0 var(--app-dialog-gutter);
+  padding: var(--van-padding-lg) var(--van-padding-md);
+  border: 1px dashed var(--van-border-color);
+  border-radius: var(--van-radius-lg);
+  text-align: center;
+}
+
+.client-empty-icon {
+  font-size: calc(var(--van-font-size-md) * 2.3);
+  color: var(--van-gray-5);
+}
+
+.client-empty-title {
+  color: var(--van-text-color);
+  font-size: var(--van-font-size-md);
+  font-weight: var(--van-font-bold);
+  line-height: var(--van-line-height-md);
+}
+
 .client-grid {
   /* 客户端网格内滚动，避免大数量时把 Settings 页拉得过长；用视口比例替代魔法数字 */
   max-height: 50vh;

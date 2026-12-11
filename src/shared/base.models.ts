@@ -120,14 +120,11 @@ export interface LocalServerConfig {
   mqttBroker?: string // MQTT Broker地址
 
   appVersion: string
-  theme: string
-  locales: string
   onboarded?: boolean // 是否已完成接入向导
   mockShare?: MockShareConfig // Mock 数据云共享：默认关闭，配置残缺时按关处理
 }
 
 export interface Version {
-  forceUpdate: boolean
   fullUpdate: boolean
   restart: boolean
   updateUrl: string

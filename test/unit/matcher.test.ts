@@ -287,6 +287,20 @@ describe('排序与冲突', () => {
     assert.equal(result.ordering, 'condition-count')
   })
 
+  it('AC-R1-10 · 首条即最终赢家时排序依据仍按与第二名的比较得出', () => {
+    const conditional = makeRecord({
+      id: 'rec_conditional',
+      match: makeMatch({ path: '/v1/users/*', pathType: 'glob', conditions: [condition('role', 'admin')] }),
+    })
+    const plain = makeRecord({
+      id: 'rec_plain', match: makeMatch({ path: '/v1/users/*', pathType: 'glob' }),
+    })
+    // 赢家排在第一位，旧实现只会在「后来者胜出」时更新，这里会错报 record-id
+    const result = matchedRecord([conditional, plain], 'GET', '/v1/users/10086?role=admin')
+    assert.equal(result.recordId, 'rec_conditional')
+    assert.equal(result.ordering, 'condition-count')
+  })
+
   it('AC-R1-10 · 条件完全并列时最近更新优先', () => {
     const older = makeRecord({
       id: 'rec_a', updatedAt: 100, match: makeMatch({ path: '/v1/users' }),
@@ -534,6 +548,29 @@ describe('未命中诊断', () => {
     assert.equal(failure.actual, '/v1/users/10086')
     assert.equal(failure.suggestion, 'edit-record')
     assert.equal(result.miss.suggestion, 'edit-record')
+  })
+
+  it('AC-R1-06 · Header 失败建议落在可执行的编辑动作上', () => {
+    const record = makeRecord({
+      id: 'rec_header',
+      match: makeMatch({ path: '/v1/users', headerConditions: [headerCondition('x-role', 'admin')] }),
+    })
+    const result = matchedRecord([record], 'GET', '/v1/users', { 'x-role': 'user' })
+
+    assert.equal(result.matched, false)
+    const failure = result.miss.failures.find(it => it.dimension === 'header')
+    assert.equal(failure.suggestion, 'edit-record', 'UI 没有忽略 Header 的动作，不能建议 ignore-key')
+    assert.equal(result.miss.suggestion, 'edit-record')
+  })
+
+  it('AC-R1-06 · 只有真正不匹配的维度进入失败项', () => {
+    const record = makeRecord({
+      id: 'rec_method', match: makeMatch({ method: 'POST', conditions: [condition('role', 'admin')] }),
+    })
+    const result = matchedRecord([record], 'GET', '/v1/users?role=admin')
+
+    assert.equal(result.matched, false)
+    assert.deepEqual(result.miss.failures.map(it => it.dimension), ['method'])
   })
 
   it('AC-R1-06 · Query 失败建议忽略该键', () => {

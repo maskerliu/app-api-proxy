@@ -7,7 +7,7 @@ import { API_URL } from '@shared/api.const'
 import { PushClient } from '../common/pushClient'
 import { $t } from '../../lang'
 
-export { ProxyRecordStore } from './proxyRecords'
+export { MAX_RECORDS, ProxyRecordStore } from './proxyRecords'
 
 let pushClient: PushClient | null = null
 
@@ -77,6 +77,12 @@ const FONT_SIZE_TAB_DELTA = 1
 export function mdFontSizeOf(size: number): number {
   const level = Math.min(FONT_SIZE_MAX, Math.max(FONT_SIZE_MIN, size))
   return FONT_SIZE_MD_STEPS[level - FONT_SIZE_MIN]
+}
+
+/** 字号档位归一：越界夹到 7–10，非法值回默认 9；抽成纯函数便于单测 */
+export function normalizeFontSizeValue(value: string | number): number {
+  const size = typeof value == 'number' ? value : parseInt(value ?? '')
+  return Number.isFinite(size) ? Math.min(FONT_SIZE_MAX, Math.max(FONT_SIZE_MIN, size)) : FONT_SIZE_DEFAULT
 }
 
 export { FONT_SIZE_MIN, FONT_SIZE_MAX }
@@ -160,8 +166,7 @@ export const CommonStore = defineStore('Common', {
       })
     },
     normalizeFontSize(value: string | number): number {
-      const size = typeof value == 'number' ? value : parseInt(value ?? '')
-      return Number.isFinite(size) ? Math.min(FONT_SIZE_MAX, Math.max(FONT_SIZE_MIN, size)) : FONT_SIZE_DEFAULT
+      return normalizeFontSizeValue(value)
     },
     updateFontSize() {
       this.fontSize = this.normalizeFontSize(this.fontSize)
@@ -179,6 +184,8 @@ export const CommonStore = defineStore('Common', {
     updateLang(lang: string) {
       this.lang = lang
       window.localStorage.setItem('lang', lang)
+      // 托盘菜单在渲染层之外，切语言时同步一次，别让它停在旧文案上
+      window.mainApi?.setAppLanguage(lang)
     },
     updateShowQrCode(show: boolean) {
       this.showQrCode = show

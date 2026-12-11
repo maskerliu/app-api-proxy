@@ -29,6 +29,11 @@ export async function runUpdate(version: Version) {
     console.warn('update already in progress, duplicated request ignored')
     return
   }
+  // 清单里的下载地址同样只认 https：清单本身来自 https，但 updateUrl 由清单内容决定，不能信任它一定安全
+  if (!/^https:\/\//i.test(String(version.updateUrl ?? ''))) {
+    notifyDownloadFailed('更新地址必须使用 HTTPS')
+    return
+  }
 
   const controller = new AbortController()
   activeUpdate = controller
@@ -52,6 +57,11 @@ function throwIfAborted(signal?: AbortSignal) {
 }
 
 async function incrementUpdate(version: Version, signal?: AbortSignal) {
+  // 没有 sha512 就不下载：增量包下载后无法验证完整性，宁可提前失败也不把未校验文件解压进安装目录
+  if (!version.sha512) {
+    notifyDownloadFailed('更新包缺少校验信息，无法安装')
+    return
+  }
   const updateDir = path.join(USER_DATA_DIR, 'update')
   const sourceFile = path.join(updateDir, `app-${version.version}.gz`)
   // 先解压到用户目录（始终可写），安装目录不可写时由重启 helper 提权替换

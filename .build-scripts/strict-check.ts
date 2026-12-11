@@ -14,6 +14,7 @@ const CLEAN_PATHS = [
   'src/main/service/mock.migration.ts',
   'src/renderer/common',
   'src/renderer/pages/proxy/delay.preset.ts',
+  'src/renderer/pages/proxy/mock/useImportSession.ts',
 ]
 
 const parsed = ts.readConfigFile(path.join(ROOT, CONFIG), ts.sys.readFile)

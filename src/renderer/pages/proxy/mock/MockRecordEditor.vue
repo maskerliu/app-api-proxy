@@ -107,6 +107,7 @@
 import { MOCK_MAX_VARIANTS, ProxyMock } from '@shared'
 import { OverlayScrollbarsComponent } from 'overlayscrollbars-vue'
 import type { FieldInstance } from 'vant'
+import { showConfirmDialog } from 'vant'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { scrollOptions } from '../../../common/scroll'
@@ -256,7 +257,15 @@ function duplicateVariant() {
   selectedVariantId.value = variant.id
 }
 
-function removeVariant(variant: ProxyMock.MockVariant) {
+async function removeVariant(variant: ProxyMock.MockVariant) {
+  // 删除活动变体会让命中响应悄悄退回基础响应，先让用户确认这次回退
+  if (record.value.activeVariantId === variant.id) {
+    try {
+      await showConfirmDialog({ message: t('mock.editor.deleteActiveVariantPrompt') })
+    } catch (err) {
+      return
+    }
+  }
   const variants = record.value.variants
   const index = variants.findIndex(it => it.id === variant.id)
   if (index < 0) return
