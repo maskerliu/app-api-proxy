@@ -21,7 +21,6 @@ export const API_URL = {
     EXPORT_MOCK_PACK: `${APPMOCK}/exportMockPack`,
     PREVIEW_MOCK_PACK: `${APPMOCK}/previewMockPack`,
     IMPORT_MOCK_PACK: `${APPMOCK}/importMockPack`,
-    IMPORT_HAR: `${APPMOCK}/importHar`,
     CANCEL_MOCK_PACK_IMPORT: `${APPMOCK}/cancelMockPackImport`,
     MOCK_PACK_IMPORT_PROGRESS: `${APPMOCK}/mockPackImportProgress`,
     ENABLE_MOCK_RECORDS: `${APPMOCK}/enableMockRecords`,

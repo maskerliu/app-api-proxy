@@ -133,18 +133,6 @@ export function importMockPack(file: File | Blob, options: MockPackImportOptions
   }, packForm(file), packUploadOptions(requestOptions))
 }
 
-export function importHar(file: File | Blob, options: MockPackImportOptions,
-  requestOptions?: RequestOptions) {
-  return formPost<MockPackImportResult>(API_URL.IMPORT_HAR, undefined, {
-    mode: options.mode,
-    targetRuleId: options.targetRuleId ?? undefined,
-    // 与 `importMockPack` 同一组键：合并模式的冲突策略对 HAR 派生的记录一样成立（同 path 不同域名的两条会撞指纹）
-    conflict: options.conflict,
-    includeStatic: options.includeStatic,
-    sceneName: options.sceneName ?? undefined,
-  }, packForm(file), packUploadOptions(requestOptions))
-}
-
 /**
  * 取消当前那次导入：信号落在写库的批与批之间，已写进去的一条不动，没写的逐条以 `packWriteAborted` 交代。
  * 回 `false` 表示「此刻没有导入任务」——不是失败，弹窗照常等那次请求的回执。

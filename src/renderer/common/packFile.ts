@@ -3,7 +3,7 @@ import { MOCK_PACK_FILE_ACCEPT, MOCK_PACK_MAX_FILE_BYTES, MockPackKind } from '@
 import { $t } from '../../lang'
 
 /**
- * 选一个规则包或 HAR 文件，两种部署形态共用同一把通道：渲染层只交出 `File` 句柄，字节由浏览器
+ * 选一个规则包文件，两种部署形态共用同一把通道：渲染层只交出 `File` 句柄，字节由浏览器
  * 分块读盘再 multipart 上传，主进程从不按「客户端给的路径」去开文件。
  * 改传路径看着省一次上传，实际是给本机服务开一个任意文件读的口子，而 Web 部署形态下同一个端点
  * 还要服务远端浏览器；Electron 里点 `<input type="file">` 弹的本来就是系统选择框，省不下体验。

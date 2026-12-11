@@ -37,8 +37,6 @@ export function mockPackVersionOf(records: Array<{ match?: MockMatchRule | null 
 export const MOCK_PACK_MAX_FILE_BYTES = 50 * 1024 * 1024
 /** 单包记录总数：超过即整包拒绝，提示按场景拆分 */
 export const MOCK_PACK_MAX_RECORDS = 5000
-/** 单个 HAR 文件的 entry 数：超过即整包拒绝 */
-export const MOCK_HAR_MAX_ENTRIES = 1000
 /** 预览与结果页只回传前 N 条明细，其余按同类原因折叠计数 */
 export const MOCK_PACK_ISSUE_PAGE_LIMIT = 200
 /**
@@ -49,19 +47,17 @@ export const MOCK_PACK_DETAIL_MAX_CHARS = 32
 /** 批量写库的分片大小，与仓库层 DELETE_BATCH 同一节奏 */
 export const MOCK_PACK_WRITE_BATCH = 200
 
-export const MOCK_PACK_KINDS = ['pack', 'har'] as const
+export const MOCK_PACK_KINDS = ['pack'] as const
 export type MockPackKind = typeof MOCK_PACK_KINDS[number]
 
 /**
  * 文件选择框的白名单。两种部署形态共用同一把 `<input type="file">`：扩展名管住「知道自己后缀」的用户，
- * mimetype 管住只认类型的系统对话框。`.har` 在多数系统里没有登记 MIME，浏览器给的 `File.type` 常是空串，
- * 所以主力是扩展名那一半；上传时由 `proxy.api.withFallbackMimeType` 补 part 的 Content-Type，
+ * mimetype 管住只认类型的系统对话框；上传时由 `proxy.api.withFallbackMimeType` 补 part 的 Content-Type，
  * 服务端才把它当文件而不是普通字段。
  * 键集必须等于 `MOCK_PACK_KINDS`——新增 kind 忘了配白名单，pack-file.test.ts 立刻变红。
  */
 export const MOCK_PACK_FILE_ACCEPT: Record<MockPackKind, string> = {
-  pack: '.json,application/json',
-  har: '.har,application/har+json,application/json'
+  pack: '.json,application/json'
 }
 
 /** new=新建场景（ID 全部重生成），merge=合并到目标场景（保留包内 recordId 以支持幂等重放） */
@@ -147,14 +143,6 @@ export interface MockPackImportProgress {
 
 export interface MockPackImportOptions extends MockPackPreviewOptions {
   conflict?: MockPackConflictStrategy
-  /** HAR 专用：默认跳过 js/css/图片 */
-  includeStatic?: boolean
-  /**
-   * HAR 专用：一个文件一个场景，场景名取文件名（PRD 4.4.5）。
-   * 只能由选文件的那一侧给——`FormFileText` 通道传回来的是文本，
-   * multipart 里没带 Content-Type 的文件部分被 formidable 当普通字段处理，原始文件名在那一步就丢了。
-   */
-  sceneName?: string | null
 }
 
 /** 条目级失败明细：复用 `err.issues` 通道回传，只补定位用的下标 */
@@ -264,12 +252,6 @@ export interface MockPackSkipped {
   /** 包内坐标：一个包可以有多个场景，只给 `recordIndex` 指不回是哪条 */
   ruleIndex?: number
   recordIndex?: number
-  /**
-   * HAR 专用：文件里的 entry 下标（与 `mock.har.ts` 的 `HarSkipped.entryIndex` 同一个坐标）。
-   * 包内坐标指不回原始文件——HAR 跳过的那些条目压根没进包，`ruleIndex`/`recordIndex` 对它们无意义，
-   * 而 AC-R4-06 要的是「展示原因」，用户得能回到文件里数出第几条。
-   */
-  entryIndex?: number
   reason: MockErrorCode | string
   detail?: string
 }
@@ -306,10 +288,6 @@ export interface MockPackImportResult {
    * 但 `aborted` 为真，结果页要分得开「没写完」和「写坏了」。
    */
   aborted: boolean
-  /** HAR 不区分域名，与既有规则构成遮蔽的条数（Q2 的代价） */
-  shadowedCount?: number
-  /** HAR 专用：Path 参数化建议，不自动应用 */
-  suggestions?: MockPackIssue[]
 }
 
 /** 脱敏后的固定掩码：不写成空串，空串会让导入侧把「头不存在」和「头被脱敏」混为一谈 */
@@ -445,7 +423,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 /**
  * 诊断用的取值摘要：detail 会进响应体，不能把用户文件里的任意长串原样带出去。
  * 数组单独说破：`String([])` 是空串，坏在顶层时 detail 只剩「top level is 」，
- * 而这恰恰是「拿 HAR/别的工具的 JSON 打这个端点」最常见的形状。
+ * 而这恰恰是「拿别的工具的 JSON 打这个端点」最常见的形状。
  */
 export function describeValue(value: unknown): string {
   if (Array.isArray(value)) return `array(${value.length})`

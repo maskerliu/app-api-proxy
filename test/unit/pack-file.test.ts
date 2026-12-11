@@ -29,7 +29,7 @@ const { API_URL } = await import('@shared/api.const')
 const { MOCK_PACK_FILE_ACCEPT, MOCK_PACK_KINDS, MOCK_PACK_MAX_FILE_BYTES } = await import('@shared/mock.pack')
 const { pickPackFile } = await import('@renderer/common/packFile')
 const { BaseRouter, ParamType } = await import('@main/router/base.router')
-const { importHar } = await import('@shared/proxy.api')
+const { importMockPack } = await import('@shared/proxy.api')
 const { updateBaseDomain } = await import('@shared/base.api')
 const { $t } = await import('../../src/lang')
 
@@ -93,7 +93,7 @@ async function pick(kind: string, file?: File) {
   return pending
 }
 
-// 探针挂在真实端点上、客户端用真实 importHar，只把路由处理换成回显：
+// 探针挂在真实端点上、客户端用真实 importMockPack，只把路由处理换成回显：
 // 桩端点会把包内容丢掉，用它测不出「字节有没有原样到齐」。
 class EchoRouter extends BaseRouter {
   received: Array<any> = []
@@ -101,10 +101,12 @@ class EchoRouter extends BaseRouter {
   protected initApiInfos(): void {
     this.addApiInfo({
       method: 'post',
-      path: API_URL.IMPORT_HAR,
+      path: API_URL.IMPORT_MOCK_PACK,
       params: [
         { key: 'pack', type: ParamType.FormFileText },
         { key: 'mode', type: ParamType.Query },
+        { key: 'targetRuleId', type: ParamType.Query },
+        { key: 'conflict', type: ParamType.Query },
       ],
       handler: (pack: unknown, mode: unknown) => {
         this.received.push({ pack, mode })
@@ -124,20 +126,15 @@ updateBaseDomain(`http://127.0.0.1:${(server.address() as AddressInfo).port}`)
 after(() => new Promise<void>(resolve => server.close(() => resolve())))
 
 describe('导入文件选择通道（R4C-27 前置）', () => {
-  it('两种 kind 的白名单都在，且没有第三种 kind 漏配', () => {
+  it('白名单键集与 kind 一致，且规则包按扩展名与 mimetype 两头放行', () => {
     assert.deepEqual(Object.keys(MOCK_PACK_FILE_ACCEPT).sort(), [...MOCK_PACK_KINDS].sort())
     assert.ok(MOCK_PACK_FILE_ACCEPT.pack.includes('.json'), '规则包按扩展名放行')
     assert.ok(MOCK_PACK_FILE_ACCEPT.pack.includes('application/json'))
-    // .har 在多数系统里没有登记 MIME，扩展名那一半才是主力，mimetype 只给只认类型的系统对话框
-    assert.ok(MOCK_PACK_FILE_ACCEPT.har.includes('.har'))
-    assert.ok(MOCK_PACK_FILE_ACCEPT.har.includes('application/har+json'))
   })
 
   it('accept 由 kind 决定，选择框只收这一种文件', async () => {
-    await pick('har')
-    assert.equal(lastInput.type, 'file')
-    assert.equal(lastInput.accept, MOCK_PACK_FILE_ACCEPT.har)
     await pick('pack')
+    assert.equal(lastInput.type, 'file')
     assert.equal(lastInput.accept, MOCK_PACK_FILE_ACCEPT.pack)
   })
 
@@ -156,7 +153,7 @@ describe('导入文件选择通道（R4C-27 前置）', () => {
   })
 
   it('超过 50MB 先在本机拦下，只给一句可读的文案', async () => {
-    assert.equal(await pick('pack', fileOf('huge.har', MOCK_PACK_MAX_FILE_BYTES + 1)), null)
+    assert.equal(await pick('pack', fileOf('huge.json', MOCK_PACK_MAX_FILE_BYTES + 1)), null)
     assert.deepEqual(globalThis.__notifies, [
       { type: 'warning', message: $t('mock.pack.packTooLarge'), duration: 2000 },
     ])
@@ -166,28 +163,28 @@ describe('导入文件选择通道（R4C-27 前置）', () => {
   })
 
   it('取消不是失败：不回文件、也不弹任何提示', async () => {
-    assert.equal(await pick('har'), null)
+    assert.equal(await pick('pack'), null)
     assert.equal(globalThis.__notifies.length, 0)
     assert.ok(lastInput.removed)
   })
 
   it('选择器交出的 File 一路到服务端文本，非 ASCII 与 CRLF 原样到齐', async () => {
-    const text = `{"log":{"version":"1.2","comment":"${NON_ASCII}","entries":[]}}`
-    // Windows 下 .har 常常没有登记 MIME，浏览器给的 File.type 就是空串；
-    // 客户端补上 octet-stream 之后服务端才把它当文件而不是普通字段——文本能原样回来就是证明
-    const file = await pick('har', new File([text], '订单中心.har'))
+    const text = `{"format":"appapi-mock-pack","version":2,"comment":"${NON_ASCII}","rules":[]}`
+    // 浏览器给的 File.type 可能为空串；客户端补上 octet-stream 之后服务端才把它当文件而不是普通字段——
+    // 文本能原样回来就是证明
+    const file = await pick('pack', new File([text], '订单中心.json'))
     assert.equal(file.type, '')
 
-    await importHar(file, { mode: 'new' })
+    await importMockPack(file, { mode: 'new' })
     assert.equal(echo.received.length, 1)
     assert.equal(echo.received[0].pack, text)
     assert.equal(echo.received[0].mode, 'new')
   })
 
   it('浏览器给出 mimetype 时结果不变：格式分派不看 mimetype', async () => {
-    const text = `{"log":{"version":"1.2","comment":"${NON_ASCII}","entries":[]}}`
-    const file = await pick('har', new File([text], '订单中心.har', { type: 'application/har+json' }))
-    await importHar(file, { mode: 'merge', targetRuleId: 'r1' })
+    const text = `{"format":"appapi-mock-pack","version":2,"comment":"${NON_ASCII}","rules":[]}`
+    const file = await pick('pack', new File([text], '订单中心.json', { type: 'application/json' }))
+    await importMockPack(file, { mode: 'merge', targetRuleId: 'r1' })
     assert.equal(echo.received.at(-1).pack, text)
     assert.equal(echo.received.at(-1).mode, 'merge')
   })

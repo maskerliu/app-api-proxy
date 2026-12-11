@@ -15,11 +15,9 @@ import { makeMatch } from '../unit/fixtures'
 // 与 pack-export.bench.ts 同一套组织方式：每档各起一个进程（堆与 RSS 在同进程里单调上涨，
 // 先跑的那档会把后一档的基线抬高），子进程只打一行 RESULT，父进程汇总、比对、下断言。
 //
-// 三档对着契约里的三个上限：
+// 两档对着契约里的两个上限：
 //   pack50mb —— 响应体把包顶到 50MB 档，问「读路留下多少活堆、写进去要多久」
 //   pack5k   —— 5,000 条小响应体，问「条数本身值多少毫秒、批与批之间堆涨不涨」
-//   har1k    —— 1,000 条 HAR entry，只量解析与映射层：接线之后写库走的就是 pack5k 那条既有包链路，
-//               再量一遍只是把同一笔开销数两遍
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const SELF = path.resolve(ROOT, 'test/bench/pack-import.bench.ts')
@@ -33,9 +31,6 @@ const SMALL_BODY_BYTES = 200
  * 贴着 50MB 但不越过它——越过就测成了拒绝档，那一档由 pack-validate 的单测钉着，不需要基准。
  */
 const BIG_BODY_BYTES = 8 * 1024
-const HAR_ENTRY_COUNT = 1_000
-/** HAR 每条的响应体：真实抓包里 1KB 量级最常见，几 MB 文本就够量解析层 */
-const HAR_BODY_BYTES = 1024
 
 let DATA_DIR: string = null
 /** 临时库的仓库实例：句柄要在收尾时显式关掉，Windows 上才删得掉那棵目录 */
@@ -199,66 +194,7 @@ async function measurePack(bodyBytes: number): Promise<PackRow> {
   }
 }
 
-interface HarRow {
-  textBytes: number
-  /** 文件里的 entry 总数 */
-  entries: number
-  /** 过了逐条判定、进到映射层的条数 */
-  parsed: number
-  parseSkipped: number
-  mapped: number
-  mapSkipped: number
-  parseMs: number
-  stageMs: number
-  mapMs: number
-  liveMb: number
-  garbageMb: number
-}
-
-/** 一份能过闸的 HAR：GET + 有响应 + 非静态资源，逐条 path 不同，避免建议层把 1,000 条并成一个模式 */
-function buildHarText(): string {
-  const entries = Array.from({ length: HAR_ENTRY_COUNT }, (_unused, i) => ({
-    request: {
-      method: 'GET', url: `https://api.demo.com/api/order/detail/${i}`,
-      headers: [{ name: 'accept', value: 'application/json' }],
-      queryString: [{ name: 'id', value: String(i) }],
-    },
-    response: {
-      status: 200, statusText: 'OK',
-      headers: [{ name: 'content-type', value: 'application/json;charset=utf-8' }],
-      content: { size: HAR_BODY_BYTES, mimeType: 'application/json', text: bodyOf(i, HAR_BODY_BYTES) },
-    },
-  }))
-  return JSON.stringify({ log: { version: '1.2', creator: { name: 'bench' }, entries } })
-}
-
-async function measureHar(): Promise<HarRow> {
-  const { readHarText, parseHarEntries, mapHarEntries } = await import('@main/service/mock.har')
-
-  const text = buildHarText()
-  const bytes = Buffer.byteLength(text, 'utf8')
-
-  const base = gcMb()
-  const parseStart = performance.now()
-  const doc = readHarText(text, bytes)
-  const parseMs = performance.now() - parseStart
-  const stageStart = performance.now()
-  const staged = parseHarEntries(doc.entries)
-  const stageMs = performance.now() - stageStart
-  const mapStart = performance.now()
-  const mapped = mapHarEntries(staged.entries)
-  const mapMs = performance.now() - mapStart
-  const dirty = heapMb() - base
-  const live = gcMb() - base
-
-  return {
-    textBytes: bytes, entries: doc.entries.length, parsed: staged.entries.length,
-    parseSkipped: staged.skipped.length, mapped: mapped.records.length, mapSkipped: mapped.skipped.length,
-    parseMs, stageMs, mapMs, liveMb: live, garbageMb: dirty - live,
-  }
-}
-
-function spawn(mode: string): { mode: string; row: PackRow | HarRow } {
+function spawn(mode: string): { mode: string; row: PackRow } {
   const run = spawnSync(process.execPath, ['--expose-gc', '--import', 'tsx', SELF, `--mode=${mode}`],
     { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
   if (run.status !== 0) {
@@ -314,33 +250,17 @@ async function runParent(): Promise<void> {
     process.exit(1)
   }
   console.log(`\n[bench] R4 导入压力：体积档 5,000 条 × ${BIG_BODY_BYTES / 1024}KB 响应体` +
-    ` · 条数档 5,000 条 × ${SMALL_BODY_BYTES}B · HAR 档 ${HAR_ENTRY_COUNT} entry` +
+    ` · 条数档 5,000 条 × ${SMALL_BODY_BYTES}B` +
     '（每档各起一个进程，避免前一档抬高后一档的基线）')
 
-  const bigRow = spawn('pack50mb').row as PackRow
-  const smallRow = spawn('pack5k').row as PackRow
-  const harRow = spawn('har1k').row as HarRow
+  const bigRow = spawn('pack50mb').row
+  const smallRow = spawn('pack5k').row
 
   console.log(`  ${packReport('pack50mb', bigRow)}`)
   console.log(`  ${packReport('pack5k  ', smallRow)}`)
-  console.log(`  har1k    ${mb(harRow.textBytes).toFixed(1)}MB · ${harRow.entries} entry` +
-    ` · 信封+解析 ${harRow.parseMs.toFixed(0)}ms · 逐条判定 ${harRow.stageMs.toFixed(0)}ms` +
-    ` · 映射 ${harRow.mapMs.toFixed(0)}ms → 成记录 ${harRow.mapped}（判定跳 ${harRow.parseSkipped}` +
-    ` / 映射跳 ${harRow.mapSkipped}）· 活堆 +${harRow.liveMb.toFixed(1)}MB（垃圾 +${harRow.garbageMb.toFixed(1)}MB）`)
 
   assertPackRow('pack50mb', bigRow)
   assertPackRow('pack5k', smallRow)
-  assert.equal(harRow.entries, HAR_ENTRY_COUNT, 'har1k：entry 没有全部读出来')
-  assert.equal(harRow.parsed, HAR_ENTRY_COUNT, 'har1k：逐条判定跳掉了条目，文本形状不合契约')
-  assert.equal(harRow.mapped, HAR_ENTRY_COUNT, 'har1k：映射层有跳过，量到的不是 1,000 条的耗时')
-  // 三段跑完文本、解析出的 entry、映射出的记录还都挂在作用域里，所以这一格活堆是「整包 + 每条的对象开销」，
-  // 不是「读了两份」。允许量按每条 4KB 摊：HAR 的响应体只有 1KB，摊不出包体积那种比例
-  const harAllowance = mb(harRow.textBytes) + mb(HAR_ENTRY_COUNT * 4 * 1024)
-  if (harRow.liveMb > harAllowance) {
-    console.error(`\nhar1k：三段跑完仍活着 ${harRow.liveMb.toFixed(1)}MB，超出 HAR 文本 ` +
-      `${mb(harRow.textBytes).toFixed(1)}MB + 每条 4KB 开销的 ${harAllowance.toFixed(1)}MB`)
-    process.exit(1)
-  }
 
   // 下面四组阈值由 2026-11-21 首轮实测定，只用来抓失控的倍率，不用来宣称达标线。
   const bigMb = mb(bigRow.packBytes)
@@ -396,9 +316,7 @@ async function runChild(mode: string): Promise<void> {
   mkdirSync(path.join(DATA_DIR, 'biz_storage'), { recursive: true })
   process.env.MOCK_MIGRATION_USER_DATA = DATA_DIR
 
-  const row = mode === 'har1k'
-    ? await measureHar()
-    : await measurePack(mode === 'pack50mb' ? BIG_BODY_BYTES : SMALL_BODY_BYTES)
+  const row = await measurePack(mode === 'pack50mb' ? BIG_BODY_BYTES : SMALL_BODY_BYTES)
   process.stdout.write(`RESULT ${JSON.stringify({ mode, row })}\n`)
 
   // 临时库在系统临时目录，绝不指向用户数据目录。level 的句柄不先关掉，Windows 上这一下必 EBUSY

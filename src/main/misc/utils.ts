@@ -123,11 +123,11 @@ export function parseJsonBody(req: Request) {
 
 /**
  * 取上传内容的 utf-8 文本，不做任何 mimetype 猜测：
- * `.har` 的 mimetype 由操作系统 MIME 表决定，浏览器可能给 application/json、
- * application/octet-stream 或空串，按类型分派会把「格式不对」变成「内部错误」。
+ * 浏览器给的 mimetype 由操作系统 MIME 表决定，可能是 application/json、application/octet-stream 或空串，
+ * 按类型分派会把「格式不对」变成「内部错误」。
  * 空串时 formidable 根本不把它当文件（见 Formidable.js 的 `if (!part.mimetype)`），
  * 内容会以字符串留在 fields 里，所以这里两种形状都要接住。
- * 是规则包还是 HAR 由服务端按包内 format 字段判断。
+ * 文件是不是规则包由服务端按包内 format 字段判断。
  */
 export function fetchFormFileText(part?: File | File[] | string | string[]): string | undefined {
   const item = Array.isArray(part) ? part[0] : part

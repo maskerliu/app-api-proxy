@@ -312,17 +312,12 @@ const zhCN = {
     // 键集与 src/shared/mock.errors.ts 的 MOCK_PACK_CODES 严格相等（test/unit/pack-errors.test.ts 断言）。
     // 独立于 editor.validation：导入失败多数要在文件侧或数据侧修，不是编辑器里能改好的。
     pack: {
-      packFormatUnknown: '文件不是AppApiProxy规则包，也不是HAR',
+      packFormatUnknown: '文件不是AppApiProxy规则包',
       packVersionUnsupported: '规则包版本高于当前程序，请升级后再导入',
       packTooLarge: '文件超过50MB，请按场景拆分后重新导出',
       packRecordLimit: '包内记录超过 5000 条，请按场景拆分',
       packEmpty: '没有任何可导入的条目',
       packModeUnsupported: '导入模式仅支持「新建场景」或「合并到现有场景」',
-      harEntryLimit: 'HAR条目超过1000条，请分批导出',
-      harNoResponse: '该请求没有响应记录，已跳过',
-      harBodyUnreadable: '响应体缺失或无法解码，已跳过',
-      harUnsupportedProtocol: '请求协议不是http/https，已跳过',
-      harStaticResource: 'js/css/图片等静态资源，默认已跳过',
       packFieldDefaulted: '包内缺少该字段或取值无效，已按默认值补齐',
       packIdCollision: '库中已有相同 ID 的记录，该条已跳过',
       packImportInProgress: '已有导入任务进行中，请等待完成或先取消',

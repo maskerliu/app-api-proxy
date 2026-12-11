@@ -312,17 +312,12 @@ const en = {
     // 键集与 src/shared/mock.errors.ts 的 MOCK_PACK_CODES 严格相等（test/unit/pack-errors.test.ts 断言）。
     // 独立于 editor.validation：导入失败多数要在文件侧或数据侧修，不是编辑器里能改好的。
     pack: {
-      packFormatUnknown: 'Not an AppApiProxy rule pack or a HAR file',
+      packFormatUnknown: 'Not an AppApiProxy rule pack',
       packVersionUnsupported: 'The pack is newer than this app; upgrade before importing',
       packTooLarge: 'File exceeds 50MB; split scenarios and export again',
       packRecordLimit: 'More than 5000 records in the pack; split by scenario',
       packEmpty: 'No importable entries',
       packModeUnsupported: 'Import mode must be either new or merge',
-      harEntryLimit: 'More than 1000 HAR entries; export in batches',
-      harNoResponse: 'No response recorded; entry skipped',
-      harBodyUnreadable: 'Response body missing or undecodable; entry skipped',
-      harUnsupportedProtocol: 'Request protocol is not http/https; entry skipped',
-      harStaticResource: 'Static resource (JS / CSS / image); entry skipped',
       packFieldDefaulted: 'Missing or invalid field in the pack; a default was applied',
       packIdCollision: 'A record with the same ID already exists; this entry was skipped',
       packImportInProgress: 'An import is already running; wait for it to finish or cancel it first',
