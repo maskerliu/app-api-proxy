@@ -17,7 +17,7 @@ description: AppApiProxy（本仓库 Electron + Vue3 + Vant4 代理/Mock 工具�
 |---|---|---|---|
 | `--app-sp-xs/sm/tight/md/lg/xl/2xl/3xl/4xl` | `md × 0.2…1.5` | 全站间距 | 新写间距就近取档，**不要再手抄 `calc(var(--van-font-size-md) * N)`** |
 | `--app-card-gutter` | 恒定 `5px`，不随字号 | 面板沟道、`calc(100% - gutter*2)`、store 的 `cellGroupInsetPadding` | 刻意恒定：卡片外缘要与 cell-group 卡片外缘严格对齐，改成 calc 会错开 |
-| `--app-method-square` / `-font` | `md × 1.7` / `× 0.85`（2:1） | ProxyRecordSnap、MockRuleMgr 记录条目 | 地板 `max(22px)` 已按「整站一律跟随 md」撤掉，别再加回 |
+| `--app-method-square` / `-font` | `md × 1.4` / `× 0.85` | ProxyRecordSnap、MockRuleMgr 记录条目 | 地板 `max(22px)` 已按「整站一律跟随 md」撤掉，别再加回 |
 | `--app-control-height` | `md × 2.2` | 10 个文件 + store 的 `dialogButtonHeight` / `tabsLineHeight` + MiniSelect | **全站控件等高的唯一入口**；弹窗按钮也读它（历史上是写死 40px 的例外） |
 | `--app-glyph-size` | `md × 1.2`（实测 15.6 / 16.8px @md13 / md14） | `.btn-icon-only .van-icon`、global.css 的 `.icon-action.action-glyph`（Mock 全树裸图标） | **裸图标「看得见的字形」那一档的唯一来源**。iconfont 基类把 `font-size` 写死 16px，不显式给就不随字号。要与同排图标「视觉同高」的控件读它（开关读下一条 `--app-switch-size`，别自己写减法） |
 | `--app-switch-size` | `--app-glyph-size − 4px`（盒高实测 = md×1.2，即 15.6 / 16.8px @md13 / md14） | MockRuleMgr 头部开关、MockRecordEditor 变体生效开关、MockMatchTab 三枚开关的 `size` | 那 4px 是 Vant 开关的壳（盒高 = size + 4px），所以要让**盒高**等于字形就得减掉它。2026-11-22 三档并一档：store 的 `switchSize`（md×1.5）与匹配 tab 写死的 `18px` 都不再用于这几处；store 那条只管没显式传 `size` 的开关（如 Proxy 顶部） |
