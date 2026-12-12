@@ -13,7 +13,7 @@ import { getLocalIPs } from './misc'
 import { sha512File, toUrlPath, verifyVersionData } from './publish.lib'
 import type { VersionData } from './publish.lib'
 
-const VIRTUAL_IFACE = /vethernet|hyper-v|vmware|virtualbox|wsl|docker|tailscale|zerotier|virtual/i
+const VIRTUAL_IFACE = /veth|hyper-v|vmware|virtualbox|wsl|docker|tailscale|zerotier|virtual/i
 
 const BUILD_DIR = 'build'
 const RES_DIR = path.join(BUILD_DIR, 'res')

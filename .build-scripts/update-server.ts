@@ -10,7 +10,7 @@ import { getLocalIPs } from './misc'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const MARKER = 'AppApiProxy update server'
-const VIRTUAL_IFACE = /vethernet|hyper-v|vmware|virtualbox|wsl|docker|tailscale|zerotier|virtual/i
+const VIRTUAL_IFACE = /veth|hyper-v|vmware|virtualbox|wsl|docker|tailscale|zerotier|virtual/i
 
 const argv = minimist(process.argv.slice(2), {
   string: ['port', 'dir'],

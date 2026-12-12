@@ -41,6 +41,7 @@ const canRender = ref(false)
 const enableDebug = __DEV__
 // 启动 200ms 内未完成配置则弹全局加载 toast；配置就绪后调用 closeLoading 关闭
 let closeLoading: ToastWrapperInstance | null = null
+let offNetworkChanged: (() => void) | null = null
 const loadingTimer = setTimeout(() => {
   if (!canRender.value) {
     closeLoading = showLoadingToast({ message: i18n.t('common.loading'), forbidClick: true, duration: 0 })
@@ -132,6 +133,8 @@ function syncDrawerWidth() {
 
 async function onConfigReady(config?: LocalServerConfig) {
   await commonStore.init(config)
+  // 订阅放在 init 之后：配置快照是启动时取的，先让 init 落地再接主进程推来的刷新，免得被旧快照盖回去
+  offNetworkChanged = window.mainApi?.onNetworkChanged(next => commonStore.updateServerConfig(next)) ?? null
   i18n.locale.value = commonStore.lang
   window.mainApi?.setAppTheme(commonStore.theme)
   window.mainApi?.setAppLanguage(commonStore.lang)
@@ -178,6 +181,8 @@ onBeforeUnmount(() => {
   if (maskRaf) cancelAnimationFrame(maskRaf)
   maskObserver?.disconnect()
   maskObserver = null
+  offNetworkChanged?.()
+  offNetworkChanged = null
   windowControlsOverlay()?.removeEventListener?.('geometrychange', syncDrawerWidth)
 })
 

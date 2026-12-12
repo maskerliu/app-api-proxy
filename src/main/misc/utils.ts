@@ -9,6 +9,9 @@ import { pickHeader } from '@shared/http-header'
 import { APP_NAME } from "../constants"
 
 const ipRegex = /(192|169)\.(172|168|254)\.(99|59|164)\.[1-9]\d{0,2}/
+// 虚拟网卡的名字里常带 eth（vEthernet、veth），会被下面的名称白名单一并收进来，可设备连不上它们；
+// 口径与发布脚本的排除表保持一致。
+const VIRTUAL_IFACE = /veth|hyper-v|vmware|virtualbox|wsl|docker|tailscale|zerotier|virtual/i
 
 export namespace BizNetwork {
   export const Method_Get = 'get'
@@ -25,13 +28,12 @@ export namespace BizNetwork {
   export const MIME_FORM = 'application/x-www-form-urlencoded'
 }
 
-export function getLocalIPs(): LocalIP[] {
+export function collectLocalIPs(interfaces: NodeJS.Dict<NetworkInterfaceInfo[]>): LocalIP[] {
   const ips: LocalIP[] = []
-  for (let devName in networkInterfaces()) {
-    let iface: NetworkInterfaceInfo[] | undefined = networkInterfaces()[devName]
+  for (const devName in interfaces) {
+    const iface = interfaces[devName]
     if (iface == null) continue
-    for (let i = 0; i < iface.length; i++) {
-      let alias: NetworkInterfaceInfo = iface[i]
+    for (const alias of iface) {
       if (alias.family === "IPv4" && alias.address !== "127.0.0.1" &&
         !ipRegex.test(alias.address) &&
         (devName.toLowerCase().indexOf('wlan') !== -1 ||
@@ -50,7 +52,24 @@ export function getLocalIPs(): LocalIP[] {
       }
     }
   }
-  return ips
+  // 只装了虚拟网卡的机器过滤后会拿到空列表，设备反而一个地址都看不见，此时退回未过滤的结果
+  const physical = ips.filter(it => !VIRTUAL_IFACE.test(it.name))
+  return physical.length > 0 ? physical : ips
+}
+
+export function getLocalIPs(): LocalIP[] {
+  return collectLocalIPs(networkInterfaces())
+}
+
+/** 已选地址仍在当前网卡列表里就沿用，否则回到第一块可用网卡 */
+export function resolveServerIp(currentIp: string | undefined, ips: LocalIP[]): string {
+  if (currentIp != null && ips.some(it => it.address === currentIp)) return currentIp
+  return ips[0]?.address ?? '127.0.0.1'
+}
+
+/** 网卡列表的指纹：只跟「哪块网卡、哪个地址」有关，枚举顺序变化不算变化 */
+export function localIPsSignature(ips: LocalIP[]): string {
+  return ips.map(it => `${it.name}|${it.address}`).sort().join(',')
 }
 export function parseContext(req: Request): BizContext {
 

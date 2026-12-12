@@ -100,6 +100,11 @@ export class MainServer {
     return this.commonService.serverConfig
   }
 
+  /** 网卡变化后刷新地址快照；没有变化返回 null，由调用方决定要不要通知渲染层 */
+  public refreshNetwork(): LocalServerConfig | null {
+    return this.commonService.refreshNetworkAddresses()
+  }
+
   public async updateBizConfig(config: LocalServerConfig) {
     const current = this.commonService.serverConfig
     // 渲染层的端口可能来自输入框字符串，比较前统一成数字；非法范围直接拒绝，不能静默回落

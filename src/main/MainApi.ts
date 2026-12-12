@@ -16,6 +16,7 @@ import {
 let downloadUpdateListener: ((event: any, ...args: any[]) => void) | null = null
 let exportPackProgressListener: ((event: any, ...args: any[]) => void) | null = null
 let shareProgressListener: ((event: any, ...args: any[]) => void) | null = null
+let networkChangedListener: ((event: any, config: LocalServerConfig) => void) | null = null
 
 type OpenListener = (event: any) => void
 const openListeners: Record<string, OpenListener> = {}
@@ -126,6 +127,17 @@ const mainApi: IMainAPI = {
     ipcRenderer.invoke(MAIN_API_CMD.GetBizConfig)
       .then((result: LocalServerConfig) => callback(result))
       .catch(err => console.error('getBizConfig failed:', err))
+  },
+
+  onNetworkChanged(callback: (config: LocalServerConfig) => void): () => void {
+    if (networkChangedListener != null) ipcRenderer.removeListener(MAIN_API_CMD.NetworkChanged, networkChangedListener)
+    networkChangedListener = (_, config: LocalServerConfig) => callback(config)
+    ipcRenderer.on(MAIN_API_CMD.NetworkChanged, networkChangedListener)
+    return () => {
+      if (networkChangedListener == null) return
+      ipcRenderer.removeListener(MAIN_API_CMD.NetworkChanged, networkChangedListener)
+      networkChangedListener = null
+    }
   },
 
   setAppTheme(theme: ('system' | 'light' | 'dark')) {

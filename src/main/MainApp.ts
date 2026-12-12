@@ -10,7 +10,7 @@ import { MAIN_API_CMD } from '@shared/ipc.api'
 import './ipc-handlers'
 import en from '../lang/en'
 import zhCN from '../lang/zh-CN'
-import { APP_NAME, IS_DEV, TITLE_BAR_LIGHT, USER_DATA_DIR } from './constants'
+import { APP_NAME, IS_DEV, NETWORK_POLL_MS, TITLE_BAR_LIGHT, USER_DATA_DIR } from './constants'
 import { MainServer } from './MainServer'
 import { clearChromiumData } from './misc/data-maintenance'
 
@@ -29,6 +29,7 @@ export default class MainApp {
   private trayIconPath: string
   private mainServer: MainServer = new MainServer()
   private shutdownStarted = false
+  private networkTimer: NodeJS.Timeout | null = null
 
   constructor(private readonly pendingDataClear: boolean = false) {
     this.staticDir = path.join(__dirname, IS_DEV ? '../../icons' : './static')
@@ -107,6 +108,7 @@ export default class MainApp {
 
       this.addFirewallRule()
       this.createTrayMenu()
+      this.startNetworkWatcher()
     })
 
     app.on('second-instance', (_, args, workDir) => {
@@ -121,6 +123,7 @@ export default class MainApp {
       if (this.shutdownStarted) return
       event.preventDefault()
       this.shutdownStarted = true
+      this.stopNetworkWatcher()
       this.mainServer.stop()
         .catch(err => console.error(err))
         .finally(() => {
@@ -404,6 +407,22 @@ export default class MainApp {
       this.trayLang = next
       if (this.tray != null) this.createTrayMenu()
     })
+  }
+
+  private startNetworkWatcher() {
+    this.stopNetworkWatcher()
+    this.networkTimer = setInterval(() => {
+      const config = this.mainServer.refreshNetwork()
+      if (config == null) return
+      if (this.mainWindow == null || this.mainWindow.isDestroyed()) return
+      this.mainWindow.webContents.send(MAIN_API_CMD.NetworkChanged, config)
+    }, NETWORK_POLL_MS)
+  }
+
+  private stopNetworkWatcher() {
+    if (this.networkTimer == null) return
+    clearInterval(this.networkTimer)
+    this.networkTimer = null
   }
 
   private addFirewallRule() {

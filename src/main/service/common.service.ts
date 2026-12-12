@@ -8,7 +8,7 @@ import { inject, injectable } from 'inversify'
 import path from 'path'
 import 'reflect-metadata'
 import { IOC_TYPES, USER_DATA_DIR } from '../constants'
-import { getLocalIPs } from '../misc/utils'
+import { getLocalIPs, localIPsSignature, resolveServerIp } from '../misc/utils'
 import { DiagnosticService } from './diagnostic.service'
 import { MockService } from './mock.service'
 import { ProxyService } from './proxy.service'
@@ -21,6 +21,7 @@ const DEFAULT_PROTOCOL = 'http'
 export class CommonService {
 
   private _serverConfig: LocalServerConfig
+  private networkSignature: string
 
   get serverConfig() {
     return this._serverConfig
@@ -43,8 +44,8 @@ export class CommonService {
     const filePath = path.join(USER_DATA_DIR, 'local.config.json')
     const config = this.readLocalConfig(filePath)
     const ips = getLocalIPs()
+    this.networkSignature = localIPsSignature(ips)
     // 已保存的 IP 仅在当前网卡列表中仍存在时沿用；换网络后回到第一块可用网卡
-    const savedIp = config.ip
     this.serverConfig = {
       appVersion: app.getVersion(),
       platform: process.platform,
@@ -55,7 +56,7 @@ export class CommonService {
       statRuleServer: config.statRuleServer ?? DEFAULT_STAT_RULE_SERVER,
       status: config.status,
       protocol: config.protocol ? config.protocol : DEFAULT_PROTOCOL,
-      ip: savedIp && ips.some(it => it.address === savedIp) ? savedIp : ips[0]?.address ?? '127.0.0.1',
+      ip: resolveServerIp(config.ip, ips),
       port: config.port ? Number(config.port) : DEFAULT_PORT,
       portValid: config.portValid,
       domain: config.domain,
@@ -116,7 +117,6 @@ export class CommonService {
   }
 
   saveServerConfig(config: LocalServerConfig) {
-    const filePath = path.join(USER_DATA_DIR, 'local.config.json')
     const port = Number.parseInt(String(config.port ?? ''))
     const validPort = Number.isInteger(port) && port > 0 && port < 65536
     this.serverConfig.updateServer = config.updateServer
@@ -129,10 +129,36 @@ export class CommonService {
     this.serverConfig.domain = config.domain
     this.serverConfig.port = validPort ? port : DEFAULT_PORT
     this.serverConfig.portValid = config.portValid as boolean
-    this.serverConfig.ip = config.ip ?? this.serverConfig.ip
+    // 渲染层可能拿着刷新前的快照来保存，失效地址不能借保存再写回去
+    this.serverConfig.ip = resolveServerIp(config.ip ?? this.serverConfig.ip, this.serverConfig.ips ?? [])
     this.serverConfig.protocol = config.protocol ?? this.serverConfig.protocol
     this.serverConfig.onboarded = config.onboarded ?? this.serverConfig.onboarded
     this.serverConfig.mockShare = normalizeMockShareConfig(config.mockShare)
+    this.persist()
+  }
+
+  /**
+   * 网卡变化后刷新地址快照，没有变化返回 null。
+   * 监听套接字不绑 host，换 IP 不会让服务失效，这里只负责把展示地址与注册地址跟上。
+   */
+  refreshNetworkAddresses(): LocalServerConfig | null {
+    const ips = getLocalIPs()
+    const signature = localIPsSignature(ips)
+    if (signature === this.networkSignature) return null
+    this.networkSignature = signature
+    this.serverConfig.ips = ips
+    this.serverConfig.ip = resolveServerIp(this.serverConfig.ip, ips)
+    try {
+      this.persist()
+    } catch (err) {
+      // 内存里的地址已经跟上，落盘失败只记日志，不能让轮询中断
+      console.error('保存网卡变化后的配置失败', err)
+    }
+    return this.serverConfig
+  }
+
+  private persist() {
+    const filePath = path.join(USER_DATA_DIR, 'local.config.json')
     try {
       writeFileSync(filePath, JSON.stringify(this.serverConfig), 'utf-8')
     } catch (err) {

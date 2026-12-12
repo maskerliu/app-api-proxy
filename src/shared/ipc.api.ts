@@ -38,6 +38,7 @@ export const MAIN_API_CMD = {
   OpenOnboarding: 'openOnboarding',
   GetBizConfig: 'getBizConfig',
   UpdateBizConfig: 'updateBizConfig',
+  NetworkChanged: 'networkChanged',
   SetAppTheme: 'setAppTheme',
   SetAppLanguage: 'setAppLanguage',
   SetTitleBarDim: 'setTitleBarDim',
@@ -190,6 +191,12 @@ export interface IMainAPI {
   onOpenOnboarding(callback: any): () => void
 
   getBizConfig(callback: (result: LocalServerConfig) => void): void
+
+  /**
+   * 主进程检测到网卡变化后推来刷新后的配置。地址快照是启动时取的，换网后二维码、设置页下拉与
+   * 渲染层自己的请求域名都停在旧地址上，不推就只能等下次启动。返回注销函数供组件卸载时调用。
+   */
+  onNetworkChanged(callback: (config: LocalServerConfig) => void): () => void
 
   setAppTheme(theme: ('system' | 'light' | 'dark')): void
 
