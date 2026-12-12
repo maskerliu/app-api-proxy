@@ -23,16 +23,15 @@
       <template #nav-right>
         <van-row v-if="activeTab === 'response'" class="variant-bar" align="center" :wrap="false">
           <div ref="variantStrip" class="variant-strip" @wheel="onStripWheel">
-            <van-button size="mini" class="variant-chip"
-              :type="selectedVariant == null ? 'primary' : 'default'" :plain="selectedVariant != null"
-              v-tip="$t('mock.editor.baseResponseHint')" @click="selectBase">
+            <van-button size="mini" class="variant-chip" :type="selectedVariant == null ? 'primary' : 'default'"
+              :plain="selectedVariant != null" v-tip="$t('mock.editor.baseResponseHint')" @click="selectBase">
               <span class="variant-chip-name truncate">{{ $t('mock.editor.baseResponse') }}</span>
               <span class="variant-chip-status num" :class="statusTone(record.response.statusCode)">{{
                 record.response.statusCode }}</span>
             </van-button>
             <van-button v-for="variant in record.variants" :key="variant.id" size="mini" class="variant-chip"
-              :type="variant.id === selectedVariantId ? 'primary' : 'default'"
-              :plain="variant.id !== selectedVariantId" v-tip="variant.name" @click="selectVariant(variant)">
+              :type="variant.id === selectedVariantId ? 'primary' : 'default'" :plain="variant.id !== selectedVariantId"
+              v-tip="variant.name" @click="selectVariant(variant)">
               <span class="variant-chip-name truncate">{{ variant.name || $t('mock.editor.variantName') }}</span>
               <span class="variant-chip-status num" :class="statusTone(variant.statusCode)">{{ variant.statusCode
                 }}</span>
@@ -61,8 +60,7 @@
             <van-field class="control-field variant-name-field" v-model="nameText" :disabled="selectedVariant == null"
               :placeholder="$t('mock.editor.variantName')" />
             <van-field ref="statusField" class="control-field variant-meta-field" type="digit"
-              :label="$t('mock.editor.statusCode')" :placeholder="$t('mock.editor.statusCode')"
-              v-model="statusText" />
+              :label="$t('mock.editor.statusCode')" :placeholder="$t('mock.editor.statusCode')" v-model="statusText" />
             <van-field ref="delayField" class="control-field variant-meta-field" type="digit"
               :label="$t('mock.editor.delay')" :placeholder="$t('mock.editor.delay')" v-model="delayText">
               <template #extra>
@@ -70,11 +68,15 @@
               </template>
             </van-field>
             <van-row class="variant-active" align="center" :wrap="false">
-              <!-- 与同排复制/删除的字形同高，档位读 global.css 的 --app-switch-size（同 MockRuleMgr 头部开关） -->
-              <van-switch :model-value="selectedVariant != null && record.activeVariantId === selectedVariant.id"
-                size="var(--app-switch-size)" :disabled="selectedVariant == null"
-                v-tip="selectedVariant == null ? $t('mock.editor.baseLockedHint') : (record.activeVariantId === selectedVariant.id ? $t('mock.editor.servesVariant') : $t('mock.editor.setServing'))"
-                @update:model-value="selectedVariant != null && toggleActive(selectedVariant)" />
+              <!-- 应答开关写的是记录级 activeVariantId：同一时刻只指向一个变体，为 null 表示由基础响应应答。
+                   基础响应也挂这枚开关，否则从某个变体切回基础只能先找到正在应答的那一枚再关掉 -->
+              <van-switch
+                :model-value="selectedVariant == null ? record.activeVariantId == null : record.activeVariantId === selectedVariant.id"
+                size="var(--app-switch-size)"
+                v-tip="selectedVariant == null
+                  ? (record.activeVariantId == null ? $t('mock.editor.servesBase') : $t('mock.editor.setBaseServing'))
+                  : (record.activeVariantId === selectedVariant.id ? $t('mock.editor.servesVariant') : $t('mock.editor.setServing'))"
+                @update:model-value="toggleServing" />
             </van-row>
             <van-icon class="iconfont icon-copy icon-action action-glyph"
               :class="selectedVariant == null || atVariantLimit ? 'action-glyph--disabled' : 'action-glyph--success'"
@@ -277,6 +279,15 @@ async function removeVariant(variant: ProxyMock.MockVariant) {
   }
 }
 
+// 基础响应没有自己的应答态：开关打开就是把 activeVariantId 清空，让它重新成为应答响应
+function toggleServing() {
+  if (selectedVariant.value == null) {
+    record.value.activeVariantId = null
+    return
+  }
+  toggleActive(selectedVariant.value)
+}
+
 function toggleActive(variant: ProxyMock.MockVariant) {
   record.value.activeVariantId = record.value.activeVariantId === variant.id ? null : variant.id
 }
@@ -342,6 +353,7 @@ defineExpose({ focusField })
   flex-direction: row;
   flex: 1 1 auto;
   gap: var(--app-sp-sm);
+  padding-top: var(--app-sp-sm);
   min-width: 0;
 }
 

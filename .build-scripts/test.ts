@@ -4,17 +4,19 @@ import { spawnSync } from 'child_process'
 import { globSync } from 'fs'
 import minimist from 'minimist'
 import path from 'path'
-import { fileURLToPath } from 'url'
+import { fileURLToPath, pathToFileURL } from 'url'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const TSX_ARGS = ['--import', 'tsx']
+const RENDERER_SETUP = pathToFileURL(path.join(ROOT, 'test/renderer/setup.mjs')).href
 
 const targets: Record<string, string> = {
   clean: '常规单测（默认）',
   unit: '常规单测',
+  renderer: '渲染层组件测试',
   bench: '性能基准',
   migration: 'v3 迁移回归',
-  all: '单测 + 迁移 + 基准',
+  all: '单测 + 组件 + 迁移 + 基准',
 }
 
 function runNode(args: string[], label: string): number {
@@ -38,6 +40,13 @@ function runUnit(): number {
     return 1
   }
   return runNode([...TSX_ARGS, '--test', ...files], `单测 ${files.length} 个文件`)
+}
+
+// 组件测试需要 .vue 加载钩子与 jsdom 全局，单独起进程，避免污染常规单测
+function runRenderer(): number {
+  const files = testFiles('test/renderer/**/*.test.ts')
+  if (files.length === 0) return 0
+  return runNode([...TSX_ARGS, '--import', RENDERER_SETUP, '--test', ...files], `组件测试 ${files.length} 个文件`)
 }
 
 function runMigration(): number {
@@ -77,8 +86,11 @@ function main() {
     status = runBench()
   } else if (target === 'migration') {
     status = runMigration()
+  } else if (target === 'renderer') {
+    status = runRenderer()
   } else {
     status = runUnit()
+    if (status === 0) status = runRenderer()
     if (status === 0 && target === 'all') status = runMigration()
     if (status === 0 && target === 'all') status = runBench()
   }

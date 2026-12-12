@@ -1,4 +1,4 @@
-﻿﻿# 整脚本编译门禁：把 build/installer.nsi 按 electron-builder 的真实契约完整编一遍。
+﻿# 整脚本编译门禁：把 build/installer.nsi 按 electron-builder 的真实契约完整编一遍。
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools/installer-lab/check-installer.ps1
 # check-skin.ps1 只单独编皮肤层；这份模拟 builder 生成前言的整条链路（NsisTarget.js 的
 # computeCommonInstallerScriptHeader + executeMakensis）：StdUtils include、addincludedir、

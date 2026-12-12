@@ -34,8 +34,10 @@ const pushService = {
   hasClient: (uid: string) => uid === UID,
   sendProxyMessage: (_uid: string, record: ProxyMock.SocketRecord) => { pushed.push(record) },
 }
+// 按 UID 注入上游延迟，用于覆盖「握手完成前上游积压」的上限分支
+const delays = new Map<string, number>()
 const proxyService = {
-  getProxyConfig: (_uid: string) => ({ status: false, delay: 0 }),
+  getProxyConfig: (uid: string) => ({ status: false, delay: delays.get(uid) ?? 0 }),
 }
 
 const lab = startLabServer({ port: 0, host: '127.0.0.1', silent: true })
@@ -72,6 +74,27 @@ async function waitFor(predicate: () => boolean, message: string, timeout = 3000
 
 function proxyQuery(extra: string, host: string = `127.0.0.1:${labPort}`): string {
   return `__mock_host=${encodeURIComponent(host)}&__mock_uid=${UID}&${extra}`
+}
+
+async function waitForLabClient(name: string, timeout = 3000) {
+  const started = Date.now()
+  while (Date.now() - started < timeout) {
+    const list = await fetch(`http://127.0.0.1:${labPort}/api/clients`).then(res => res.json()) as Array<{ name: string }>
+    if (list.some(it => it.name === name)) return
+    await delay(20)
+  }
+  assert.fail(`lab client ${name} not registered`)
+}
+
+async function labPush(name: string, data: string) {
+  const list = await fetch(`http://127.0.0.1:${labPort}/api/clients`).then(res => res.json()) as Array<{ id: string, name: string }>
+  const target = list.find(it => it.name === name)
+  assert.ok(target != null, `lab client ${name} not found`)
+  await fetch(`http://127.0.0.1:${labPort}/api/push`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ target: target.id, data }),
+  }).then(res => res.json())
 }
 
 interface Inbox {
@@ -297,5 +320,121 @@ describe('SocketProxyService 经 /_proxy 端到端', () => {
     // 未注册 uid 不推给任何 viewer，避免把别人的连接串写进当前会话
     assert.equal(pushed.length, sentBefore)
     await waitFor(() => service.getActiveConnections().length === 0)
+  })
+})
+
+describe('SocketProxyService 上限与背压', () => {
+  it('第 129 条并发连接返回 503 + WS-E10，前 128 条不受影响', async () => {
+    const opened: OpenClient[] = []
+    try {
+      opened.push(...await Promise.all(
+        Array.from({ length: SOCKET_LIMITS.maxConnections },
+          (_, i) => openProxy(proxyQuery(`name=cap-${i}&echo=0`))),
+      ))
+      assert.equal(opened.length, SOCKET_LIMITS.maxConnections)
+
+      const failure = await handshakeFailure(proxyQuery('name=cap-overflow&echo=0'))
+      assert.equal(failure.status, 503)
+      assert.equal(failure.code, ProxyMock.SocketErrorCode.TOO_MANY_CONNECTIONS)
+    } finally {
+      for (const item of opened) {
+        try {
+          item.ws.terminate()
+        } catch (err) {
+          // ignore
+        }
+      }
+    }
+    await waitFor(() => service.getActiveConnections().length === 0, 'capacity connections not released', 5000)
+  })
+
+  it('帧窗口滚动保留：主进程不按总帧数丢帧，droppedFrames 保持 0', async () => {
+    const before = pushed.length
+    const total = 1200
+    const { ws, inbox } = await openProxy(proxyQuery('name=window&echo=1'))
+    await inbox.next(msg => msg.kind === 'welcome')
+
+    for (let i = 0; i < total; i++) ws.send(`f-${i}`)
+    await waitFor(() => {
+      const frames = pushed.slice(before).filter(it => it.wsPhase === 'frames').flatMap(it => it.frames ?? [])
+      return frames.filter(f => f.dir === 's2c' && f.opcode === 'text').length >= total + 1
+    }, 'echo frames not fully relayed', 15000)
+
+    ws.close(1000, 'done')
+    await waitFor(() => pushed.slice(before).some(it => it.wsPhase === 'close'), 'close record not pushed', 5000)
+
+    const close = pushed.slice(before).find(it => it.wsPhase === 'close')
+    assert.equal(close.droppedFrames, 0)
+    assert.ok(close.frameCount >= total * 2 + 1, `frameCount=${close.frameCount}`)
+    const frames = pushed.slice(before).filter(it => it.wsPhase === 'frames').flatMap(it => it.frames ?? [])
+    assert.ok(frames.filter(f => f.dir === 'c2s' && f.opcode === 'text').length >= total)
+    assert.ok(frames.filter(f => f.dir === 's2c' && f.opcode === 'text').length >= total + 1)
+    // 帧序号连续增长，超过 1,000 帧后主进程仍继续记录
+    assert.ok(Math.max(...frames.map(f => f.seq)) >= total * 2 + 1)
+    await waitFor(() => service.getActiveConnections().length === 0)
+  })
+
+  it('客户端停读、待发超过 8MB 时以 1013 关闭并记录 backpressure', async () => {
+    const before = pushed.length
+    const errorsBefore = diagnostics.errors.length
+    const { ws, inbox } = await openProxy(proxyQuery('name=backpressure&echo=1'))
+    await inbox.next(msg => msg.kind === 'welcome')
+
+    // 暂停底层 socket 模拟客户端不回读，代理侧 bufferedAmount 会持续增长
+    ws.pause()
+    try {
+      const chunk = Buffer.alloc(1024 * 1024, 7)
+      for (let i = 0; i < 24; i++) {
+        try {
+          ws.send(chunk, { binary: true })
+        } catch (err) {
+          break
+        }
+        if (i % 4 === 3) await delay(50)
+      }
+      await waitFor(() => diagnostics.errors.slice(errorsBefore).some(
+        it => it.error.includes('backpressure exceeded')), 'backpressure not detected', 20000)
+      await waitFor(() => pushed.slice(before).some(it => it.wsPhase === 'close'
+        && it.errorCode === ProxyMock.SocketErrorCode.INTERNAL_ERROR), 'backpressure close not pushed', 5000)
+
+      const close = pushed.slice(before).find(it => it.wsPhase === 'close')
+      assert.equal(close.closeCode, 1013)
+      assert.equal(close.closeReason, 'backpressure')
+    } finally {
+      ws.resume()
+      try {
+        ws.terminate()
+      } catch (err) {
+        // ignore
+      }
+    }
+    await waitFor(() => service.getActiveConnections().length === 0, 'backpressure connection not released')
+  })
+
+  it('握手完成前上游积压超过 4MB 时按 502 + WS-E04 中止', async () => {
+    const errorsBefore = diagnostics.errors.length
+    delays.set(UID, 1500)
+    try {
+      const failure = handshakeFailure(proxyQuery('name=slow&echo=0'))
+      await waitForLabClient('slow')
+      const payload = 'x'.repeat(1_600_000)
+      for (let i = 0; i < 3; i++) await labPush('slow', payload)
+
+      const result = await failure
+      assert.equal(result.status, 502)
+      assert.equal(result.code, ProxyMock.SocketErrorCode.CONNECT_FAILED)
+      assert.ok(diagnostics.errors.slice(errorsBefore).some(
+        it => it.error.includes('too many frames before client handshake')))
+    } finally {
+      delays.set(UID, 0)
+    }
+    await waitFor(() => service.getActiveConnections().length === 0, 'slow connection not released')
+  })
+
+  it('目标写成 https 但上游是明文 ws 时 TLS 握手失败，返回 502 + WS-E05', async () => {
+    const failure = await handshakeFailure(
+      proxyQuery('name=tls-fail&echo=0', `https://127.0.0.1:${labPort}`))
+    assert.equal(failure.status, 502)
+    assert.equal(failure.code, ProxyMock.SocketErrorCode.TLS_FAILED)
   })
 })

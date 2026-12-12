@@ -570,7 +570,7 @@ export class ProxyService {
       complete()
     })
 
-    upstreamResp.body.on('error', (err) => {
+    const failBody = (err: Error) => {
       clearTimeout(timer)
       state.endPushed = true
       this.diagnosticService.recordError({
@@ -604,6 +604,14 @@ export class ProxyService {
         resp.status(502).json({ code: 9000, msg: `proxy error: ${err.message}` })
       }
       complete()
+    }
+
+    upstreamResp.body.on('error', failBody)
+    // 上游发 GOAWAY 后会连会话一并销毁，已缓冲但未读的响应体随之丢弃，此时只发 close 不发 end；
+    // 不在这里收尾，这次请求会一直挂到客户端超时
+    upstreamResp.body.on('close', () => {
+      if (state.endPushed || state.finished) return
+      failBody(new Error('upstream response closed before end'))
     })
 
     timer = setTimeout(() => {

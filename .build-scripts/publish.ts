@@ -1,6 +1,5 @@
 'use strict'
 
-import crypto from 'crypto'
 import { execFileSync } from 'child_process'
 import fs from 'fs'
 import minimist from 'minimist'
@@ -11,6 +10,8 @@ import YAML from 'yaml'
 import { createGunzip, createGzip } from 'zlib'
 import pkg from '../package.json'
 import { getLocalIPs } from './misc'
+import { sha512File, toUrlPath, verifyVersionData } from './publish.lib'
+import type { VersionData } from './publish.lib'
 
 const VIRTUAL_IFACE = /vethernet|hyper-v|vmware|virtualbox|wsl|docker|tailscale|zerotier|virtual/i
 
@@ -37,15 +38,6 @@ interface ReleaseResult {
   platform: Platform
   arch: string
   data: VersionData
-}
-
-interface VersionData {
-  fullUpdate: boolean
-  updateUrl: string
-  message: string
-  version: string
-  sha512: string
-  releaseDate: string
 }
 
 const META_FILES: Record<Platform, string> = {
@@ -119,14 +111,6 @@ function assertWindowsInstallerSigned(file: string) {
   if (status !== 'Valid') {
     throw new Error(`安装包未签名或签名无效（${status || 'Unknown'}）：${path.basename(file)}`)
   }
-}
-
-function toUrlPath(file: string): string {
-  if (flatten) return encodeURIComponent(path.basename(file))
-  return path.relative(BUILD_DIR, file)
-    .split(path.sep)
-    .map(encodeURIComponent)
-    .join('/')
 }
 
 function readJson(file: string): any {
@@ -215,16 +199,6 @@ function resolveInstaller(platform: Platform, meta: ArtifactMeta): string | null
   return null
 }
 
-function sha512File(file: string): Promise<string> {
-  return new Promise<string>((resolve, reject) => {
-    const hash = crypto.createHash('sha512')
-    fs.createReadStream(file)
-      .on('data', (chunk: any) => hash.update(chunk))
-      .on('end', () => resolve(hash.digest('base64')))
-      .on('error', reject)
-  })
-}
-
 async function compress(source: string, dest: string): Promise<string> {
   fs.mkdirSync(path.dirname(dest), { recursive: true })
   await pipeline(fs.createReadStream(source), createGzip(), fs.createWriteStream(dest))
@@ -239,22 +213,13 @@ function writeVersionFile(platform: Platform, arch: string, shell: any, data: Ve
   return file
 }
 
-// 双清单（分平台 version-*.json 与 version.json）都在本脚本写出，
-// 写完必须回读校验：版本号、sha512、updateUrl 前缀任一处不一致，上传后客户端就会下错包或直接失败。
+// 双清单（分平台 version-*.json 与 version.json）都在本脚本写出，写完回读交给 verifyVersionData 校验。
 function verifyManifest(file: string, baseUrl: string): VersionData {
-  const parsed = readJson(file)
-  const data = parsed?.data
-  if (data == null) throw new Error(`${path.basename(file)} 缺少 data`)
-  if (data.version !== pkg.version) {
-    throw new Error(`${path.basename(file)} 版本 ${data.version} 与 package.json 的 ${pkg.version} 不一致`)
-  }
-  if (typeof data.sha512 !== 'string' || data.sha512.length === 0) {
-    throw new Error(`${path.basename(file)} 缺少 sha512`)
-  }
-  if (typeof data.updateUrl !== 'string' || !data.updateUrl.startsWith(`${baseUrl}/`)) {
-    throw new Error(`${path.basename(file)} 的 updateUrl 不在 ${baseUrl} 下：${data.updateUrl}`)
-  }
-  return data
+  return verifyVersionData(readJson(file)?.data, {
+    version: pkg.version,
+    baseUrl,
+    name: path.basename(file),
+  })
 }
 
 async function main() {
@@ -292,7 +257,7 @@ async function main() {
       if (target.platform === 'win32') assertWindowsInstallerSigned(installer)
       data = {
         fullUpdate: true,
-        updateUrl: `${baseUrl}/${toUrlPath(installer)}`,
+        updateUrl: `${baseUrl}/${toUrlPath(installer, flatten, BUILD_DIR)}`,
         message: typeof argv.message === 'string' ? argv.message : `快更新到${meta.version}吧！！！`,
         version: meta.version,
         sha512: await sha512File(installer),
@@ -306,7 +271,7 @@ async function main() {
       artifact = path.join(RES_DIR, `app-${target.platform}-${target.arch}-${meta.version}.gz`)
       data = {
         fullUpdate: false,
-        updateUrl: `${baseUrl}/${toUrlPath(artifact)}`,
+        updateUrl: `${baseUrl}/${toUrlPath(artifact, flatten, BUILD_DIR)}`,
         message: typeof argv.message === 'string' ? argv.message : `快更新到${meta.version}吧！！！`,
         version: meta.version,
         sha512: await compress(target.asar, artifact),

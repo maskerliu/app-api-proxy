@@ -88,4 +88,24 @@ describe('响应 LRU', () => {
     assert.equal((cache as any).responseCache.has('rec_0'), false, '最早写入的被淘汰')
     assert.equal((cache as any).responseCache.has('rec_2000'), true)
   })
+
+  it('总量达到 64MB 后按最旧一条淘汰，命中不越过上限', async () => {
+    const records = new Map<string, any>()
+    for (let index = 0; index < 64; index++) {
+      const record = makeRecord({ id: `rec_${index}` })
+      record.response.body = 'x'.repeat(1024 * 1024)
+      records.set(`rec_${index}`, record)
+    }
+    const cache = cacheWithRecords(records)
+
+    await cache.getRecordForResponse('rule-1', 'rec_0')
+    const bytesPerRecord = (cache as any).responseBytes
+    const expected = Math.floor(64 * 1024 * 1024 / bytesPerRecord)
+    for (let index = 1; index < 64; index++) await cache.getRecordForResponse('rule-1', `rec_${index}`)
+
+    assert.equal((cache as any).responseCache.size, expected, '按总字节数收口，而不是只看到条目数')
+    assert.equal((cache as any).responseBytes <= 64 * 1024 * 1024, true, '淘汰后总量回落到上限内')
+    assert.equal((cache as any).responseCache.has('rec_0'), false, '最早写入的被淘汰')
+    assert.equal((cache as any).responseCache.has('rec_63'), true)
+  })
 })
