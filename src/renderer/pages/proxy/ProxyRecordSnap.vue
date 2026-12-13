@@ -50,6 +50,10 @@
           <van-tag :type="methodTagType(source.method)" class="method-square">
             {{ source.method?.charAt(0) ?? '?' }}
           </van-tag>
+          <!-- 本机构造发送的记录与设备/外部流量同列展示，origin 标签负责把两类来源分开 -->
+          <van-tag v-if="source.origin === 'composer'" plain type="success" class="composer-tag">
+            {{ $t('proxy.composerTag') }}
+          </van-tag>
           <van-tag plain :type="source.statusCode === 200 ? 'success' : 'danger'">
             {{ source.statusCode }}
           </van-tag>

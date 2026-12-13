@@ -69,6 +69,10 @@ export async function post<T>(path: string, baseURL?: string, params?: {}, data?
   return request<T>('POST', path, baseURL, { 'Content-Type': 'application/json' }, params, data, options)
 }
 
+export async function patch<T>(path: string, baseURL?: string, params?: {}, data?: any, options?: RequestOptions) {
+  return request<T>('PATCH', path, baseURL, { 'Content-Type': 'application/json' }, params, data, options)
+}
+
 /**
  * 上传 FormData：不显式写 Content-Type，交给浏览器补 boundary。
  * 写死 'multipart/form-data' 会原样发出去（axios 只在 data 为 undefined 时才摘掉头），

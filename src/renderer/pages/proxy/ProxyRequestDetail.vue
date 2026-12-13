@@ -8,6 +8,12 @@
           </template>
           <template #right-icon>
             <mock-status-button :record="record" />
+            <van-button v-if="canCompose" v-tip="$t('composer.open')" class="btn-icon-only" style="margin: 0;" plain
+              size="small" type="primary" @click="compose">
+              <template #icon>
+                <van-icon class="iconfont icon-edit" />
+              </template>
+            </van-button>
             <van-button class="btn-icon-only" style="margin: 0 10px;" plain size="small" type="success"
               @click="copyLink">
               <template #icon>
@@ -19,6 +25,23 @@
         </van-cell>
       </van-cell-group>
     </div>
+
+    <section v-if="meta != null" class="history-meta">
+      <van-tag plain type="primary" class="history-meta-tag" v-tip="meta.sessionId">
+        {{ $t('history.detail.session', { label: meta.sessionLabel || meta.sessionId }) }}
+      </van-tag>
+      <van-tag v-if="meta.uid" plain class="history-meta-tag">
+        {{ $t('history.detail.uid', { uid: meta.uid }) }}
+      </van-tag>
+      <van-tag plain :type="meta.origin === 'composer' ? 'success' : 'default'" class="history-meta-tag">
+        {{ meta.origin === 'composer' ? $t('history.detail.originComposer') : $t('history.detail.originProxy') }}
+      </van-tag>
+      <van-tag v-if="meta.replayOf" plain type="warning" class="history-meta-tag" v-tip="meta.replayOf">
+        {{ $t('history.detail.replayOf', { id: meta.replayOf }) }}
+      </van-tag>
+      <span v-if="meta.capturedAt" class="history-meta-time num">{{ formatCapturedAt(meta.capturedAt) }}</span>
+      <van-tag plain type="default" class="history-meta-tag">{{ $t('history.detail.readOnly') }}</van-tag>
+    </section>
 
     <section v-if="timingView" class="section-card timing-card">
       <van-row tag="header" class="timing-head" align="center" :wrap="false">
@@ -105,6 +128,7 @@ import { useI18n } from 'vue-i18n'
 import { copyToClipboard } from '../../common/clipboard'
 import { responseBodyLang, responseBodyText } from '../../common/format'
 import { toKeyValueEntries } from '../../common/headerUtil'
+import type { HistoryDetailMeta } from '../../store/historyRecords'
 import VueAceEditor from '../components/VueAceEditor.vue'
 import MockRecordPanel from './mock/MockRecordPanel.vue'
 import MockStatusButton from './mock/MockStatusButton.vue'
@@ -138,7 +162,24 @@ const stickyTop = ref(titleBarInset())
 
 const props = defineProps({
   record: { type: Object as PropType<ProxyMock.ProxyRequestRecord | ProxyMock.ProxyStatRecord> },
+  /** 历史详情头部元信息；实时详情不传，头部保持原样 */
+  meta: { type: Object as PropType<HistoryDetailMeta> },
 })
+
+const emit = defineEmits<{
+  (event: 'compose', record: ProxyMock.ProxyRequestRecord): void
+}>()
+
+// 统计记录没有请求语义，只有请求记录能一键带入 Composer
+const canCompose = computed(() => {
+  const type = props.record?.type
+  return type === ProxyMock.ProxyType.REQUEST_START || type === ProxyMock.ProxyType.REQUEST_END
+})
+
+function compose(): void {
+  if (!canCompose.value || props.record == null) return
+  emit('compose', props.record as ProxyMock.ProxyRequestRecord)
+}
 
 const { t } = useI18n()
 
@@ -272,6 +313,12 @@ onUnmounted(() => {
   urlBarObserver?.disconnect()
 })
 
+function formatCapturedAt(at: number): string {
+  const date = new Date(at)
+  const pad = (value: number) => String(value).padStart(2, '0')
+  return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
+}
+
 async function copyLink() {
   const url = props.record?.url
   if (url == null) {
@@ -292,6 +339,24 @@ async function copyLink() {
 .url-bar {
   position: sticky;
   z-index: 99;
+}
+
+/* 历史详情头：会话、UID、来源、重放来源与采集时间，随 URL 卡片下方滚动 */
+.history-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--app-sp-sm);
+  padding: var(--van-padding-md) var(--van-padding-md) 0;
+}
+
+.history-meta-tag {
+  max-width: 100%;
+}
+
+.history-meta-time {
+  color: var(--van-text-color-3);
+  font-size: var(--van-font-size-xs);
 }
 
 /* 吸顶时 URL 卡片要浮在滚动内容之上：描边与投影取全站浮层口径（居中弹窗、MiniSelect 下拉同款），
@@ -439,5 +504,4 @@ async function copyLink() {
 .timing-reason.is-muted {
   color: var(--van-text-color-3);
 }
-
 </style>

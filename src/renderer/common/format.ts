@@ -97,17 +97,88 @@ export function compactJson(text: string): string {
   }
 }
 
-/** 响应体编辑器语法：Content-Type 含 xml 时按 XML，其余字符串按纯文本，结构化数据按 JSON。 */
+/** 字符串是否是一段合法 JSON 对象/数组：先看结构起点，再用解析器校验收尾。 */
+function isJsonText(text: string): boolean {
+  const trimmed = text.trim()
+  if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) return false
+  try {
+    JSON.parse(trimmed)
+    return true
+  } catch (err) {
+    return false
+  }
+}
+
+// 扫描字符加制表符缩进，不走 JSON.parse 再 stringify：响应里的长整型 ID 过一次数字解析就会掉精度。
+// 入参已由 isJsonText 校验为合法 JSON，这里只处理结构符号与字符串状态，不改变任何字面量内容。
+function indentJson(text: string): string {
+  const out: string[] = []
+  let depth = 0
+  let inString = false
+  let escaped = false
+  const newline = () => out.push('\n', '\t'.repeat(depth))
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]
+    if (inString) {
+      out.push(ch)
+      if (escaped) escaped = false
+      else if (ch === '\\') escaped = true
+      else if (ch === '"') inString = false
+      continue
+    }
+    if (ch === '"') {
+      inString = true
+      out.push(ch)
+      continue
+    }
+    if (ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r') continue
+    if (ch === '{' || ch === '[') {
+      let closeAt = i + 1
+      while (closeAt < text.length && /\s/.test(text[closeAt])) closeAt++
+      const close = ch === '{' ? '}' : ']'
+      // 空对象/空数组保持紧凑，不撑成三行
+      if (text[closeAt] === close) {
+        out.push(ch, close)
+        i = closeAt
+        continue
+      }
+      depth++
+      out.push(ch)
+      newline()
+      continue
+    }
+    if (ch === '}' || ch === ']') {
+      depth = Math.max(0, depth - 1)
+      newline()
+      out.push(ch)
+      continue
+    }
+    if (ch === ',') {
+      out.push(',')
+      newline()
+      continue
+    }
+    if (ch === ':') {
+      out.push(': ')
+      continue
+    }
+    out.push(ch)
+  }
+  return out.join('')
+}
+
+/** 响应体编辑器语法：Content-Type 含 xml 时按 XML；JSON 正文（代理侧存的是紧凑字符串）按 JSON，其余纯文本。 */
 export function responseBodyLang(contentType: string, data: unknown): 'json' | 'xml' | 'text' {
   const type = String(contentType ?? '').toLowerCase()
   if (type.includes('xml')) return 'xml'
-  if (typeof data === 'string') return 'text'
+  if (type.includes('json')) return 'json'
+  if (typeof data === 'string') return isJsonText(data) ? 'json' : 'text'
   return 'json'
 }
 
-/** 响应体展示文本：XML/纯文本原样返回，避免 JSON.stringify 给正文再套一层引号与转义。 */
+/** 响应体展示文本：XML/纯文本原样返回；JSON 字符串加制表符缩进，非法的（如被截断）保持原样。 */
 export function responseBodyText(data: unknown, lang: 'json' | 'xml' | 'text'): string {
   if (data == null) return '{}'
-  if (lang !== 'json' && typeof data === 'string') return data
+  if (typeof data === 'string') return lang === 'json' && isJsonText(data) ? indentJson(data) : data
   return JSON.stringify(data, null, '\t')
 }

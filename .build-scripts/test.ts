@@ -34,12 +34,13 @@ function testFiles(pattern: string): string[] {
 }
 
 function runUnit(): number {
-  const files = testFiles('test/unit/**/*.test.ts')
+  const files = [...testFiles('test/unit/**/*.test.ts'), ...testFiles('test/integration/**/*.test.ts')]
+    .sort()
   if (files.length === 0) {
-    console.error('[test] 未找到 test/unit/**/*.test.ts')
+    console.error('[test] 未找到 test/unit 或 test/integration 下的用例')
     return 1
   }
-  return runNode([...TSX_ARGS, '--test', ...files], `单测 ${files.length} 个文件`)
+  return runNode([...TSX_ARGS, '--test', ...files], `单测+集成 ${files.length} 个文件`)
 }
 
 // 组件测试需要 .vue 加载钩子与 jsdom 全局，单独起进程，避免污染常规单测

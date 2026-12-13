@@ -5,6 +5,7 @@ import type {
   MockMatchWarning,
 } from '@shared/mock.models'
 import { MOCK_RECORD_REJECT_LIMIT, ignoredKeysOf, levelOf } from '@shared/mock.models'
+import type { ComposerMeta } from '@shared/http-header'
 
 import { MockError } from '@shared/mock.errors'
 import { normalizeMockRecord, sanitizeResponseHeaders, validateMockRecord } from '@shared/mock.validation'
@@ -77,7 +78,7 @@ export class MockService {
   }
 
   public async mock(sessionId: number, uid: string | null, request: MockAttemptRequest,
-    startTime: number, delay: number): Promise<MockAttemptResult> {
+    startTime: number, delay: number, composerMeta?: ComposerMeta): Promise<MockAttemptResult> {
 
     // Mock 开关由 viewer 控制；设备请求沿用其所属 viewer 的启用状态
     const ruleId = this.activeRuleIdOf(uid)
@@ -110,6 +111,9 @@ export class MockService {
       responseBodySize: prepared.bytes,
       isMock: true,
       mock: meta,
+      origin: composerMeta?.origin ?? 'proxy',
+      replayOf: composerMeta?.replayOf,
+      correlationId: composerMeta?.correlationId,
     })
     this.pushService.sendProxyMessage(uid, pushed)
     return {

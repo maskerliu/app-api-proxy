@@ -923,3 +923,51 @@ body {
 .van-field__left-icon .van-icon.setting-cell-icon {
   font-size: var(--app-glyph-size);
 }
+
+/* ---- 记录搜索条：实时列表与历史面板共用 ---- */
+
+/* 两处搜索框要有同一套视觉（透明搜索条、灰底内容区、动作区与内容同高）。原先住在 Proxy.vue 的 scoped
+   块里，历史面板是另一个组件够不到，于是上提到这里；改口径只需改这一处。 */
+.record-search {
+  --van-search-padding: 0;
+  --van-search-input-height: calc(var(--van-font-size-md) * 2.6);
+  --van-cell-vertical-padding: 0;
+  padding-right: 0;
+}
+
+.record-search .van-search__content {
+  display: flex;
+  align-items: center;
+  padding-right: 0;
+}
+
+.record-search .van-cell {
+  padding: 0;
+}
+
+.record-search .van-field__body {
+  display: flex;
+  align-items: center;
+  height: 100%;
+}
+
+.record-search .van-field__control {
+  height: var(--van-search-input-height);
+  line-height: var(--van-search-input-height);
+}
+
+.record-search .van-search__action {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  /* 动作区只按字形留一档小内边距：原先按 1.8 倍字形定的宽，字形收到全站档后右侧会空出一条 */
+  width: calc(var(--app-glyph-size) + var(--app-sp-sm));
+  height: var(--van-search-input-height);
+  padding: 0;
+  margin-right: 0;
+}
+
+/* 动作区里那枚裸图标（实时是清空、历史是应用搜索）沿用全站裸图标的字形档 */
+.record-search .action-icon {
+  font-size: var(--app-glyph-size);
+}

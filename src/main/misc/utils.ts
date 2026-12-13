@@ -16,6 +16,7 @@ const VIRTUAL_IFACE = /veth|hyper-v|vmware|virtualbox|wsl|docker|tailscale|zerot
 export namespace BizNetwork {
   export const Method_Get = 'get'
   export const Method_Post = 'post'
+  export const Method_Patch = 'patch'
   export const BIZ_HEADER_TOKEN = 'x-token'
   export const BIZ_HEADER_UA = 'x-ua'
   export const BIZ_HEADER_DEVICE = 'x-did'

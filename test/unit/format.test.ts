@@ -113,11 +113,13 @@ describe('JSON 美化与压缩', () => {
 })
 
 describe('响应体语法与展示文本', () => {
-  it('Content-Type 含 xml 时按 XML，其余字符串按纯文本，结构化数据按 JSON', () => {
+  it('Content-Type 含 xml 时按 XML，JSON 正文按 JSON，其余字符串按纯文本', () => {
     assert.equal(responseBodyLang('application/xml; charset=utf-8', '<a/>'), 'xml')
     assert.equal(responseBodyLang('text/xml', null), 'xml')
     assert.equal(responseBodyLang('text/plain', 'hello'), 'text')
+    assert.equal(responseBodyLang('text/plain', '{"a":1}'), 'json')
     assert.equal(responseBodyLang('application/json', { a: 1 }), 'json')
+    assert.equal(responseBodyLang('application/json', '{"a":1}'), 'json')
     assert.equal(responseBodyLang('', null), 'json')
   })
 
@@ -126,6 +128,19 @@ describe('响应体语法与展示文本', () => {
     assert.equal(responseBodyText('hello', 'text'), 'hello')
     assert.equal(responseBodyText({ a: 1 }, 'json'), '{\n\t"a": 1\n}')
     assert.equal(responseBodyText(null, 'json'), '{}')
+  })
+
+  it('JSON 字符串同样展开缩进，空对象与空数组保持紧凑，长整型数字不掉精度', () => {
+    assert.equal(responseBodyText('{"a":1,"b":[2,3]}', 'json'),
+      '{\n\t"a": 1,\n\t"b": [\n\t\t2,\n\t\t3\n\t]\n}')
+    assert.equal(responseBodyText('{"a":{},"b":[]}', 'json'), '{\n\t"a": {},\n\t"b": []\n}')
+    assert.equal(responseBodyText('{"id":12345678901234567890}', 'json'),
+      '{\n\t"id": 12345678901234567890\n}')
+  })
+
+  it('被截断等非法 JSON 保持原样，不强行缩进', () => {
+    assert.equal(responseBodyText('{"a":', 'json'), '{"a":')
+    assert.equal(responseBodyText('[1,2', 'json'), '[1,2')
   })
 })
 

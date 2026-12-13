@@ -13,7 +13,7 @@ import { parsePort } from '@shared/port'
 import { bizContainer } from './IocContainer'
 import { IOC_TYPES, IS_DEV } from './constants'
 import { AppMockRouter, ProxyRouter } from './router'
-import { CommonService, DEFAULT_PORT, MockService, ProxyService, PushService, SocketProxyService } from './service'
+import { CommonService, DEFAULT_PORT, MockService, ProxyService, PushService, SessionRecordService, SocketProxyService } from './service'
 
 export class MainServer {
 
@@ -27,6 +27,7 @@ export class MainServer {
   private proxyService: ProxyService
   private pushService: PushService
   private socketProxyService: SocketProxyService
+  private sessionRecordService: SessionRecordService
 
   bootstrap() {
     this.appmockRouter = bizContainer.get(IOC_TYPES.AppMockRouter)
@@ -35,6 +36,7 @@ export class MainServer {
     this.pushService = bizContainer.get(IOC_TYPES.PushService)
     this.proxyService = bizContainer.get(IOC_TYPES.ProxyService)
     this.socketProxyService = bizContainer.get(IOC_TYPES.SocketProxyService)
+    this.sessionRecordService = bizContainer.get(IOC_TYPES.SessionRecordService)
     this.mockService = bizContainer.get(IOC_TYPES.MocksService)
     // 构造期属性注入尚未完成，埋点相关地址在容器取齐后同步一次
     this.proxyService.setStatRuleServer(this.commonService.serverConfig.statRuleServer)
@@ -50,6 +52,11 @@ export class MainServer {
       this.proxyService.clearClientState(uid)
       this.mockService.clearClientState(uid)
       this.socketProxyService.clearClientState(uid)
+    }
+
+    // 代理记录推送后交给会话服务旁路合并落盘：历史面板的会话与记录都从这条链路产生
+    this.pushService.onProxyRecord = (ownerUid, record) => {
+      this.sessionRecordService.observe(ownerUid, record)
     }
   }
 
@@ -77,6 +84,13 @@ export class MainServer {
     } catch (err) {
       // 迁移失败不阻塞服务启动，下次启动会重试
       console.error('mock storage init failed:', err)
+    }
+
+    try {
+      // 会话服务只做旁路落盘，初始化失败会自己降级，不能阻塞代理启动
+      await this.sessionRecordService.init()
+    } catch (err) {
+      console.error('session storage init failed:', err)
     }
 
     this.initHttpApp()
@@ -128,7 +142,10 @@ export class MainServer {
     }
 
     const server = this.httpServer
-    if (server == null) return
+    if (server == null) {
+      await this.stopSessionRecording()
+      return
+    }
     this.httpServer = null
 
     try {
@@ -162,6 +179,18 @@ export class MainServer {
       })
       ;(server as any).closeIdleConnections?.()
     })
+
+    // 连接已关，视为不再有新记录；把队列尽力写完，超时由服务内部兜底
+    await this.stopSessionRecording()
+  }
+
+  /** 退出/重启时停掉会话落盘：内部带 2s flush 上限，失败只告警不阻塞 */
+  private async stopSessionRecording(): Promise<void> {
+    try {
+      await this.sessionRecordService.shutdown()
+    } catch (err) {
+      console.warn('session storage shutdown failed:', err)
+    }
   }
 
   private initHttpApp() {

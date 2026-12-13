@@ -8,6 +8,7 @@ import { PushClient } from '../common/pushClient'
 import { $t } from '../../lang'
 
 export { MAX_RECORDS, ProxyRecordStore } from './proxyRecords'
+export { HistoryRecordStore } from './historyRecords'
 
 let pushClient: PushClient | null = null
 

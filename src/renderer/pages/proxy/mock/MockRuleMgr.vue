@@ -129,22 +129,30 @@
     </van-row>
     <van-row class="mgr-body">
       <van-col class="record-pane">
-        <van-row class="record-pane-head" align="center" justify="space-between" :wrap="false">
-          <span class="record-pane-title">{{ $t('mock.records') }}<span v-if="recordTotal > 0"
-              class="record-total">{{ $t('mock.list.total', { count: recordTotal }) }}</span></span>
-          <van-icon class="iconfont icon-plus icon-action action-glyph"
-            :class="curRule._id == null ? 'action-glyph--disabled' : 'action-glyph--primary'"
-            @click="curRule._id != null && addRecord()" />
-        </van-row>
         <van-row class="record-filter" align="center" :wrap="false">
-          <van-field v-model="recordKeyword" class="control-field record-field" clearable
+          <van-field v-model="recordKeyword" class="control-field record-field" clearable label-width="auto"
             :placeholder="$t('mock.list.searchPlaceholder')">
             <template #left-icon>
               <van-icon class="iconfont icon-search" size="var(--van-font-size-md)" />
             </template>
+            <!-- 新建记录与排序三档合并进同一个右侧图标槽：排序原先在输入框外单占一列，收进来后整行只剩
+                 一个控件，窄屏不必再把排序折到下一行。字形用 iconfont 新哈希里的
+                 icon-modify-time / icon-create-time / icon-priority，字面仍留在 v-tip。 -->
+            <template #right-icon>
+              <div class="record-field-actions">
+
+                <div class="record-sort">
+                  <van-icon v-for="opt in sortOptions" :key="opt.value"
+                    class="iconfont icon-action action-glyph record-sort-icon"
+                    :class="[opt.icon, { 'is-active': recordSort === opt.value }]" v-tip="opt.label"
+                    @click="onSortChange(opt.value)" />
+                  <van-icon class="iconfont icon-plus icon-action action-glyph"
+                    :class="curRule._id == null ? 'action-glyph--disabled' : 'action-glyph--primary'"
+                    @click.stop="curRule._id != null && addRecord()" />
+                </div>
+              </div>
+            </template>
           </van-field>
-          <mini-select :model-value="recordSort" class="record-sort" :options="sortOptions" align="end"
-            @update:model-value="onSortChange" />
         </van-row>
         <van-notice-bar v-if="curRule.limitState?.warn" class="record-limit" wrapable :scrollable="false"
           :class="{ 'is-reject': curRule.limitState.reject }" :text="curRule.limitState.reject
@@ -299,7 +307,6 @@ import { computed, inject, nextTick, onBeforeUnmount, onMounted, Ref, ref, watch
 import { useI18n } from 'vue-i18n'
 import { scrollOptions } from '../../../common/scroll'
 import { methodTagType } from '../../../common/tag'
-import MiniSelect from '../../components/MiniSelect.vue'
 import MockExportDialog from './MockExportDialog.vue'
 import MockImportDialog from './MockImportDialog.vue'
 import MockRecordEditor from './MockRecordEditor.vue'
@@ -366,10 +373,11 @@ const recordList = computed(() => sortRecords(
 // 行内容一次性算好：标题取名称/Path，副标题只在能补充信息时展示，避免与标题重复
 const recordRows = computed(() => recordList.value.map(recordRowOf))
 
+// 三档都是降序（新的在前 / 优先级数值大的在前）；字形用 iconfont 新哈希里自带的创建/更新/优先级三枚，不再借义
 const sortOptions = computed(() => [
-  { value: 'updated', label: t('mock.list.sortUpdated') },
-  { value: 'created', label: t('mock.list.sortCreated') },
-  { value: 'priority', label: t('mock.list.sortPriority') },
+  { value: 'updated', label: t('mock.list.sortUpdated'), icon: 'icon-modify-time' },
+  { value: 'created', label: t('mock.list.sortCreated'), icon: 'icon-create-time' },
+  { value: 'priority', label: t('mock.list.sortPriority'), icon: 'icon-priority' },
 ])
 
 function onSortChange(value: string) {
@@ -393,7 +401,7 @@ const mockStateTip = computed(() => {
 })
 
 // 顶部搜索框与左侧记录列表同宽：列表宽度受窗口宽度影响，测量后回写给搜索列，再让出搜索列那条注释里算的
-// 那点 inset，两颗「+」才对得齐。
+// 那点 inset，右缘才与记录筛选行的排序条对齐。
 // 必须用 min() 封顶：主体在 @container mgr (max-width: 60em) 以下改成上下堆叠，列表变成满宽，
 // 测量值照抄过来会把规则信息列压成 0，右侧操作按钮整组溢出被 .mgr-content 裁掉。
 // 封顶就用 --app-record-pane-width 这把现成的尺子，堆叠时搜索列维持并排档的宽度，不再另立第二个上限。
@@ -402,7 +410,7 @@ const mockStateTip = computed(() => {
 // 同一把尺子重写后四个字号都归零。
 const searchColStyle = computed(() => recordListWidth.value > 0
   ? {
-    width: `min(calc(${recordListWidth.value}px - var(--rule-search-plus-inset)), calc(var(--app-record-pane-width) - var(--app-card-gutter) * 2 - var(--rule-search-plus-inset)))`
+    width: `min(calc(${recordListWidth.value}px - var(--rule-search-right-inset)), calc(var(--app-record-pane-width) - var(--app-card-gutter) * 2 - var(--rule-search-right-inset)))`
   }
   : null)
 
@@ -980,8 +988,7 @@ watch(showHeadMenu, async (open) => {
    解析（#app 继承下来的 --van-font-size-md，中间没有任何一层改过字号），与右侧编辑区那些 min-width
    全部用 md 倍数的行是同一把尺子。@container 管不到容器自己，本条查询的三条规则都在后代上。
    副作用 checked 过：inline-size containment 带出的 layout containment 会让本元素成为 fixed 后代的包含块，
-   而子树里的浮层都绕开了——MiniSelect 的下拉 teleport="body"、确认弹窗挂 body、van-popover 是 absolute
-   且本元素早已是 position:relative。 */
+   而子树里的浮层都绕开了——确认弹窗挂 body、van-popover 是 absolute 且本元素早已是 position:relative。 */
 .mgr-content {
   flex-direction: column;
   /* van-row 默认 wrap，列方向下高度超出弹层时会把主体换到右侧列并移出可视区 */
@@ -1004,23 +1011,28 @@ watch(showHeadMenu, async (open) => {
 }
 
 .rule-search-col {
-  /* 两颗「+」要落在同一条竖线上。记录标题行那枚的字形离 pane 右缘「标题行 padding(1.5md) + 热区(sp-tight)」，
-     输入框里这枚离列右缘「输入框 padding(sp-lg) + 热区(sp-tight)」，而列左缘又比 pane 左缘先让出 1 个沟道；
-     两头相等解出的差就是下面这条 inset（离线量得 md11 收 4.91px、md14 收 7.61px，随字号缩放，所以不是常数）。
-     热区那半对两边都是 sp-tight，自己抵掉了，留在算式里的只有 padding 与沟道。 */
-  --rule-search-plus-inset: calc(var(--van-font-size-md) * 1.5 - var(--app-sp-lg) - var(--app-card-gutter));
+  /* 顶部搜索框的右缘与记录筛选行的排序条右端对齐：排序条右缘离 pane 右缘一个 sp-xl，而列左缘比 pane 左缘
+     先让出一个沟道，两头相减就是这条 inset（md13 收 5.4px，随字号缩放）。
+     原先这里收的是让两颗「+」落在同一条竖线上的差，记录的「+」挪进搜索框之后那条依据不再成立。 */
+  --rule-search-right-inset: calc(var(--app-sp-xl) - var(--app-card-gutter));
   flex: none;
   /* 宽度由记录列表实测值内联覆盖，这里只作首帧兜底：列表卡片宽（pane 宽减左右外边距）再让出上面那点 inset */
-  width: calc(var(--app-record-pane-width) - var(--app-card-gutter) * 2 - var(--rule-search-plus-inset));
+  width: calc(var(--app-record-pane-width) - var(--app-card-gutter) * 2 - var(--rule-search-right-inset));
   /* 与右侧两行高度的规则信息居中对齐 */
   display: flex;
   align-items: center;
 }
 
 /* Vant 把 .van-cell 的行高钉成 24px，落进这只定高控件会把行末裸图标的 hover 方格撑到 35px、
-   溢出下划线；方格本来只该是字形加上下各 sp-tight，所以行高交还给图标自己。 */
+   溢出下划线；方格本来只该是字形加上下各 sp-tight，所以行高交还给图标自己。
+   Vant 给这一层另带的 8px 左右内边距（配 -8px 的 margin-right 顶回单元格内容右缘）一并清零：
+   「+」的落点由热区右缘钉住，清零前后一模一样，省下的那 8px 全还给输入框——排序并到两枚之后
+   占位符仍差一档，就是靠这 8px 补上的。 */
+.record-field :deep(.van-field__right-icon),
 .rule-search-field :deep(.van-field__right-icon) {
   line-height: 1;
+  padding: 0;
+  margin-right: 0;
 }
 
 .rule-head-col {
@@ -1047,33 +1059,25 @@ watch(showHeadMenu, async (open) => {
   min-height: 0;
 }
 
-.record-pane-head {
-  flex: none;
-  gap: var(--app-sp-lg);
-  /* 左侧与筛选行搜索图标对齐：筛选 10px + 输入框 8px；右侧与单元格内边距对齐 */
-  padding: calc(var(--van-font-size-md) * 0.3) calc(var(--van-font-size-md) * 1.5) calc(var(--van-font-size-md) * 0.3) calc(var(--van-font-size-md) * 1.4);
-}
-
-.record-pane-title {
-  font-size: var(--van-font-size-md);
-  font-weight: 500;
-  color: var(--van-text-color);
-}
-
+/* 记录总数并进搜索框的标签槽：字号降一档，配色跟着全局那条 `.van-field__label`（已是 --van-text-color-2）。
+   右距读本站的紧凑档而不是 Vant 那条恒定的 --van-padding-sm（12px 不随字号缩放）。
+   标签列宽随位数涨（md13 实测「共 7 条」34.96px、「共 10000 条」60.77px），两位数以内占位符整句放得下，
+   三位起就靠下面那条省略号收尾，而不是把「st」这类字形拦腰裁掉。 */
 .record-total {
-  margin-left: calc(var(--van-font-size-md) * 0.5);
   font-size: var(--van-font-size-sm);
-  font-weight: 400;
-  color: var(--van-text-color-2);
+}
+
+.record-field :deep(.van-field__label) {
+  margin-right: var(--app-sp-tight);
+}
+
+.record-field :deep(.van-field__control) {
+  text-overflow: ellipsis;
 }
 
 .record-filter {
-  gap: var(--app-sp-md);
-  padding: 0 var(--app-sp-xl) var(--app-sp-sm);
-  /* 搜索框与筛选下拉共享同一行高，字号切换时始终对齐。
-     行高直接取全局控件高度：搜索框的外观已经并进 global.css 的 .control-field，
-     再在这里留一档 md*2.3 就会和下拉差出 1.3px。 */
-  --record-row-h: var(--app-control-height);
+  /* 标题行撤掉后这一行就是记录列的顶行，上距取原先标题行那一档，免得搜索框贴住顶部搜索栏 */
+  padding: var(--app-sp-sm) var(--app-sp-xl) var(--app-sp-sm);
 }
 
 /* 下划线、定高、左右内边距全在 .control-field，这里只剩这一行自己的排版。 */
@@ -1083,6 +1087,14 @@ watch(showHeadMenu, async (open) => {
   margin: 0;
 }
 
+/* 右侧图标槽里「新建 + 排序三档」并成一组：排序原来在输入框外单独占一列，收进来后间距读本站紧凑档，
+   不再吃行级 gap。 */
+.record-field-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--app-sp-sm);
+}
+
 /* 两只搜索框的左图标同源：间距照本行自己的紧凑档，Vant 默认那条钉死 4px。 */
 .record-field :deep(.van-field__left-icon),
 .rule-search-field :deep(.van-field__left-icon) {
@@ -1090,13 +1102,34 @@ watch(showHeadMenu, async (open) => {
   color: var(--van-text-color-3);
 }
 
+/* 排序三枚图标：热区与字形档读 .icon-action / .action-glyph，未选中的那一档用文字档位而不是灰阶
+   （灰阶在暗色整体反转，比能点的还抢眼）。选择器带 .record-sort 是为了压过全局的 .icon-action.action-glyph--*。 */
 .record-sort {
   flex: none;
-  width: auto;
-  min-width: calc(var(--van-font-size-md) * 6);
-  height: var(--record-row-h);
-  box-sizing: border-box;
-  --mini-select-bar-height: var(--record-row-h);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--app-sp-xs);
+}
+
+.record-sort .record-sort-icon {
+  color: var(--van-text-color-2);
+}
+
+/* 当前档要看着像被按下去的那一枚，只换色不够：底色取列表选中态那同一档（primary 8%），
+   悬停再深一档，热区方格本就由 .icon-action 的 padding + radius 定好，加底不改宽。 */
+.record-sort .record-sort-icon.is-active {
+  color: var(--van-primary-color);
+  background: color-mix(in srgb, var(--van-primary-color) 8%, transparent);
+}
+
+.record-sort .record-sort-icon.is-active:hover {
+  background: color-mix(in srgb, var(--van-primary-color) 12%, transparent);
+}
+
+/* 按下态在两枚上都再深一档，且必须排在 is-active:hover 之后：两条同为 (0,4,0)，靠注入顺序决胜。 */
+.record-sort .record-sort-icon:active,
+.record-sort .record-sort-icon.is-active:active {
+  background: color-mix(in srgb, currentColor 16%, transparent);
 }
 
 .record-limit {

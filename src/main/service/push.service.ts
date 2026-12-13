@@ -23,6 +23,9 @@ export class PushService {
   public onClientClosed?: (uid: string) => void
   // 渲染层切换「埋点」勾选时通知主进程，按发起窗口的 uid 记转发开关
   public onStatForwardChange?: (uid: string, enabled: boolean) => void
+  // 请求记录推送后的旁路：会话服务据此合并 START/END 并异步落盘，不参与 Socket 推送
+  public onProxyRecord?: (ownerUid: string,
+    record: ProxyMock.ProxyRequestRecord | ProxyMock.ProxyStatRecord | ProxyMock.SocketRecord) => void
 
   constructor() {
     this.pushClients = new Map()
@@ -79,7 +82,17 @@ export class PushService {
         content: data
       }
     }
-    this.sendMessage(clientUid, pushMsg)
+    // owner 解析只做一次：推送与旁路共用同一个归属，避免两处解析结果不一致
+    const ownerUid = this.resolveOwnerUid(clientUid)
+    this.safeWrite(ownerUid, pushMsg)
+    if (ownerUid != null) {
+      try {
+        this.onProxyRecord?.(ownerUid, data)
+      } catch (err) {
+        // 旁路只做记录，不能反过来影响代理响应
+        console.warn('proxy record observer failed:', err)
+      }
+    }
   }
 
   // 记录带上发起方 uid（设备用自己的、桌面端用 viewer 的），渲染层按当前所选客户端把列表分开；

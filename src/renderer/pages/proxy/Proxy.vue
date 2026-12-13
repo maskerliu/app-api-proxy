@@ -2,7 +2,7 @@
   <van-row class="proxy-page" :wrap="false">
     <van-col class="bg-border left-panel">
       <van-row class="left-toolbar" justify="space-between" :wrap="false">
-        <van-checkbox-group class="proxy-type-group" v-model="recordStore.proxyTypes" direction="horizontal">
+        <van-checkbox-group v-if="panelMode === 'live'" class="proxy-type-group" v-model="recordStore.proxyTypes" direction="horizontal">
           <van-checkbox shape="square" name="5010">
             <i class="iconfont icon-api proxy-type-icon"></i>
           </van-checkbox>
@@ -28,21 +28,36 @@
           </van-icon>
         </van-row>
       </van-row>
-      <van-row class="mock-global-bar" :class="{ 'is-on': mockEnabled }" align="center" :wrap="false"
-        @click="toggleMock">
+      <van-row class="panel-mode-bar" :wrap="false">
+        <van-button class="panel-mode-btn" size="small" :type="panelMode === 'live' ? 'primary' : 'default'"
+          :plain="panelMode !== 'live'" @click="switchPanel('live')">
+          {{ $t('history.modeLive') }}
+        </van-button>
+        <van-button class="panel-mode-btn" size="small" :type="panelMode === 'history' ? 'primary' : 'default'"
+          :plain="panelMode !== 'history'" @click="switchPanel('history')">
+          {{ $t('history.modeHistory') }}
+        </van-button>
+        <van-button class="panel-mode-btn" size="small" type="default" plain @click="openComposer()">
+          {{ $t('composer.open') }}
+        </van-button>
+      </van-row>
+      <!-- 以下三块都是实时抓包的开关（Mock、目标端、节流）；历史模式只读落盘记录，不再显示 -->
+      <van-row v-if="panelMode === 'live'" class="mock-global-bar" :class="{ 'is-on': mockEnabled }" align="center"
+        :wrap="false" @click="toggleMock">
         <i class="iconfont icon-rule mock-global-icon"></i>
         <span class="mock-global-text truncate" v-tip="mockLabel">{{ mockLabel }}</span>
         <van-switch :model-value="mockEnabled" :loading="mockToggling" class="mock-global-switch"
           @click.stop="toggleMock" />
       </van-row>
-      <van-row class="proxy-delay-bar" align="center" :wrap="false">
+      <van-row v-if="panelMode === 'live'" class="proxy-delay-bar" align="center" :wrap="false">
         <mini-select class="client-picker" :model-value="targetUid ?? ''" :options="clientOptions" font-size="sm"
           :placeholder="$t('proxy.clientUnset')" v-tip="$t('proxy.clientScopeHint')" @open="loadClients"
           @change="onClientChange" />
         <mini-select v-model="delayPreset" class="delay-preset" :options="delayOptions" font-size="sm" align="end"
           v-tip="delayHint" @change="onPresetChange" />
       </van-row>
-      <van-row v-if="showCustomDelay" class="proxy-delay-custom" align="center" :wrap="false">
+      <van-row v-if="panelMode === 'live' && showCustomDelay" class="proxy-delay-custom" align="center"
+        :wrap="false">
         <van-field ref="delayField" v-model="proxyDelay" type="digit" class="delay-input" maxlength="5"
           label-width="auto" :placeholder="$t('proxy.delayPlaceholder')" @keyup.enter="applyDelay">
           <template #label><span class="delay-label">{{ $t('proxy.delay') }}</span></template>
@@ -61,38 +76,57 @@
           </template>
         </van-field>
       </van-row>
-      <van-search v-model="recordStore.filterKeyword" show-action class="record-search"
-        :placeholder="$t('common.searchPlaceholder')">
-        <template #left-icon>
-          <van-icon class="iconfont icon-search" size="var(--van-font-size-md)" />
-        </template>
-        <template #action>
-          <van-icon class="iconfont icon-remove action-icon" @click="recordStore.clearRecords" />
-        </template>
-      </van-search>
+      <div v-show="panelMode === 'live'" class="live-panel">
+        <van-search v-model="recordStore.filterKeyword" show-action class="record-search"
+          :placeholder="$t('common.searchPlaceholder')">
+          <template #left-icon>
+            <van-icon class="iconfont icon-search" size="var(--van-font-size-md)" />
+          </template>
+          <template #action>
+            <van-icon class="iconfont icon-remove action-icon" @click="recordStore.clearRecords" />
+          </template>
+        </van-search>
 
-      <OverlayScrollbarsComponent class="snap-panel border-bg" :options="scrollOptions" defer>
-        <div v-if="showSocketEmpty" class="socket-empty-state">
-          <van-empty :image="socketEmptyQuery ? 'search' : 'network'" image-size="120"
-            :description="socketEmptyQuery ? $t('proxy.socket.emptyQuery') : $t('proxy.socket.emptyTitle')">
-            <div v-if="!socketEmptyQuery" class="socket-empty-hint">
-              <div>{{ $t('proxy.socket.emptyHint') }}</div>
-            </div>
-          </van-empty>
-        </div>
-        <van-list v-else>
-          <proxy-record-snap v-for="(record, idx) in recordStore.visibleRecords" :key="record.id"
-            :source="record as ProxyMock.ProxyRequestRecord" :density="densityOf(record.id)"
-            :above-socket="isSocketRow(idx - 1)" />
-        </van-list>
-      </OverlayScrollbarsComponent>
+        <OverlayScrollbarsComponent class="snap-panel border-bg" :options="scrollOptions" defer>
+          <div v-if="showSocketEmpty" class="socket-empty-state">
+            <van-empty :image="socketEmptyQuery ? 'search' : 'network'" image-size="120"
+              :description="socketEmptyQuery ? $t('proxy.socket.emptyQuery') : $t('proxy.socket.emptyTitle')">
+              <div v-if="!socketEmptyQuery" class="socket-empty-hint">
+                <div>{{ $t('proxy.socket.emptyHint') }}</div>
+              </div>
+            </van-empty>
+          </div>
+          <van-list v-else>
+            <proxy-record-snap v-for="(record, idx) in recordStore.visibleRecords" :key="record.id"
+              :source="record as ProxyMock.ProxyRequestRecord" :density="densityOf(record.id)"
+              :above-socket="isSocketRow(idx - 1)" />
+          </van-list>
+        </OverlayScrollbarsComponent>
+      </div>
+      <history-panel v-if="panelMode === 'history'" />
     </van-col>
     <OverlayScrollbarsComponent class="right-panel" :options="scrollOptions" defer>
-      <span v-if="recordStore.curRecord() == null"></span>
-      <socket-detail :record="recordStore.records.get(recordStore.curRecordId) as ProxyMock.SocketRecord"
-        v-else-if="recordStore.curRecord()?.type == 5030" />
-      <proxy-request-detail :record="recordStore.records.get(recordStore.curRecordId) as ProxyMock.ProxyRequestRecord"
-        v-else />
+      <template v-if="panelMode === 'history'">
+        <div v-if="historyStore.detailLoading" class="detail-state">
+          <van-loading vertical>{{ $t('common.loading') }}</van-loading>
+        </div>
+        <van-empty v-else-if="historyStore.detailError !== ''" class="detail-state" image="error"
+          :description="historyStore.detailError">
+          <van-button size="small" type="primary" plain @click="historyStore.retryDetail()">
+            {{ $t('history.retry') }}
+          </van-button>
+        </van-empty>
+        <proxy-request-detail v-else-if="historyStore.detailRecord != null"
+          :record="historyStore.detailRecord" :meta="historyStore.detailMeta" @compose="openComposer" />
+        <span v-else></span>
+      </template>
+      <template v-else>
+        <span v-if="recordStore.curRecord() == null"></span>
+        <socket-detail :record="recordStore.records.get(recordStore.curRecordId) as ProxyMock.SocketRecord"
+          v-else-if="recordStore.curRecord()?.type == 5030" />
+        <proxy-request-detail :record="recordStore.records.get(recordStore.curRecordId) as ProxyMock.ProxyRequestRecord"
+          v-else @compose="openComposer" />
+      </template>
     </OverlayScrollbarsComponent>
 
     <van-popup v-model:show="showPopup" position="left" @closed="onPopupClosed">
@@ -101,6 +135,9 @@
     </van-popup>
 
     <stat-config-dialog v-model:show="statConfigVisible" />
+
+    <composer-panel v-model:show="composerVisible" :uid="targetUid" :prefill="composerPrefill"
+      @sent="onComposerSent" />
 
     <van-popup v-model:show="commonStore.showQrCode" round>
       <qrcode-vue v-if="commonStore.registerUrl" :value="commonStore.registerUrl" :size="310" :margin="2" level="Q"
@@ -123,6 +160,7 @@ import {
 import { OverlayScrollbarsComponent } from 'overlayscrollbars-vue'
 import QrcodeVue from 'qrcode.vue'
 import type { FieldInstance } from 'vant'
+import type { ComposerSendResult } from '@shared/composer.models'
 import { showNotify } from 'vant'
 import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, provide, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -130,9 +168,11 @@ import { useRouter } from 'vue-router'
 import { copyToClipboard } from '../../common/clipboard'
 import { perfMark } from '../../common/perf'
 import { scrollOptions } from '../../common/scroll'
-import { CommonStore, MAX_RECORDS, ProxyRecordStore } from '../../store'
+import { CommonStore, HistoryRecordStore, MAX_RECORDS, ProxyRecordStore } from '../../store'
 import MiniSelect from '../components/MiniSelect.vue'
 import Settings from '../settings/Settings.vue'
+import ComposerPanel from './ComposerPanel.vue'
+import HistoryPanel from './HistoryPanel.vue'
 import ProxyRecordSnap from './ProxyRecordSnap.vue'
 import ProxyRequestDetail from './ProxyRequestDetail.vue'
 import SocketDetail from './SocketDetail.vue'
@@ -165,6 +205,8 @@ const targetUid = ref<string>(null)
 const clientInfos = ref<ProxyMock.ClientInfo[]>([])
 const commonStore = CommonStore()
 const recordStore = ProxyRecordStore()
+const historyStore = HistoryRecordStore()
+const panelMode = ref<'live' | 'history'>('live')
 const { t } = useI18n()
 const router = useRouter()
 
@@ -174,6 +216,11 @@ const showMockRuleMgr = ref<boolean>(false)
 const mockMgrTarget = ref<MockMgrTarget>(null)
 const showSettings = ref<boolean>(false)
 const statConfigVisible = ref<boolean>(false)
+const composerVisible = ref(false)
+const composerPrefill = ref<ProxyMock.ProxyRequestRecord | null>(null)
+// 发送后按关联 id 等回环请求的 START 记录出现，再把它选中
+const pendingCorrelationId = ref('')
+let pendingTimer: ReturnType<typeof setTimeout> | null = null
 
 const mockRuleId = ref('')
 const mockRuleName = ref('')
@@ -285,6 +332,10 @@ onUnmounted(() => {
   offOpenSettings?.()
   offOpenMockRuleMgr = null
   offOpenSettings = null
+  if (pendingTimer != null) {
+    clearTimeout(pendingTimer)
+    pendingTimer = null
+  }
 })
 
 // 其他窗口切换 Mock 后同步本窗口的全局开关
@@ -303,6 +354,56 @@ watch(() => commonStore.uid, async (uid) => {
 
 // 所选客户端同时决定记录列表作用域：切换后列表与 5030 徽标一起换到该 uid
 watch(targetUid, (uid) => recordStore.setSourceUid(uid), { immediate: true })
+
+// 历史按 ownerUid 隔离，客户端作用域与实时列表同源；切换后历史会话与记录一起换作用域
+watch([() => commonStore.uid, targetUid], ([uid, scope]) => {
+  historyStore.configure(uid ?? '', scope ?? '')
+  if (panelMode.value === 'history') void historyStore.refresh()
+}, { immediate: true })
+
+// 实时列表数据在 store 里，切走再切回不会丢；历史首次进入才拉数据
+function switchPanel(mode: 'live' | 'history') {
+  if (panelMode.value === mode) return
+  panelMode.value = mode
+  if (mode === 'history') void historyStore.ensureLoaded()
+}
+
+// 空参进入是新建；带记录进入是预填，编辑后仍走同一套回环发送
+function openComposer(prefill: ProxyMock.ProxyRequestRecord | null = null) {
+  composerPrefill.value = prefill
+  composerVisible.value = true
+}
+
+function onComposerSent(result: ComposerSendResult) {
+  composerVisible.value = false
+  switchPanel('live')
+  pendingCorrelationId.value = result.correlationId
+  if (pendingTimer != null) clearTimeout(pendingTimer)
+  // 关联 id 唯一，等不到只可能是请求没有进入本窗口作用域，超时后停止等待
+  pendingTimer = setTimeout(() => {
+    pendingCorrelationId.value = ''
+    pendingTimer = null
+  }, 20000)
+  selectPendingRecord()
+}
+
+// 新记录先到 START、再由 END 补齐内容；选中同一个 id，右侧详情会随后续推送自动更新
+function selectPendingRecord() {
+  if (pendingCorrelationId.value === '') return
+  for (const id of recordStore.order) {
+    const record = recordStore.records.get(id) as ProxyMock.ProxyRequestRecord | undefined
+    if (record?.correlationId !== pendingCorrelationId.value) continue
+    recordStore.curRecordId = id
+    pendingCorrelationId.value = ''
+    if (pendingTimer != null) {
+      clearTimeout(pendingTimer)
+      pendingTimer = null
+    }
+    return
+  }
+}
+
+watch(() => recordStore.order.length, () => selectPendingRecord())
 
 // 设备扫码注册成功后默认切到它的记录列表，紧接着拿到的新 uid 只负责下次注册
 watch(() => commonStore.lastDeviceUid, async (uid) => {
@@ -586,7 +687,37 @@ async function copyRegisterUrl() {
 }
 
 .left-toolbar-actions {
+  /* 左侧类型筛选只在实时模式渲染；这条让右侧图标在历史模式下仍贴右，不随左侧空位左移 */
+  margin-left: auto;
   padding: 1px 0;
+}
+
+/* 实时 / 历史切换：两枚等宽按钮，高度与全站控件同档 */
+.panel-mode-bar {
+  flex: none;
+  gap: var(--app-sp-sm);
+  margin-top: var(--app-sp-sm);
+  padding: 0 var(--app-sp-sm);
+}
+
+.panel-mode-btn {
+  flex: 1 1 0;
+  height: var(--app-control-height);
+}
+
+/* 实时面板用 v-show 保活：切到历史再切回来，列表数据与滚动位置都不丢 */
+.live-panel {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.detail-state {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--app-sp-3xl) 0;
 }
 
 .left-panel .van-checkbox__label .proxy-type-icon {
@@ -840,52 +971,6 @@ async function copyRegisterUrl() {
 /* Vant 在字段右侧把图标改成 display:block 并继承 24px 行高，会把 28px 的动作方格顶出框高被裁掉，这里收回字形行高 */
 .proxy-delay-custom .delay-actions .van-icon {
   line-height: 1;
-}
-
-.record-search {
-  --van-search-padding: 0;
-  --van-search-input-height: calc(var(--van-font-size-md) * 2.6);
-  --van-cell-vertical-padding: 0;
-  padding-right: 0;
-}
-
-.record-search :deep(.van-search__content) {
-  display: flex;
-  align-items: center;
-  padding-right: 0;
-}
-
-.record-search :deep(.van-cell) {
-  padding: 0;
-}
-
-.record-search :deep(.van-field__body) {
-  display: flex;
-  align-items: center;
-  height: 100%;
-}
-
-.record-search :deep(.van-field__control) {
-  height: var(--van-search-input-height);
-  line-height: var(--van-search-input-height);
-}
-
-.record-search :deep(.van-search__action) {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: calc(var(--van-font-size-md) * 2.6);
-  height: var(--van-search-input-height);
-  padding: 0;
-  margin-right: calc(var(--van-padding-md) - 4px);
-}
-
-.record-search :deep(.van-search__action .action-icon) {
-  font-size: calc(var(--van-font-size-md) * 1.8);
-}
-
-.action-icon {
-  font-size: calc(var(--van-font-size-md));
 }
 
 /* 窄窗口下左右面板改为上下堆叠，列表占上方固定比例，详情占剩余空间 */

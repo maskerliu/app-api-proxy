@@ -6,11 +6,12 @@ import {
   toMockPackConflictStrategy, toMockPackFlag, toMockPackImportMode,
 } from '@shared/mock.pack'
 import { ProxyMock } from '@shared/proxy.models'
+import type { SessionRecordQuery } from '@shared/session.models'
 import { IOC_TYPES } from '../constants'
 import { BizNetwork } from '../misc/utils'
 import {
-  CommonService, DiagnosticService, MockPackService, MockService, ProxyService, PushService,
-  SocketProxyService,
+  CommonService, ComposerService, DiagnosticService, MockPackService, MockService, ProxyService, PushService,
+  SessionRecordService, SessionService, SocketProxyService,
 } from '../service'
 import { BaseRouter, ParamType } from './base.router'
 
@@ -18,6 +19,52 @@ interface ReqResp {
   req: Request
   resp: Response
   connId: string
+}
+
+/** 查询参数来自 HTTP，这里统一收口成可选值；认不出的值直接报错，不静默放宽条件 */
+function queryText(value: unknown): string | undefined {
+  if (value == null) return undefined
+  const text = String(value).trim()
+  return text === '' ? undefined : text
+}
+
+function queryInt(value: unknown, field: string): number | undefined {
+  const text = queryText(value)
+  if (text == null) return undefined
+  const num = Number(text)
+  if (!Number.isFinite(num)) throw new Error(`${field} 非法: ${text}`)
+  return num
+}
+
+function toBool(value: unknown, field: string): boolean | undefined {
+  if (value == null || value === '') return undefined
+  if (typeof value === 'boolean') return value
+  const text = String(value).trim().toLowerCase()
+  if (text === 'true' || text === '1') return true
+  if (text === 'false' || text === '0') return false
+  throw new Error(`${field} 非法: ${String(value)}`)
+}
+
+function requireBool(value: unknown, field: string): boolean {
+  const flag = toBool(value, field)
+  if (flag == null) throw new Error(`缺少 ${field}`)
+  return flag
+}
+
+function queryStatusClass(value: unknown): SessionRecordQuery['statusClass'] {
+  const text = queryText(value)
+  if (text == null) return undefined
+  if (text === '2xx' || text === '3xx' || text === '4xx' || text === '5xx' || text === 'error') {
+    return text
+  }
+  throw new Error(`statusClass 非法: ${text}`)
+}
+
+function queryOrigin(value: unknown): SessionRecordQuery['origin'] {
+  const text = queryText(value)
+  if (text == null) return undefined
+  if (text === 'proxy' || text === 'composer') return text
+  throw new Error(`origin 非法: ${text}`)
 }
 
 @injectable()
@@ -37,6 +84,12 @@ export class AppMockRouter extends BaseRouter {
   private socketProxyService: SocketProxyService
   @inject(IOC_TYPES.DiagnosticService)
   private diagnosticService: DiagnosticService
+  @inject(IOC_TYPES.SessionRecordService)
+  private sessionRecordService: SessionRecordService
+  @inject(IOC_TYPES.SessionService)
+  private sessionService: SessionService
+  @inject(IOC_TYPES.ComposerService)
+  private composerService: ComposerService
 
   private _clients: Map<string, ReqResp> = new Map()
   private _heartbeat: ReturnType<typeof setInterval> | null = null
@@ -474,6 +527,122 @@ export class AppMockRouter extends BaseRouter {
       // 导入的结果页只带 id 列表：场景归属、启用位在哪、时间戳该不该动，全部由仓库层按 id 读 doc 决定，
       // 这里不吃 uid——启用是数据动作，跟「哪个 viewer 在看」无关
       handler: (recordIds) => this.mockService.enableMockRecords(recordIds)
+    })
+
+    this.addApiInfo({
+      method: BizNetwork.Method_Patch,
+      path: API_URL.SESSION,
+      params: [{ key: 'session', type: ParamType.FormBody }],
+      // 会话归属由 body 的 ownerUid 校验，不能只信 sessionId：跨 owner 改名必须落空
+      handler: (session) => this.sessionRecordService.rename(
+        session?.ownerUid, session?.sessionId, session?.label)
+    })
+
+    this.addApiInfo({
+      method: BizNetwork.Method_Get,
+      path: API_URL.SESSIONS,
+      params: [
+        { key: 'ownerUid', type: ParamType.Query },
+        { key: 'uid', type: ParamType.Query },
+        { key: 'cursor', type: ParamType.Query },
+        { key: 'limit', type: ParamType.Query },
+      ],
+      handler: (ownerUid, uid, cursor, limit) => this.sessionService.listSessions(
+        queryText(ownerUid) ?? '', queryText(uid), queryText(cursor), queryInt(limit, 'limit'))
+    })
+
+    this.addApiInfo({
+      method: BizNetwork.Method_Get,
+      path: API_URL.SESSION_RECORDS,
+      params: [
+        { key: 'ownerUid', type: ParamType.Query },
+        { key: 'uid', type: ParamType.Query },
+        { key: 'sessionId', type: ParamType.Query },
+        { key: 'method', type: ParamType.Query },
+        { key: 'host', type: ParamType.Query },
+        { key: 'statusClass', type: ParamType.Query },
+        { key: 'isMock', type: ParamType.Query },
+        { key: 'origin', type: ParamType.Query },
+        { key: 'favorite', type: ParamType.Query },
+        { key: 'from', type: ParamType.Query },
+        { key: 'to', type: ParamType.Query },
+        { key: 'keyword', type: ParamType.Query },
+        { key: 'cursor', type: ParamType.Query },
+        { key: 'limit', type: ParamType.Query },
+      ],
+      handler: (ownerUid, uid, sessionId, method, host, statusClass, isMock, origin,
+        favorite, from, to, keyword, cursor, limit) => this.sessionService.listRecords({
+        ownerUid: queryText(ownerUid) ?? '',
+        uid: queryText(uid),
+        sessionId: queryText(sessionId),
+        method: queryText(method),
+        host: queryText(host),
+        statusClass: queryStatusClass(statusClass),
+        isMock: toBool(isMock, 'isMock'),
+        origin: queryOrigin(origin),
+        favorite: toBool(favorite, 'favorite'),
+        from: queryInt(from, 'from'),
+        to: queryInt(to, 'to'),
+        keyword: queryText(keyword),
+        cursor: queryText(cursor),
+        limit: queryInt(limit, 'limit'),
+      })
+    })
+
+    this.addApiInfo({
+      method: BizNetwork.Method_Get,
+      path: API_URL.SESSION_RECORD,
+      params: [
+        { key: 'ownerUid', type: ParamType.Query },
+        { key: 'id', type: ParamType.Query },
+      ],
+      handler: (ownerUid, id) => this.sessionService.getRecord(
+        queryText(ownerUid) ?? '', queryText(id) ?? '')
+    })
+
+    this.addApiInfo({
+      method: BizNetwork.Method_Post,
+      path: API_URL.SESSION_RECORD_FAVORITE,
+      params: [{ key: 'payload', type: ParamType.FormBody }],
+      handler: (payload) => this.sessionService.setFavorite(
+        queryText(payload?.ownerUid) ?? '',
+        queryText(payload?.id) ?? '',
+        requireBool(payload?.favorite, 'favorite'))
+    })
+
+    this.addApiInfo({
+      method: BizNetwork.Method_Post,
+      path: API_URL.SESSION_RECORDS_DELETE,
+      params: [{ key: 'payload', type: ParamType.FormBody }],
+      // ids 是摘要 id；服务端按 owner 过滤后再删，不信任前端传参
+      handler: (payload) => this.sessionService.deleteRecords(
+        queryText(payload?.ownerUid) ?? '',
+        Array.isArray(payload?.ids) ? payload.ids : [])
+    })
+
+    this.addApiInfo({
+      method: BizNetwork.Method_Post,
+      path: API_URL.SESSION_RECORDS_CLEAR,
+      params: [{ key: 'payload', type: ParamType.FormBody }],
+      // 不传 sessionId 表示清空该 owner 的全部历史
+      handler: (payload) => this.sessionService.clearRecords(
+        queryText(payload?.ownerUid) ?? '', queryText(payload?.sessionId))
+    })
+
+    this.addApiInfo({
+      method: BizNetwork.Method_Get,
+      path: API_URL.SESSION_STORAGE,
+      params: [],
+      // 存储状态与本机相关，不按 owner 区分
+      handler: () => this.sessionService.getStorageInfo()
+    })
+
+    this.addApiInfo({
+      method: BizNetwork.Method_Post,
+      path: API_URL.COMPOSER_SEND,
+      params: [{ key: 'request', type: ParamType.FormBody }],
+      // 回环地址、内部头与超时都在服务端决定，前端只提交编辑器内容
+      handler: (request) => this.composerService.send(request)
     })
 
   }

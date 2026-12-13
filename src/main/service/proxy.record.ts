@@ -11,6 +11,9 @@ export interface RequestStartInfo {
   requestData: any
   data: any
   requestBodySize?: number
+  origin?: 'proxy' | 'composer'
+  replayOf?: string
+  correlationId?: string
 }
 
 export interface RequestEndInfo {
@@ -25,6 +28,9 @@ export interface RequestEndInfo {
   isMock: boolean
   mock?: MockHitMeta
   timings?: ProxyMock.RequestTiming
+  origin?: 'proxy' | 'composer'
+  replayOf?: string
+  correlationId?: string
 }
 
 export function requestStart(info: RequestStartInfo): ProxyMock.ProxyRequestRecord {
@@ -38,6 +44,9 @@ export function requestStart(info: RequestStartInfo): ProxyMock.ProxyRequestReco
     requestBodySize: info.requestBodySize ?? 0,
     data: info.data,
     timestamp: info.at,
+    origin: info.origin ?? 'proxy',
+    replayOf: info.replayOf,
+    correlationId: info.correlationId,
   }
 }
 
@@ -54,6 +63,9 @@ export function requestEnd(info: RequestEndInfo): ProxyMock.ProxyRequestRecord {
     isMock: info.isMock,
     mock: info.mock,
     timings: info.timings,
+    origin: info.origin ?? 'proxy',
+    replayOf: info.replayOf,
+    correlationId: info.correlationId,
   }
 }
 

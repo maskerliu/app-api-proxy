@@ -4,6 +4,17 @@ export const MOCK_HOST_HEADER = 'x-mock-host'
 export const MOCK_UID_HEADER = 'x-mock-uid'
 export const VERIFY_CONN_ID_HEADER = 'X-Verify-Conn-Id'
 
+// Composer/重放回环时注入的来源标记，只在本机代理内部使用，必须随其他内部头一起剥离
+export const APPMOCK_ORIGIN_HEADER = 'x-appmock-origin'
+export const APPMOCK_BYPASS_MOCK_HEADER = 'x-appmock-bypass-mock'
+export const APPMOCK_REPLAY_OF_HEADER = 'x-appmock-replay-of'
+export const APPMOCK_CORRELATION_ID_HEADER = 'x-appmock-correlation-id'
+
+export const APPMOCK_INTERNAL_HEADERS = [
+  APPMOCK_ORIGIN_HEADER, APPMOCK_BYPASS_MOCK_HEADER,
+  APPMOCK_REPLAY_OF_HEADER, APPMOCK_CORRELATION_ID_HEADER,
+] as const
+
 export const HEADER_NAME_REG = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/
 
 export const HOP_BY_HOP_HEADERS = [
@@ -69,6 +80,29 @@ export function pickHeader(headers: HeaderMap | undefined, name: string): string
 /** map 级取多值，大小写不敏感 */
 export function pickHeaderList(headers: HeaderMap | undefined, name: string): string[] | null {
   return headerValuesOf(rawOf(headers, name))
+}
+
+export type RequestOrigin = 'proxy' | 'composer'
+
+/** 一次解析四个内部头，代理分流与记录写入共用同一份判定 */
+export interface ComposerMeta {
+  origin: RequestOrigin
+  bypassMock: boolean
+  replayOf?: string
+  correlationId?: string
+}
+
+/** 缺省来源是真实客户端；只有显式标了 composer 才改归属 */
+export function composerMetaOf(headers: HeaderMap | undefined): ComposerMeta {
+  const origin = pickHeader(headers, APPMOCK_ORIGIN_HEADER)?.trim() === 'composer' ? 'composer' : 'proxy'
+  const replayOf = emptyToNull(pickHeader(headers, APPMOCK_REPLAY_OF_HEADER))
+  const correlationId = emptyToNull(pickHeader(headers, APPMOCK_CORRELATION_ID_HEADER))
+  return {
+    origin,
+    bypassMock: pickHeader(headers, APPMOCK_BYPASS_MOCK_HEADER)?.trim() === '1',
+    replayOf: replayOf ?? undefined,
+    correlationId: correlationId ?? undefined,
+  }
 }
 
 function rawOf(headers: HeaderMap | undefined, name: string): HeaderValue {

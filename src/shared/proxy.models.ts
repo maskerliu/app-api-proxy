@@ -72,6 +72,12 @@ export namespace ProxyMock {
     mock?: MockHitMeta
     // 真实转发的阶段耗时，仅 REQUEST_END 携带；Mock 命中与失败请求按可用阶段给出
     timings?: RequestTiming
+    // 记录来源：Composer/重放回环注入的内部头解析结果，真实客户端缺省为 proxy
+    origin?: 'proxy' | 'composer'
+    // 重放时指向原记录 id，供详情跳回
+    replayOf?: string
+    // 一次 Composer 发送的关联 id，渲染层用它选中新记录
+    correlationId?: string
   }
 
   export interface MockResponse {

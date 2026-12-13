@@ -7,8 +7,8 @@ import JSONBig from 'json-bigint'
 import zlib from 'zlib'
 import type { MockHitMeta, MockMissDiagnostic } from '@shared/mock.models'
 import {
-  HOP_BY_HOP_HEADERS, isHeaderName, MOCK_HOST_HEADER, MOCK_UID_HEADER, pickHeader,
-  splitConnectionTokens, VERIFY_CONN_ID_HEADER,
+  APPMOCK_INTERNAL_HEADERS, composerMetaOf, HOP_BY_HOP_HEADERS, isHeaderName, MOCK_HOST_HEADER,
+  MOCK_UID_HEADER, pickHeader, splitConnectionTokens, VERIFY_CONN_ID_HEADER, type ComposerMeta,
 } from '@shared/http-header'
 import { normalizePathname, statIngestUrl, statRequestPath, stripTrailingSlash, toAbsoluteTarget } from '@shared/url'
 import { ProxyMock } from '@shared/proxy.models'
@@ -29,9 +29,10 @@ function nowMono(): number {
 
 // 逐跳头判定在每条请求与响应上都会走到，集合只建一次，转发与回写两侧共用
 const HOP_BY_HOP_SET = new Set(HOP_BY_HOP_HEADERS)
-// 发往上游时固定丢弃的头：逐跳头 + 主机、长度与 Mock 控制头
+// 发往上游时固定丢弃的头：逐跳头 + 主机、长度、Mock 控制头与 Composer 来源头
 const UPSTREAM_SKIP_BASE = new Set([
   ...HOP_BY_HOP_HEADERS, 'host', 'content-length', MOCK_HOST_HEADER, MOCK_UID_HEADER,
+  ...APPMOCK_INTERNAL_HEADERS,
 ])
 
 // 字符集声明解析在每条响应上都会走到，正则只编译一次
@@ -236,6 +237,7 @@ export class ProxyService {
     const startTime = new Date().getTime()
     const startMono = nowMono()
     const sessionId = ++this._sessionId
+    const composerMeta = composerMetaOf(req.headers)
     const delay = (uid == null ? undefined : this.proxyConfigs.get(uid))?.delay ?? 0
     const host = pickHeader(req.headers, MOCK_HOST_HEADER) ?? ''
     // 接入向导依赖这里判断请求是否来自已注册的设备
@@ -287,19 +289,28 @@ export class ProxyService {
       requestBodySize: mockActive ? (rawBody?.length ?? 0) : this.declaredBodySize(req),
       // 流式转发时请求体还没读完，预览由第二次 REQUEST_START 补齐
       data: mockActive ? this.parseBody(req, rawBody) : null,
+      origin: composerMeta.origin,
+      replayOf: composerMeta.replayOf,
+      correlationId: composerMeta.correlationId,
     })
 
     this.pushService.sendProxyMessage(uid, data)
 
     if (!mockActive) {
-      await this.proxy(sessionId, req, resp, startTime, startMono, delay, undefined, undefined, true)
+      await this.proxy(sessionId, req, resp, startTime, startMono, delay, undefined, undefined, true, composerMeta)
+      return
+    }
+
+    // 「直连上游」只跳过 Mock 匹配，转发、耗时与记录都保持原样
+    if (composerMeta.bypassMock) {
+      await this.proxy(sessionId, req, resp, startTime, startMono, delay, rawBody, undefined, false, composerMeta)
       return
     }
 
     let miss: MockMissDiagnostic | null = null
     try {
       const attempt = await this.mockService.mock(sessionId, uid,
-        { method: req.method, url: req.url, headers: req.headers, body: rawBody }, startTime, delay)
+        { method: req.method, url: req.url, headers: req.headers, body: rawBody }, startTime, delay, composerMeta)
       if (attempt.matched) {
         this.sendMockResponse(resp, attempt.response, delay)
         return
@@ -310,7 +321,7 @@ export class ProxyService {
       // 匹配引擎异常不能让请求失败，继续转发
       console.warn('mock failed, fallback to proxy:', err?.message ?? err)
     }
-    await this.proxy(sessionId, req, resp, startTime, startMono, delay, rawBody, miss ?? undefined)
+    await this.proxy(sessionId, req, resp, startTime, startMono, delay, rawBody, miss ?? undefined, false, composerMeta)
   }
 
   private sendMockResponse(resp: Response, mockResp: ProxyMock.MockResponse, delay: number) {
@@ -337,7 +348,8 @@ export class ProxyService {
   }
 
   private proxy(sessionId: number, req: Request, resp: Response, startTime: number, startMono: number,
-    delay: number, rawBody?: Buffer, miss?: MockMissDiagnostic, stream = false) {
+    delay: number, rawBody?: Buffer, miss?: MockMissDiagnostic, stream = false,
+    composerMeta?: ComposerMeta) {
     const uid = pickHeader(req.headers, MOCK_UID_HEADER)
     const state = { responded: false, finished: false, clientGone: false, endPushed: false }
     const timing: TimingState = {
@@ -376,6 +388,9 @@ export class ProxyService {
           responseBodySize: Buffer.byteLength(responseData),
           isMock: false,
           mock: this.missMeta(miss),
+          origin: composerMeta?.origin ?? 'proxy',
+          replayOf: composerMeta?.replayOf,
+          correlationId: composerMeta?.correlationId,
           // 目标解析失败时还没开始转发，不挂耗时分解，避免详情里出现一整块缺失阶段
           timings: timing.tUp > 0 ? this.buildTimings(timing, startMono, nowMono(), false) : undefined,
         })
@@ -418,7 +433,7 @@ export class ProxyService {
             timing.response = nowMono()
             timing.protocol = upstreamResp.protocol
             this.relayResponse(uid, sessionId, req, resp, startTime, startMono, delay, upstreamResp,
-              timing, state, complete, miss)
+              timing, state, complete, miss, composerMeta)
           },
           onError: (err) => fail(err),
           onRetry: () => {
@@ -442,7 +457,7 @@ export class ProxyService {
         exchange.abort()
       })
 
-      if (streaming) this.streamRequestBody(uid, req, exchange.writable, resp, sessionId, startTime, state)
+      if (streaming) this.streamRequestBody(uid, req, exchange.writable, resp, sessionId, startTime, state, composerMeta)
       else exchange.end(rawBody ?? null)
     })
   }
@@ -459,7 +474,7 @@ export class ProxyService {
    * 预览通过第二次 REQUEST_START 补齐（同 id 覆盖），响应已结束时不再推送，避免把记录打回进行中。
    */
   private streamRequestBody(uid: string | null, req: Request, upstreamBody: Writable, resp: Response,
-    sessionId: number, startTime: number, state: { endPushed: boolean }) {
+    sessionId: number, startTime: number, state: { endPushed: boolean }, composerMeta?: ComposerMeta) {
     const chunks: Buffer[] = []
     let collected = 0
     let size = 0
@@ -500,6 +515,9 @@ export class ProxyService {
         data: collected > 0
           ? this.recordBodyPreview(req, concatChunks(chunks), size)
           : null,
+        origin: composerMeta?.origin ?? 'proxy',
+        replayOf: composerMeta?.replayOf,
+        correlationId: composerMeta?.correlationId,
       }))
     })
 
@@ -522,6 +540,7 @@ export class ProxyService {
     state: { responded: boolean, finished: boolean, clientGone: boolean, endPushed: boolean },
     complete: () => void,
     miss?: MockMissDiagnostic,
+    composerMeta?: ComposerMeta,
   ) {
     const status = upstreamResp.statusCode ?? 502
     const headers = upstreamResp.headers
@@ -564,6 +583,9 @@ export class ProxyService {
         responseBodySize: received,
         isMock: false,
         mock: this.missMeta(miss),
+        origin: composerMeta?.origin ?? 'proxy',
+        replayOf: composerMeta?.replayOf,
+        correlationId: composerMeta?.correlationId,
         timings: this.buildTimings(timing, startMono, endMono, true),
       })
       this.pushService.sendProxyMessage(uid, record)
@@ -590,6 +612,9 @@ export class ProxyService {
         responseBodySize: Buffer.byteLength(responseData),
         isMock: false,
         mock: this.missMeta(miss),
+        origin: composerMeta?.origin ?? 'proxy',
+        replayOf: composerMeta?.replayOf,
+        correlationId: composerMeta?.correlationId,
         // 下载阶段没有走完，只保留已完成的阶段，缺失字段不补 0
         timings: this.buildTimings(timing, startMono, nowMono(), false),
       })

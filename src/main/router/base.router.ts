@@ -120,9 +120,9 @@ export abstract class BaseRouter {
       } else {
         // Error.toString() 会带 "Error: " 前缀，直接展示给用户时去掉
         bizResp = { code: BizCode.ERROR, msg: err instanceof Error ? err.message : String(err) }
-        // Mock 匹配引擎的结构化错误：错误码与冲突记录 ID 供 UI 定位，不改变原有 msg 行为
+        // 结构化业务错误：错误码与细节供 UI 取文案，不改变原有 msg 行为
         const extra = err as any
-        if (extra?.name === 'MockError') {
+        if (extra?.name === 'MockError' || extra?.name === 'ComposerError') {
           bizResp.errorCode = extra.code
           if (extra.detail != null) bizResp.detail = extra.detail
           if (extra.existingRecordId != null) bizResp.existingRecordId = extra.existingRecordId
