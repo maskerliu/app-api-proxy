@@ -31,6 +31,7 @@ const en = {
     },
     statTag: 'Tracking',
     composerTag: 'Composer',
+    replay: 'Replay',
     statEvent: 'Event',
     requestHeader: 'Request Headers',
     requestParams: 'Request Parameters',
@@ -467,6 +468,8 @@ const en = {
       total: '{count} total',
       noMatch: 'No records match the filter',
       clearFilter: 'Clear Filter',
+      matchOff: 'Match off',
+      matchOffHint: 'This record is excluded from matching and will not be returned for its scene; turn on "Enable this record" on the Match tab first',
       warning: {
         duplicate: 'Duplicate',
         shadowed: 'Shadowed',
@@ -985,7 +988,6 @@ const en = {
     statusAll: 'All statuses',
     statusError: 'Error',
     searchPlaceholder: 'Search URL or headers',
-    searchTip: 'Search history by keyword',
     favoriteOnly: 'Favorites only',
     favorite: 'Favorite',
     unfavorite: 'Remove favorite',
@@ -1006,12 +1008,14 @@ const en = {
     noMore: 'No more records',
     mock: 'Mock hit',
     waiting: 'Waiting for local UID…',
+    replayFailed: 'The original record is unavailable for replay',
+    replayMissing: 'The original record no longer exists',
     detail: {
       session: 'Session {label}',
-      uid: 'UID {uid}',
       originProxy: 'Proxy',
       originComposer: 'Composer',
       replayOf: 'Replay of {id}',
+      replayOfTip: 'View the original record',
       readOnly: 'Read-only',
     },
   },
@@ -1048,7 +1052,26 @@ const en = {
       loopback: 'Loopback failed or exceeded 15s; make sure the local proxy is running',
       sendFailed: 'Send failed; please retry',
     },
-  }
+  },
+  curl: {
+    exportTitle: 'Export cURL',
+    importTitle: 'Import cURL',
+    exportAction: 'Export cURL',
+    importAction: 'Import cURL',
+    importPlaceholder: 'Paste a cURL command, e.g. curl -X POST https://api.example.com -H \'a: b\'',
+    showReal: 'Show real values',
+    copied: 'cURL copied',
+    error: {
+      unsupported: 'Option {option} is not supported',
+      file: 'Reading the request body from a file is not supported ({option})',
+      quote: 'Unclosed quote; check the command',
+      header: 'Invalid request header: {detail}',
+      empty: 'Paste a cURL command first',
+      command: 'The command must start with curl',
+      url: 'Target URL is missing',
+      syntax: 'Invalid command syntax: {detail}',
+    },
+  },
 } satisfies LocaleMessages
 
 export default en

@@ -134,5 +134,7 @@ async function onMissLoosen() {
 /* 夹在 URL 标题与复制按钮之间，左侧留出与标题的间距（复制按钮自带 10px 间距，右侧不再补） */
 .mock-status-btn {
   margin-left: 10px;
+  /* Vant small 是 2.5md，比同排 .btn-icon-only 的 2.2md 高半档；等高只认 --app-control-height */
+  height: var(--app-control-height);
 }
 </style>

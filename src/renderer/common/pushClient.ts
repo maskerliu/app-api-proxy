@@ -1,13 +1,18 @@
 import SockJS from 'sockjs-client'
 import { showNotify } from 'vant'
 import { ProxyMock } from '@shared/proxy.models'
+import { generateUid } from '@shared/uid'
 import { $t } from '../../lang'
 import { CommonStore, ProxyRecordStore } from '../store'
 
 export class PushClient {
   private static MAX_PENDING = 20
-  // 由服务端在注册成功后分配，每次注册都会变化
+  // 服务端在注册后分配；本地保存并在下次注册时回传，重启后历史仍归到同一个 viewer
+  private static UID_KEY = 'pushUid'
+  // 窗口级标识：sessionStorage 刷新后仍在、关窗即清，服务端据此识别同一窗口的重连
+  private static SESSION_KEY = 'pushSession'
   private uid: string
+  private sessionKey: string
   private host: string
   private sockjs: WebSocket | null = null
   private reconnectTimer: NodeJS.Timeout | null = null
@@ -20,6 +25,11 @@ export class PushClient {
   constructor() {
     this.commonStore = CommonStore()
     this.proxyRecordStore = ProxyRecordStore()
+    this.sessionKey = window.sessionStorage.getItem(PushClient.SESSION_KEY) ?? ''
+    if (this.sessionKey === '') {
+      this.sessionKey = generateUid()
+      window.sessionStorage.setItem(PushClient.SESSION_KEY, this.sessionKey)
+    }
   }
 
   public start(host: string): void {
@@ -109,7 +119,11 @@ export class PushClient {
       type: ProxyMock.PushMsgType.CMD,
       payload: {
         type: ProxyMock.CMDType.REGISTER,
-        content: { username: localStorage.username }
+        content: {
+          username: localStorage.username,
+          uid: localStorage.getItem(PushClient.UID_KEY) ?? undefined,
+          sessionKey: this.sessionKey
+        }
       }
     }
     this.send(msg)
@@ -146,6 +160,8 @@ export class PushClient {
         if (uid == null) break
         const registerUid: string | undefined = typeof msg.content === 'string' ? undefined : msg.content?.registerUid
         this.uid = uid
+        // 记住服务端分配的 uid：下次启动优先沿用，历史按 ownerUid 隔离才不会因重启换号而清空
+        localStorage.setItem(PushClient.UID_KEY, uid)
         this.commonStore.applyRegister(uid, registerUid)
         this.commonStore.updateShowQrCode(false)
         showNotify({ message: $t('proxy.push.registered'), type: 'success', duration: 500 })

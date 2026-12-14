@@ -15,9 +15,13 @@
     <div class="snap-content">
       <div class="snap-url-row">
         <div class="snap-url truncate" v-tip="source.url">{{ source.url }}</div>
-        <div class="snap-arrow">
-          <van-loading size="18" color="var(--van-primary-color)" v-if="showLoading" />
-          <van-icon v-else class="iconfont icon-arrow" size="18" color="var(--van-text-color-3)" />
+        <div class="snap-actions">
+          <van-icon v-if="canReplay" class="iconfont icon-refresh snap-replay" v-tip="$t('proxy.replay')"
+            @click.stop="replay" />
+          <div class="snap-arrow">
+            <van-loading size="18" color="var(--van-primary-color)" v-if="showLoading" />
+            <van-icon v-else class="iconfont icon-arrow" size="18" color="var(--van-text-color-3)" />
+          </div>
         </div>
       </div>
       <div class="snap-meta-row">
@@ -115,6 +119,10 @@ const props = defineProps({
   },
 })
 
+const emit = defineEmits<{
+  (event: 'replay', record: ProxyMock.ProxyRequestRecord): void
+}>()
+
 const isCurrent = computed(() => recordStore.curRecordId == props.source.id)
 const markLevel = computed(() => props.density?.mark.level ?? 0)
 
@@ -163,6 +171,13 @@ const isLargeResponse = computed(() => (props.source.responseBodySize ?? 0) > Pr
 
 const isStat = computed(() => props.source.type == ProxyMock.ProxyType.STATISTICS)
 const isSocket = computed(() => props.source.type == ProxyMock.ProxyType.SOCKET)
+// 只有 HTTP 请求记录能重放：统计与长连接没有可回放的请求物料
+const canReplay = computed(() => !isSocket.value && !isStat.value)
+
+function replay(): void {
+  if (!canReplay.value) return
+  emit('replay', props.source)
+}
 // 上游协议标签与 DevTools 的 Protocol 列同义：只有真实转发且拿到响应头的记录才由主进程带这个字段
 const upstreamProtocol = computed(() => props.source.timings?.upstreamProtocol ?? '')
 const socket = computed(() => props.source as ProxyMock.SocketRecord)
@@ -343,6 +358,13 @@ const recordStore = ProxyRecordStore()
   text-align: left;
 }
 
+.snap-actions {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--app-sp-sm);
+}
+
 .snap-arrow {
   flex-shrink: 0;
   display: flex;
@@ -350,6 +372,26 @@ const recordStore = ProxyRecordStore()
   justify-content: center;
   width: var(--snap-arrow-box);
   height: var(--snap-arrow-box);
+}
+
+/* 重放只用一枚低对比度图标占位：悬停或选中时提亮，避免抢走 URL 的阅读宽度 */
+.snap-replay {
+  width: var(--snap-arrow-box);
+  height: var(--snap-arrow-box);
+  border-radius: var(--van-radius-md);
+  font-size: var(--app-glyph-size);
+  color: var(--van-text-color-3);
+  opacity: .6;
+  cursor: pointer;
+}
+
+.record-snap:hover .snap-replay,
+.list-row.is-selected .snap-replay {
+  opacity: 1;
+}
+
+.snap-replay:hover {
+  background: rgba(0, 0, 0, .06);
 }
 
 .snap-meta-row {

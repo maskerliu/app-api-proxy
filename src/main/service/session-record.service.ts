@@ -61,10 +61,10 @@ function pad2(value: number): string {
   return String(value).padStart(2, '0')
 }
 
-/** 默认标签：客户端 UID 是会话归属里唯一稳定的标识，重名时再由用户手动改名 */
+/** 默认标签：客户端 UID 是会话归属里唯一稳定的标识，重名时再由用户手动改名；时间省略年份 */
 function defaultLabel(uid: string, at: number): string {
   const date = new Date(at)
-  const time = `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`
+  const time = `${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`
     + ` ${pad2(date.getHours())}:${pad2(date.getMinutes())}:${pad2(date.getSeconds())}`
   return `${uid} · ${time}`
 }

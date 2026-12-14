@@ -15,6 +15,7 @@ import type {
   SessionRecordSummaryDoc,
   SessionStorageInfo,
 } from '@shared/session.models'
+import { shortSessionLabel } from '../common/format'
 
 /** 历史详情的头部元信息：只在历史模式下传给实时详情组件 */
 export interface HistoryDetailMeta {
@@ -37,12 +38,35 @@ function errorText(err: unknown): string {
   return err instanceof Error ? err.message : String(err ?? '')
 }
 
+/** 历史 record 文档映射回 M01 的实时记录形状，详情与重放共用同一份映射 */
+function toLiveRecord(doc: SessionRecordDoc): ProxyMock.ProxyRequestRecord {
+  return {
+    id: doc.liveId,
+    type: ProxyMock.ProxyType.REQUEST_END,
+    uid: doc.uid,
+    method: doc.method,
+    url: doc.url,
+    statusCode: doc.statusCode,
+    time: doc.time,
+    isMock: doc.isMock,
+    headers: doc.headers,
+    requestData: doc.requestData,
+    data: doc.data,
+    requestBodySize: doc.requestBodySize,
+    responseHeaders: doc.responseHeaders,
+    responseData: doc.responseData,
+    responseBodySize: doc.responseBodySize,
+    mock: doc.mock,
+    timings: doc.timings,
+    origin: doc.origin,
+    replayOf: doc.replayOf,
+  }
+}
+
 export const HistoryRecordStore = defineStore('HistoryRecords', {
   state: () => ({
     /** 历史归属的 viewer uid；服务端按 ownerUid 隔离窗口数据 */
     ownerUid: '',
-    /** 客户端筛选：与实时列表的 sourceUid 同源，切客户端后历史一起换作用域 */
-    scopeUid: '',
     sessions: [] as SessionDoc[],
     /** 空串表示全部会话 */
     sessionId: '',
@@ -76,26 +100,7 @@ export const HistoryRecordStore = defineStore('HistoryRecords', {
     /** 历史 record 文档映射回 M01 的实时记录形状，详情组件无需区分来源 */
     detailRecord(state): ProxyMock.ProxyRequestRecord | null {
       const doc = state.detail
-      if (doc == null) return null
-      return {
-        id: doc.liveId,
-        type: ProxyMock.ProxyType.REQUEST_END,
-        uid: doc.uid,
-        method: doc.method,
-        url: doc.url,
-        statusCode: doc.statusCode,
-        time: doc.time,
-        isMock: doc.isMock,
-        headers: doc.headers,
-        requestData: doc.requestData,
-        data: doc.data,
-        requestBodySize: doc.requestBodySize,
-        responseHeaders: doc.responseHeaders,
-        responseData: doc.responseData,
-        responseBodySize: doc.responseBodySize,
-        mock: doc.mock,
-        timings: doc.timings,
-      }
+      return doc == null ? null : toLiveRecord(doc)
     },
     detailMeta(state): HistoryDetailMeta | null {
       const doc = state.detail
@@ -103,7 +108,7 @@ export const HistoryRecordStore = defineStore('HistoryRecords', {
       const session = state.sessions.find(it => it._id === doc.sessionId)
       return {
         sessionId: doc.sessionId,
-        sessionLabel: session?.label,
+        sessionLabel: session == null ? undefined : shortSessionLabel(session.label),
         uid: doc.uid,
         origin: doc.origin,
         replayOf: doc.replayOf,
@@ -112,12 +117,11 @@ export const HistoryRecordStore = defineStore('HistoryRecords', {
     },
   },
   actions: {
-    configure(ownerUid: string, scopeUid: string) {
+    /** 历史只按 owner 隔离：实时列表的客户端作用域不带进历史，会话下拉负责收窄 */
+    configure(ownerUid: string) {
       const owner = ownerUid ?? ''
-      const scope = scopeUid ?? ''
-      if (this.ownerUid === owner && this.scopeUid === scope) return
+      if (this.ownerUid === owner) return
       this.ownerUid = owner
-      this.scopeUid = scope
       this.resetData()
     },
     resetData() {
@@ -160,18 +164,13 @@ export const HistoryRecordStore = defineStore('HistoryRecords', {
     async loadSessions() {
       if (this.ownerUid === '') return
       const ownerUid = this.ownerUid
-      const scopeUid = this.scopeUid
       try {
-        const page = await getSessions({
-          ownerUid,
-          uid: scopeUid || undefined,
-          limit: SESSION_OPTIONS_LIMIT,
-        })
-        if (ownerUid !== this.ownerUid || scopeUid !== this.scopeUid) return
+        const page = await getSessions({ ownerUid, limit: SESSION_OPTIONS_LIMIT })
+        if (ownerUid !== this.ownerUid) return
         this.sessions = page?.items ?? []
       } catch {
         // 会话下拉失败不影响记录列表，错误由记录列表与存储条呈现
-        if (ownerUid !== this.ownerUid || scopeUid !== this.scopeUid) return
+        if (ownerUid !== this.ownerUid) return
         this.sessions = []
       }
     },
@@ -199,7 +198,6 @@ export const HistoryRecordStore = defineStore('HistoryRecords', {
       try {
         const page = await getSessionRecords({
           ownerUid: this.ownerUid,
-          uid: this.scopeUid || undefined,
           sessionId: this.sessionId || undefined,
           statusClass: this.statusClass || undefined,
           favorite: this.favoriteOnly ? true : undefined,
@@ -276,6 +274,44 @@ export const HistoryRecordStore = defineStore('HistoryRecords', {
     retryDetail() {
       const item = this.items.find(it => it._id === this.activeId)
       if (item != null) return this.openRecord(item)
+    },
+    /** 行内重放要完整记录：当前详情就是它时直接复用，否则按 recordId 再取一次 */
+    async fetchRecordForReplay(item: SessionRecordSummaryDoc): Promise<ProxyMock.ProxyRequestRecord | null> {
+      if (this.detail != null && this.detail._id === item.recordId) return toLiveRecord(this.detail)
+      try {
+        const doc = await getSessionRecord(this.ownerUid, item.recordId)
+        return doc == null ? null : toLiveRecord(doc)
+      } catch {
+        return null
+      }
+    },
+    /**
+     * 按持久化 recordId 打开详情，供「重放自」标签回跳。
+     * 目标不在当前筛选列表里时直接取详情，不改动筛选条件。
+     */
+    async openRecordById(recordId: string): Promise<boolean> {
+      if (recordId === '') return false
+      const item = this.items.find(it => it.recordId === recordId)
+      if (item != null) {
+        await this.openRecord(item)
+        return this.detail != null
+      }
+
+      const seq = ++this.detailSeq
+      this.activeId = ''
+      this.detailLoading = true
+      this.detailError = ''
+      try {
+        const doc = await getSessionRecord(this.ownerUid, recordId)
+        if (seq !== this.detailSeq) return false
+        this.detail = doc ?? null
+        return doc != null
+      } catch {
+        if (seq === this.detailSeq) this.detail = null
+        return false
+      } finally {
+        if (seq === this.detailSeq) this.detailLoading = false
+      }
     },
     async toggleFavorite(item: SessionRecordSummaryDoc) {
       const next = item.favorite !== true

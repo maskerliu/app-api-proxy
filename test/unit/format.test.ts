@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import {
   compactJson, formatBitrate, formatBytes, formatClock, formatDuration, formatElapsed, formatFrameOffset,
-  formatSampleRate, formatUptime, prettifyJson, responseBodyLang, responseBodyText,
+  formatSampleRate, formatUptime, prettifyJson, responseBodyLang, responseBodyText, shortSessionLabel,
 } from '@renderer/common/format'
 
 describe('formatBytes 字节阶梯', () => {
@@ -141,6 +141,14 @@ describe('响应体语法与展示文本', () => {
   it('被截断等非法 JSON 保持原样，不强行缩进', () => {
     assert.equal(responseBodyText('{"a":', 'json'), '{"a":')
     assert.equal(responseBodyText('[1,2', 'json'), '[1,2')
+  })
+})
+
+describe('会话标签展示', () => {
+  it('默认标签省略年份，自定义名称保持原样', () => {
+    assert.equal(shortSessionLabel('mQINpSQM · 2026-12-14 10:47:21'), 'mQINpSQM · 12-14 10:47:21')
+    assert.equal(shortSessionLabel('mQINpSQM · 12-14 10:47:21'), 'mQINpSQM · 12-14 10:47:21')
+    assert.equal(shortSessionLabel('支付回调排查'), '支付回调排查')
   })
 })
 

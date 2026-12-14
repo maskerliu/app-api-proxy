@@ -3,7 +3,14 @@
     <div class="composer-head" :style="{ paddingTop: isWeb ? '0' : 'calc(6px + var(--app-sp-md))' }">
       <van-nav-bar :title="$t('composer.title')" :border="false">
         <template #right>
-          <van-icon name="cross" class="icon-action action-glyph" @click="close" />
+          <div class="composer-head-actions">
+            <van-icon class="iconfont icon-import icon-action action-glyph" v-tip="$t('curl.importAction')"
+              @click="openImport" />
+            <van-icon class="iconfont icon-export icon-action action-glyph"
+              :class="{ 'action-glyph--disabled': url.trim() === '' }" v-tip="$t('curl.exportAction')"
+              @click="openExport" />
+            <van-icon name="cross" class="icon-action action-glyph" @click="close" />
+          </div>
         </template>
       </van-nav-bar>
     </div>
@@ -122,6 +129,9 @@
         </van-tabs>
       </van-cell-group>
     </div>
+
+    <curl-dialog v-model:show="curlVisible" :mode="curlMode" :masked-command="curlMasked" :real-command="curlReal"
+      @imported="applyImportedCurl" />
   </van-popup>
 </template>
 
@@ -130,10 +140,12 @@ import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ProxyMock } from '@shared'
 import { COMPOSER_MAX_BODY, type ComposerSendRequest, type ComposerSendResult } from '@shared/composer.models'
+import { absoluteRequestUrl, buildCurl, recordBodyText, type CurlBody, type CurlParseSuccess } from '@shared/curl'
 import {
-  APPMOCK_INTERNAL_HEADERS, HOP_BY_HOP_HEADERS, MOCK_HOST_HEADER, MOCK_UID_HEADER,
+  APPMOCK_INTERNAL_HEADERS, HOP_BY_HOP_HEADERS, MOCK_HOST_HEADER, MOCK_UID_HEADER, pickHeader,
 } from '@shared/http-header'
 import { sendComposerRequest } from '@shared/session.api'
+import CurlDialog from './CurlDialog.vue'
 import MiniSelect from '../components/MiniSelect.vue'
 import VueAceEditor from '../components/VueAceEditor.vue'
 
@@ -141,7 +153,9 @@ const props = withDefaults(defineProps<{
   show: boolean
   prefill?: ProxyMock.ProxyRequestRecord | null
   uid?: string | null
-}>(), { prefill: null, uid: null })
+  /** 重放入口带入的原记录 id；空白新建与普通预填为空 */
+  replayOf?: string | null
+}>(), { prefill: null, uid: null, replayOf: null })
 
 const emit = defineEmits<{
   (event: 'update:show', value: boolean): void
@@ -185,27 +199,13 @@ const bodyText = ref('')
 const mode = ref<'proxy' | 'upstream'>('upstream')
 const sending = ref(false)
 const errorText = ref('')
+const curlVisible = ref(false)
+const curlMode = ref<'export' | 'import'>('export')
 
 const bodyBytes = computed(() => new TextEncoder().encode(bodyText.value).length)
-
-// 代理记录里的 url 是请求行原文：直连请求只有 path，host 单独在请求头里。
-// 真实目标优先取代理注入的 x-mock-host（Host 头是代理自身地址，只能兜底），
-// 补成绝对地址后 Composer 才能回环发送，也才能解析出查询参数
-function prefillUrl(rawUrl: string, headers: Record<string, string | string[] | undefined>): string {
-  if (rawUrl === '') return rawUrl
-  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(rawUrl)) return rawUrl
-  if (rawUrl.startsWith('//')) return `http:${rawUrl}`
-  const first = (value: string | string[] | undefined) => Array.isArray(value) ? value[0] : value
-  const target = first(headers['x-mock-host']) ?? first(headers.host)
-  if (target == null || target === '') return rawUrl
-  let origin: string
-  try {
-    origin = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(target) ? target : `http://${target}`).origin
-  } catch {
-    return rawUrl
-  }
-  return `${origin}${rawUrl.startsWith('/') ? rawUrl : `/${rawUrl}`}`
-}
+// 导出默认打码，切换「显示真实值」时读同一份表单重新拼一遍
+const curlMasked = computed(() => buildComposerCurl(true))
+const curlReal = computed(() => buildComposerCurl(false))
 
 function resetFromPrefill(): void {
   activeTab.value = 'params'
@@ -224,7 +224,7 @@ function resetFromPrefill(): void {
 
   const rawHeaders = (record.headers ?? {}) as Record<string, string | string[] | undefined>
   method.value = (record.method ?? 'GET').toUpperCase()
-  url.value = prefillUrl(record.url ?? '', rawHeaders)
+  url.value = absoluteRequestUrl(record.url ?? '', rawHeaders)
   // 回放命中的请求默认继续走代理，未命中过的请求默认直连上游
   mode.value = record.isMock ? 'proxy' : 'upstream'
 
@@ -241,18 +241,21 @@ function resetFromPrefill(): void {
     headers.value.push(newRow(key, Array.isArray(value) ? value.join(', ') : String(value)))
   }
 
-  const contentType = String(rawHeaders['content-type'] ?? '').toLowerCase()
-  if (contentType.includes('x-www-form-urlencoded') && record.requestData != null) {
+  const contentType = String(pickHeader(rawHeaders, 'content-type') ?? '').toLowerCase()
+  // requestData 只在 GET 上是查询参数；表单体只从非 GET 记录的表单字段还原
+  if (contentType.includes('x-www-form-urlencoded') && record.requestData != null
+    && method.value !== 'GET' && method.value !== 'HEAD') {
     bodyKind.value = 'formUrlencoded'
     for (const [key, value] of Object.entries(record.requestData as Record<string, unknown>)) {
       formFields.value.push(newRow(key, value == null ? '' : String(value)))
     }
-  } else if (typeof record.data === 'string' && record.data !== '') {
+    return
+  }
+
+  const text = recordBodyText(record.data)
+  if (text !== '') {
     bodyKind.value = contentType.includes('json') ? 'json' : 'text'
-    bodyText.value = record.data
-  } else if (record.requestData != null) {
-    bodyKind.value = 'json'
-    bodyText.value = JSON.stringify(record.requestData, null, 2)
+    bodyText.value = text
   }
 }
 
@@ -330,6 +333,79 @@ function requestBody(): ComposerSendRequest['body'] {
   return { kind: bodyKind.value, text: bodyText.value }
 }
 
+function composerCurlBody(): CurlBody | null {
+  if (bodyKind.value === 'none') return null
+  if (bodyKind.value === 'formUrlencoded') {
+    const fields = new URLSearchParams()
+    for (const row of formFields.value) {
+      if (row.key.trim() === '') continue
+      fields.append(row.key.trim(), row.value)
+    }
+    return { kind: 'text', value: fields.toString() }
+  }
+  return bodyText.value === '' ? null : { kind: 'text', value: bodyText.value }
+}
+
+function buildComposerCurl(maskSensitive: boolean): string {
+  return buildCurl({
+    method: method.value,
+    url: mergedUrl(),
+    headers: headers.value
+      .filter(row => row.enabled && row.key.trim() !== '')
+      .map(row => ({ key: row.key.trim(), value: row.value })),
+    body: composerCurlBody(),
+  }, { maskSensitive })
+}
+
+function openImport(): void {
+  curlMode.value = 'import'
+  curlVisible.value = true
+}
+
+function openExport(): void {
+  if (url.value.trim() === '') return
+  curlMode.value = 'export'
+  curlVisible.value = true
+}
+
+function applyImportedCurl(result: CurlParseSuccess): void {
+  errorText.value = ''
+  method.value = result.method
+  url.value = result.url
+  params.value = []
+  headers.value = []
+  formFields.value = []
+  bodyKind.value = 'none'
+  bodyText.value = ''
+
+  try {
+    const parsed = new URL(result.url)
+    for (const [key, value] of parsed.searchParams) params.value.push(newRow(key, value))
+  } catch {
+    // URL 不完整时 Param 页留空，由用户手动补
+  }
+
+  let contentType = ''
+  for (const header of result.headers) {
+    const lower = header.key.toLowerCase()
+    if (lower === 'content-type') contentType = header.value.toLowerCase()
+    if (SKIP_HEADERS.has(lower)) continue
+    headers.value.push(newRow(header.key, header.value))
+  }
+
+  const body = result.body ?? ''
+  if (body !== '') {
+    if (contentType.includes('x-www-form-urlencoded')) {
+      bodyKind.value = 'formUrlencoded'
+      for (const [key, value] of new URLSearchParams(body)) formFields.value.push(newRow(key, value))
+    } else {
+      bodyKind.value = contentType.includes('json') ? 'json' : 'text'
+      bodyText.value = body
+    }
+  }
+  activeTab.value = body === '' ? 'params' : 'body'
+}
+
 function errorMessage(err: any): string {
   switch (err?.errorCode) {
     case 'M10-E04': return t('composer.error.bodyTooLarge')
@@ -377,6 +453,7 @@ async function send(): Promise<void> {
         .map(row => ({ key: row.key.trim(), value: row.value, enabled: true })),
       body,
       mode: mode.value,
+      replayOf: props.replayOf ?? undefined,
     })
     errorText.value = ''
     emit('update:show', false)
@@ -411,6 +488,12 @@ function onShowChange(value: boolean): void {
 .composer-head {
   flex: none;
   background: var(--van-background-2);
+}
+
+.composer-head-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--app-sp-sm);
 }
 
 .composer-scroll {

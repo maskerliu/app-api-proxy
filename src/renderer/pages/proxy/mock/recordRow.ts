@@ -21,6 +21,8 @@ export interface RecordRow {
   statusCode: number
   statusOk: boolean
   warningExtra: number
+  /** 记录级启用位：关闭后不参与匹配，列表上要有别于档位标签的明确标记 */
+  matchEnabled: boolean
 }
 
 export function recordRowOf(record: ProxyMock.MockRecord): RecordRow {
@@ -51,6 +53,8 @@ export function recordRowOf(record: ProxyMock.MockRecord): RecordRow {
     statusCode: response.statusCode,
     statusOk: response.statusCode == 200,
     warningExtra: Math.max(0, warnings.length - 1),
+    // 没有 match 的旧记录不会被 Matcher 命中，与显式停用同样按「不参与匹配」展示
+    matchEnabled: record.match != null && record.match.enabled !== false,
   }
 }
 

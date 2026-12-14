@@ -5,13 +5,17 @@ import { ProxyMock } from '@shared/proxy.models'
 import type { MockStatusBroadcast } from '@shared/mock.models'
 import { generateUid } from '@shared/uid'
 
-type PushClient = { conn: Connection, uid: string, username: string, connId: string }
+type PushClient = { conn: Connection, uid: string, username: string, connId: string, sessionKey: string }
 type DeviceClient = { uid: string, ownerUid: string, username: string }
 
 @injectable()
 export class PushService {
+  // 刷新页面会先断开再立刻重连：设备与注册地址留一段宽限期，重连沿用同一 uid 时取消回收
+  private static CLEANUP_GRACE_MS = 10_000
+
   pushClients: Map<string, PushClient>
   private devices: Map<string, DeviceClient>
+  private pendingCleanups: Map<string, NodeJS.Timeout>
   // 注册地址里的 uid：只负责把扫码的流量认到 viewer 名下，与 viewer 自身 uid 解耦，
   // 这样每接入一台设备就换发新地址，已按桌面端 uid 配置 x-mock-uid 的客户端不受影响
   private registerTokens: Map<string, string>
@@ -30,6 +34,7 @@ export class PushService {
   constructor() {
     this.pushClients = new Map()
     this.devices = new Map()
+    this.pendingCleanups = new Map()
     this.registerTokens = new Map()
     this.tokenDevices = new Map()
     this.sockjsServer = createServer({ prefix: '/echo', websocket: true })
@@ -53,6 +58,8 @@ export class PushService {
     this.devices.clear()
     this.registerTokens.clear()
     this.tokenDevices.clear()
+    this.pendingCleanups.forEach(timer => clearTimeout(timer))
+    this.pendingCleanups.clear()
     callback?.()
   }
 
@@ -115,12 +122,24 @@ export class PushService {
     return this.pushClients.has(uid) || this.devices.has(uid) || this.registerTokens.has(uid)
   }
 
-  // viewer 每次注册都由服务端分配新的 uid，避免同一个 uid 被多次注册、串流
-  public registerClient(conn: Connection, username?: string): ProxyMock.RegisterResult {
-    const uid = this.nextUid()
+  // 桌面端带回上次分配的 uid（重启后历史归属不变）；空闲才沿用，被占用则重新分配，避免同一个 uid 串流。
+  // 同一窗口刷新时旧连接可能还没关，sessionKey 相同就直接接管该 uid，已注册设备与注册地址不必迁移
+  public registerClient(conn: Connection, username?: string, preferredUid?: string,
+    sessionKey?: string): ProxyMock.RegisterResult {
+    const occupant = preferredUid != null ? this.pushClients.get(preferredUid) : undefined
+    const sameSession = occupant != null && sessionKey != null && sessionKey !== ''
+      && occupant.sessionKey === sessionKey
+    const reusable = preferredUid != null && preferredUid !== ''
+      && !this.devices.has(preferredUid)
+      && !this.registerTokens.has(preferredUid)
+      && (occupant == null || sameSession)
+    if (reusable && occupant != null) this.takeover(occupant)
+    const uid = reusable && preferredUid != null ? preferredUid : this.nextUid()
     // 同一连接重复注册时，把该连接旧 uid 名下的设备迁移到新 uid
     this.detachConnection(conn, uid)
-    this.pushClients.set(uid, { conn, uid, username: username ?? '', connId: conn.id })
+    // 这次重连沿用回了宽限期里的 uid：设备与注册地址继续保留
+    if (reusable) this.cancelCleanup(uid)
+    this.pushClients.set(uid, { conn, uid, username: username ?? '', connId: conn.id, sessionKey: sessionKey ?? '' })
 
     // 注册地址用单独的 uid：viewer 自身 uid 不随设备接入更换
     const registerUid = this.nextUid()
@@ -136,6 +155,13 @@ export class PushService {
     })
     this.broadcastClientInfos()
     return result
+  }
+
+  // 接管同一窗口刷新留下的旧连接：uid 与名下设备都保留。
+  // 这里只替掉映射里的条目、不主动关旧 socket——旧页面刷新后会自己断开；若是复制出来的标签页
+  // （sessionStorage 被一并复制、sessionKey 相同），主动关闭会让它断线重连再抢回来，形成来回踢
+  private takeover(client: PushClient) {
+    this.pushClients.delete(client.uid)
   }
 
   // 设备通过注册地址接入：分配独立 uid，并归属到扫码的 viewer
@@ -230,35 +256,60 @@ export class PushService {
     if (this.detachConnection(conn)) this.broadcastClientInfos()
   }
 
-  // 移除连接持有的 uid（及其名下设备）；remapTo 用于同连接重新注册时迁移设备
+  // 移除连接持有的 uid；remapTo 用于同连接重新注册时迁移设备。
+  // 真正断开时先挂起清理：刷新会立刻重连，宽限期内沿用同一 uid 就取消，设备与注册地址都不丢
   private detachConnection(conn: Connection, remapTo?: string): boolean {
     let changed = false
     const stale = [...this.pushClients.values()].filter(it => it.connId == conn.id)
     for (const client of stale) {
       this.pushClients.delete(client.uid)
       changed = true
+      if (remapTo == null) {
+        this.scheduleCleanup(client.uid)
+        continue
+      }
 
       const devices = [...this.devices.values()].filter(it => it.ownerUid == client.uid)
-      for (const device of devices) {
-        if (remapTo == null) {
-          this.dropDevice(device.uid)
-        } else {
-          device.ownerUid = remapTo
-        }
-      }
-      // 注册地址 uid 跟着 viewer 走：重注册时改绑，真正断开时一起回收
+      for (const device of devices) device.ownerUid = remapTo
+      // 注册地址 uid 跟着 viewer 走：重注册时一起改绑
       this.registerTokens.forEach((owner, token) => {
-        if (owner != client.uid) return
-        if (remapTo == null) {
-          this.registerTokens.delete(token)
-          this.tokenDevices.delete(token)
-        } else {
-          this.registerTokens.set(token, remapTo)
-        }
+        if (owner == client.uid) this.registerTokens.set(token, remapTo)
       })
       this.onClientClosed?.(client.uid)
     }
     return changed
+  }
+
+  private scheduleCleanup(uid: string) {
+    this.cancelCleanup(uid)
+    const timer = setTimeout(() => {
+      this.pendingCleanups.delete(uid)
+      // 宽限期内已用同一 uid 重连（刷新页面）：设备与注册地址继续保留
+      if (this.pushClients.has(uid)) return
+      this.releaseViewer(uid)
+      this.broadcastClientInfos()
+    }, PushService.CLEANUP_GRACE_MS)
+    timer.unref?.()
+    this.pendingCleanups.set(uid, timer)
+  }
+
+  private cancelCleanup(uid: string) {
+    const timer = this.pendingCleanups.get(uid)
+    if (timer == null) return
+    clearTimeout(timer)
+    this.pendingCleanups.delete(uid)
+  }
+
+  // 宽限期内没有重连：设备、注册地址与该 uid 的代理/Mock 状态一起回收
+  private releaseViewer(uid: string) {
+    const devices = [...this.devices.values()].filter(it => it.ownerUid == uid)
+    for (const device of devices) this.dropDevice(device.uid)
+    this.registerTokens.forEach((owner, token) => {
+      if (owner != uid) return
+      this.registerTokens.delete(token)
+      this.tokenDevices.delete(token)
+    })
+    this.onClientClosed?.(uid)
   }
 
   private dropDevice(uid: string) {
@@ -315,9 +366,12 @@ export class PushService {
   private handleCMD(conn: Connection, msg: ProxyMock.PushMsg<any>) {
     if (msg.payload == null) return
     switch (msg.payload.type) {
-      case ProxyMock.CMDType.REGISTER:
-        this.registerClient(conn, this.registerUsername(msg.payload.content))
+      case ProxyMock.CMDType.REGISTER: {
+        const content = msg.payload.content
+        this.registerClient(conn, this.registerUsername(content),
+          this.registerPreferredUid(content), this.registerSessionKey(content))
         break
+      }
       case ProxyMock.CMDType.RECONNECT:
         break
       case ProxyMock.CMDType.KICKDOWN:
@@ -329,6 +383,20 @@ export class PushService {
   private registerUsername(content: any): string {
     if (typeof content === 'string') return content
     return content?.username ?? ''
+  }
+
+  // 桌面端在注册消息里回传本地保存的 uid，用于重启后继续沿用；设备不带该字段
+  private registerPreferredUid(content: any): string | undefined {
+    if (typeof content === 'string') return undefined
+    const uid = content?.uid
+    return typeof uid === 'string' && uid !== '' ? uid : undefined
+  }
+
+  // 窗口级标识：同一窗口刷新前后不变，用来区分「旧连接还没关」与「另一个窗口」
+  private registerSessionKey(content: any): string | undefined {
+    if (typeof content === 'string') return undefined
+    const sessionKey = content?.sessionKey
+    return typeof sessionKey === 'string' && sessionKey !== '' ? sessionKey : undefined
   }
 
   private handleTXT(conn: any, msg: ProxyMock.PushMsg<any>) {

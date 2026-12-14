@@ -77,6 +77,14 @@ describe('recordRowOf · 记录行视图模型', () => {
     assert.equal(row.servingLabelKey, 'mock.editor.servesVariant')
   })
 
+  it('记录级启用位落到行模型：关闭与无 match 的旧记录都按停用展示', () => {
+    assert.equal(recordRowOf(matched({}, { url: '/v1/users' })).matchEnabled, true)
+    assert.equal(recordRowOf(matched({ enabled: false }, { url: '/v1/users' })).matchEnabled, false)
+    const legacy = recordRowOf(makeRecord({ url: '/v1/legacy', name: '旧记录' }))
+    assert.equal(legacy.summary, null)
+    assert.equal(legacy.matchEnabled, false)
+  })
+
   it('告警只展示首条，其余折算成 +N，忽略键只由摘要派生', () => {
     const record = matched({ ignoreKeys: ['ts', 'sign'] }, { url: '/v1/users' })
     record.matchWarnings = [

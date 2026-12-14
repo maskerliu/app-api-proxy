@@ -1,7 +1,10 @@
 <template>
   <div class="history-panel">
-    <template v-if="ownerReady">
-      <div class="history-storage" :class="{ 'is-degraded': store.storageError !== '' }">
+    <!-- 模式切换与存储状态同行；ownerReady 之前也保留切换入口，避免卡在历史页无法返回实时 -->
+    <div class="history-storage" :class="{ 'is-degraded': store.storageError !== '' }">
+      <slot name="mode" />
+      <!-- 存储状态条与实时 Mock 状态条同款线框：文字与刷新收在框内，模式切换留在框外 -->
+      <div v-if="ownerReady" class="history-status-bar">
         <template v-if="store.storageError !== ''">
           <i class="iconfont icon-warning history-storage-icon" />
           <span class="history-storage-text truncate" v-tip="store.storageError">{{ $t('history.degraded') }}</span>
@@ -16,7 +19,9 @@
             v-tip="$t('history.refresh')" @click="store.loadStorage()" />
         </template>
       </div>
+    </div>
 
+    <template v-if="ownerReady">
       <van-row class="history-filters" :wrap="false">
         <mini-select class="history-session" :model-value="store.sessionId" :options="sessionOptions" font-size="sm"
           @change="onSessionChange" />
@@ -25,15 +30,10 @@
       </van-row>
 
       <van-row class="history-search-row" :wrap="false">
-        <!-- 与实时列表共用 record-search：同一套高度、灰底与动作区口径 -->
-        <van-search v-model="keywordDraft" show-action class="record-search history-search"
+        <van-search v-model="keywordDraft" class="record-search history-search"
           :placeholder="$t('history.searchPlaceholder')" @search="applyKeyword" @clear="applyKeyword">
           <template #left-icon>
             <van-icon class="iconfont icon-search" size="var(--van-font-size-md)" />
-          </template>
-          <template #action>
-            <van-icon class="iconfont icon-check action-icon" v-tip="$t('history.searchTip')"
-              @click="applyKeyword" />
           </template>
         </van-search>
         <van-checkbox v-model="favoriteDraft" shape="square" class="history-fav-filter"
@@ -71,7 +71,7 @@
             :class="{ 'is-selected': isSelected(item), 'is-active': store.activeId === item._id }"
             @click="onRowClick(item)">
             <van-checkbox v-if="store.selectMode" :model-value="isSelected(item)" shape="square"
-              class="history-row-check" @click.stop @change="store.toggleSelect(item._id)" />
+              class="history-row-check" @click.stop @update:model-value="store.toggleSelect(item._id)" />
             <van-tag :type="methodTagType(item.method ?? '')" class="method-square">
               {{ (item.method ?? '?').charAt(0) }}
             </van-tag>
@@ -85,6 +85,9 @@
                   v-tip="$t('history.mock')" />
               </div>
             </div>
+            <van-icon v-if="!store.selectMode" class="iconfont icon-refresh history-row-replay"
+              :class="{ 'is-busy': replayingId === item._id }" v-tip="$t('proxy.replay')"
+              @click.stop="onReplay(item)" />
             <van-icon :name="item.favorite === true ? 'star' : 'star-o'" class="history-row-star"
               :class="{ 'is-on': item.favorite === true }"
               v-tip="item.favorite === true ? $t('history.unfavorite') : $t('history.favorite')"
@@ -115,17 +118,24 @@
 
 <script lang="ts" setup>
 import { OverlayScrollbarsComponent } from 'overlayscrollbars-vue'
+import { showToast } from 'vant'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import type { ProxyMock } from '@shared/proxy.models'
 import type { SessionRecordSummaryDoc } from '@shared/session.models'
 import { HistoryRecordStore } from '../../store'
-import { formatBytes } from '../../common/format'
+import { formatBytes, shortSessionLabel } from '../../common/format'
 import { methodTagType, type TagType } from '../../common/tag'
 import { scrollOptions } from '../../common/scroll'
 import MiniSelect from '../components/MiniSelect.vue'
 
+const emit = defineEmits<{
+  (event: 'replay', payload: { record: ProxyMock.ProxyRequestRecord, replayOf: string }): void
+}>()
+
 const { t } = useI18n()
 const store = HistoryRecordStore()
+const replayingId = ref('')
 
 const ownerReady = computed(() => store.ownerUid !== '')
 const keywordDraft = ref(store.keyword)
@@ -135,7 +145,7 @@ watch(() => store.favoriteOnly, (value) => { favoriteDraft.value = value })
 
 const sessionOptions = computed(() => [
   { label: t('history.allSessions'), value: '' },
-  ...store.sessions.map(it => ({ label: it.label, value: it._id })),
+  ...store.sessions.map(it => ({ label: shortSessionLabel(it.label), value: it._id })),
 ])
 const statusOptions = computed(() => [
   { label: t('history.statusAll'), value: '' },
@@ -206,6 +216,19 @@ function onRowClick(item: SessionRecordSummaryDoc) {
   void store.openRecord(item)
 }
 
+// 列表只有摘要，重放前先按 recordId 取完整记录；取不到时给一次可读提示
+async function onReplay(item: SessionRecordSummaryDoc): Promise<void> {
+  if (replayingId.value !== '') return
+  replayingId.value = item._id
+  const record = await store.fetchRecordForReplay(item)
+  replayingId.value = ''
+  if (record == null) {
+    showToast(t('history.replayFailed'))
+    return
+  }
+  emit('replay', { record, replayOf: item.recordId })
+}
+
 function onSessionChange(value: string) {
   void store.setSession(value)
 }
@@ -234,7 +257,8 @@ async function removeSelected() {
   flex-direction: column;
   gap: var(--app-sp-sm);
   min-height: 0;
-  margin-top: var(--app-sp-tight);
+  /* 与实时模式的状态行同一起点：模式切换在这两处都紧贴工具栏下方 */
+  margin-top: var(--app-sp-sm);
 }
 
 .history-storage {
@@ -243,12 +267,44 @@ async function removeSelected() {
   flex: none;
   gap: var(--app-sp-sm);
   min-width: 0;
-  padding: 0 var(--app-sp-sm);
-  font-size: var(--van-font-size-xs);
-  color: var(--van-text-color-3);
+  min-height: var(--app-context-row-height);
+  padding: 0 0 0 var(--app-sp-sm);
 }
 
-.history-storage.is-degraded {
+/* 与实时 Mock 状态条同一套线框：同样的底色、圆角、0.5px 描边与紧排内边距 */
+.history-status-bar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 1 1 auto;
+  min-width: 0;
+  box-sizing: border-box;
+  min-height: var(--app-context-row-height);
+  gap: var(--app-sp-md);
+  /* 纵向不留内边距：刷新图标自带 26px 热区，再叠加内边距会把这条撑到比 Mock 状态条高 */
+  padding: 0 var(--app-sp-lg);
+  border-radius: var(--van-radius-md);
+  background: var(--van-gray-1);
+  color: var(--van-text-color-2);
+  font-size: var(--van-font-size-sm);
+}
+
+.history-status-bar::after {
+  position: absolute;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  width: 200%;
+  height: 200%;
+  border: 1px solid var(--van-border-color);
+  border-radius: calc(var(--van-radius-md) * 2);
+  transform: scale(.5);
+  transform-origin: 0 0;
+  pointer-events: none;
+  content: '';
+}
+
+.history-storage.is-degraded .history-status-bar {
   color: var(--van-danger-color);
 }
 
@@ -271,19 +327,23 @@ async function removeSelected() {
   flex: none;
 }
 
+/* 与实时目标端/节流行同一套列宽和内距：左侧吃满剩余宽度，右侧定宽 */
 .history-filters {
   flex: none;
-  gap: var(--app-sp-sm);
+  gap: var(--app-sp-lg);
+  padding-left: var(--app-sp-sm);
+  /* 面板 gap 只有 sp-sm，这里补足到 sp-lg，与实时档位行的上内距一致 */
+  margin-top: calc(var(--app-sp-lg) - var(--app-sp-sm));
 }
 
 .history-session {
-  flex: 1 1 60%;
+  flex: 1 1 auto;
   min-width: 0;
 }
 
 .history-status {
-  flex: 1 1 40%;
-  min-width: 0;
+  flex: none;
+  width: var(--app-picker-fixed-width);
 }
 
 .history-search-row {
@@ -382,6 +442,23 @@ async function removeSelected() {
 .history-row-mock {
   font-size: calc(var(--van-font-size-md) * 1.1);
   color: var(--van-warning-color);
+}
+
+.history-row-replay {
+  flex: none;
+  padding: var(--app-sp-xs);
+  font-size: calc(var(--van-font-size-md) * 1.1);
+  color: var(--van-text-color-3);
+  cursor: pointer;
+}
+
+.history-row-replay:hover {
+  color: var(--van-primary-color);
+}
+
+.history-row-replay.is-busy {
+  opacity: .4;
+  pointer-events: none;
 }
 
 .history-row-star {

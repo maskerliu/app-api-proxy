@@ -182,3 +182,8 @@ export function responseBodyText(data: unknown, lang: 'json' | 'xml' | 'text'): 
   if (typeof data === 'string') return lang === 'json' && isJsonText(data) ? indentJson(data) : data
   return JSON.stringify(data, null, '\t')
 }
+
+/** 会话默认标签形如「uid · 2026-12-14 10:47:21」，展示时省略年份；自定义名称原样返回。 */
+export function shortSessionLabel(label: string): string {
+  return label.replace(/^(.* · )\d{4}-(\d{2}-\d{2} \d{2}:\d{2}:\d{2})$/, '$1$2')
+}

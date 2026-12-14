@@ -31,6 +31,7 @@ const zhCN = {
     },
     statTag: '埋点',
     composerTag: '本机发送',
+    replay: '重放',
     statEvent: '事件',
     requestHeader: '请求头',
     requestParams: '请求参数',
@@ -467,6 +468,8 @@ const zhCN = {
       total: '共 {count} 条',
       noMatch: '没有符合条件的记录',
       clearFilter: '清除筛选',
+      matchOff: '匹配停用',
+      matchOffHint: '该记录已关闭参与匹配，命中场景时不会返回它；到「匹配」页打开「启用记录」后才会生效',
       warning: {
         duplicate: '重复匹配',
         shadowed: '被覆盖',
@@ -985,7 +988,6 @@ const zhCN = {
     statusAll: '全部状态',
     statusError: '异常',
     searchPlaceholder: '搜索 URL 或请求头',
-    searchTip: '按关键字搜索历史记录',
     favoriteOnly: '只看收藏',
     favorite: '收藏',
     unfavorite: '取消收藏',
@@ -1006,12 +1008,14 @@ const zhCN = {
     noMore: '没有更多了',
     mock: 'Mock 命中',
     waiting: '正在获取本机 UID…',
+    replayFailed: '原记录已不可用，无法重放',
+    replayMissing: '原记录不存在或已被清理',
     detail: {
       session: '会话 {label}',
-      uid: 'UID {uid}',
       originProxy: '代理',
       originComposer: 'Composer',
       replayOf: '重放自 {id}',
+      replayOfTip: '查看原记录',
       readOnly: '历史只读',
     },
   },
@@ -1048,7 +1052,26 @@ const zhCN = {
       loopback: '回环发送失败或超过 15s，请确认本机代理已启动',
       sendFailed: '发送失败，请稍后重试',
     },
-  }
+  },
+  curl: {
+    exportTitle: '导出 cURL',
+    importTitle: '导入 cURL',
+    exportAction: '导出 cURL',
+    importAction: '导入 cURL',
+    importPlaceholder: '粘贴 cURL 命令，例如：curl -X POST https://api.example.com -H \'a: b\'',
+    showReal: '显示真实值',
+    copied: 'cURL 已复制',
+    error: {
+      unsupported: '暂不支持参数 {option}',
+      file: '不支持从文件读取请求体（{option}）',
+      quote: '引号未闭合，请检查命令',
+      header: '请求头格式不正确：{detail}',
+      empty: '请先粘贴 cURL 命令',
+      command: '命令必须以 curl 开头',
+      url: '缺少目标 URL',
+      syntax: '命令格式不正确：{detail}',
+    },
+  },
 }
 
 export type LocaleMessages = WidenMessages<typeof zhCN>

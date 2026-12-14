@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { describe, it } from 'node:test'
+import { describe, it, mock } from 'node:test'
 import en from '../../src/lang/en'
 import zhCN from '../../src/lang/zh-CN'
 import { parsePort } from '@shared/port'
@@ -20,7 +20,7 @@ function fakeConn(id = 'conn-1') {
 
 function onlineViewer(service: PushService, uid = 'viewer-1') {
   const conn = fakeConn()
-  service.pushClients.set(uid, { conn, uid, username: 'desk', connId: conn.id })
+  service.pushClients.set(uid, { conn, uid, username: 'desk', connId: conn.id, sessionKey: 'win-1' })
   return conn
 }
 
@@ -83,7 +83,7 @@ describe('设备注册归属', () => {
       [first.uid, second.uid].sort())
   })
 
-  it('viewer 断开后名下的设备一起回收并通知外部清理', () => {
+  it('viewer 断开后先保留设备，宽限期结束才回收并通知外部清理', () => {
     const service = new PushService()
     const conn = onlineViewer(service)
     ;(service as any).registerTokens.set('tok-1', 'viewer-1')
@@ -91,11 +91,21 @@ describe('设备注册归属', () => {
     const cleaned: string[] = []
     service.onClientClosed = (uid: string) => cleaned.push(uid)
 
-    const changed = (service as any).detachConnection(conn)
-    assert.equal(changed, true)
-    assert.equal((service as any).devices.size, 0)
-    assert.equal((service as any).registerTokens.size, 0)
-    assert.deepEqual(cleaned.sort(), [device.uid, 'viewer-1'].sort())
+    mock.timers.enable({ apis: ['setTimeout'] })
+    try {
+      const changed = (service as any).detachConnection(conn)
+      assert.equal(changed, true)
+      // 刷新页面会立刻断开再重连：宽限期内设备与注册地址先留着
+      assert.equal((service as any).devices.size, 1)
+      assert.equal((service as any).registerTokens.size, 2)
+
+      mock.timers.tick(60_000)
+      assert.equal((service as any).devices.size, 0)
+      assert.equal((service as any).registerTokens.size, 0)
+      assert.deepEqual(cleaned.sort(), [device.uid, 'viewer-1'].sort())
+    } finally {
+      mock.timers.reset()
+    }
   })
 })
 

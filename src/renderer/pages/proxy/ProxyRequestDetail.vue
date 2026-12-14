@@ -8,8 +8,20 @@
           </template>
           <template #right-icon>
             <mock-status-button :record="record" />
-            <van-button v-if="canCompose" v-tip="$t('composer.open')" class="btn-icon-only" style="margin: 0;" plain
-              size="small" type="primary" @click="compose">
+            <van-button v-if="canCompose" v-tip="$t('proxy.replay')" class="btn-icon-only" style="margin-left: 10px;"
+              plain size="small" @click="replay">
+              <template #icon>
+                <van-icon class="iconfont icon-refresh" />
+              </template>
+            </van-button>
+            <van-button v-if="canCompose" v-tip="$t('curl.exportAction')" class="btn-icon-only"
+              style="margin-left: 10px;" plain size="small" @click="openCurl">
+              <template #icon>
+                <van-icon class="iconfont icon-export" />
+              </template>
+            </van-button>
+            <van-button v-if="canCompose" v-tip="$t('composer.open')" class="btn-icon-only" style="margin-left: 10px;"
+              plain size="small" type="primary" @click="compose">
               <template #icon>
                 <van-icon class="iconfont icon-edit" />
               </template>
@@ -26,17 +38,22 @@
       </van-cell-group>
     </div>
 
+    <section v-if="meta == null && record.replayOf" class="history-meta">
+      <van-tag plain type="warning" class="history-meta-tag" v-tip="$t('history.detail.replayOfTip')"
+        @click="openReplayOf(record.replayOf)">
+        {{ $t('history.detail.replayOf', { id: record.replayOf }) }}
+      </van-tag>
+    </section>
+
     <section v-if="meta != null" class="history-meta">
       <van-tag plain type="primary" class="history-meta-tag" v-tip="meta.sessionId">
         {{ $t('history.detail.session', { label: meta.sessionLabel || meta.sessionId }) }}
       </van-tag>
-      <van-tag v-if="meta.uid" plain class="history-meta-tag">
-        {{ $t('history.detail.uid', { uid: meta.uid }) }}
-      </van-tag>
       <van-tag plain :type="meta.origin === 'composer' ? 'success' : 'default'" class="history-meta-tag">
         {{ meta.origin === 'composer' ? $t('history.detail.originComposer') : $t('history.detail.originProxy') }}
       </van-tag>
-      <van-tag v-if="meta.replayOf" plain type="warning" class="history-meta-tag" v-tip="meta.replayOf">
+      <van-tag v-if="meta.replayOf" plain type="warning" class="history-meta-tag"
+        v-tip="$t('history.detail.replayOfTip')" @click="openReplayOf(meta.replayOf)">
         {{ $t('history.detail.replayOf', { id: meta.replayOf }) }}
       </van-tag>
       <span v-if="meta.capturedAt" class="history-meta-time num">{{ formatCapturedAt(meta.capturedAt) }}</span>
@@ -117,11 +134,14 @@
       </van-cell>
     </van-cell-group>
   </van-cell-group>
+
+  <curl-dialog v-model:show="curlVisible" mode="export" :masked-command="curlMasked" :real-command="curlReal" />
 </template>
 
 <script lang="ts" setup>
 import { ProxyMock } from '@shared'
 import { pickHeader } from '@shared/http-header'
+import { buildCurl, curlRequestOfRecord } from '@shared/curl'
 import { showToast } from 'vant'
 import { computed, nextTick, onMounted, onUnmounted, PropType, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -130,6 +150,7 @@ import { responseBodyLang, responseBodyText } from '../../common/format'
 import { toKeyValueEntries } from '../../common/headerUtil'
 import type { HistoryDetailMeta } from '../../store/historyRecords'
 import VueAceEditor from '../components/VueAceEditor.vue'
+import CurlDialog from './CurlDialog.vue'
 import MockRecordPanel from './mock/MockRecordPanel.vue'
 import MockStatusButton from './mock/MockStatusButton.vue'
 import ProxyRequestBody from './ProxyRequestBody.vue'
@@ -168,6 +189,8 @@ const props = defineProps({
 
 const emit = defineEmits<{
   (event: 'compose', record: ProxyMock.ProxyRequestRecord): void
+  (event: 'replay', record: ProxyMock.ProxyRequestRecord): void
+  (event: 'openReplayOf', id: string): void
 }>()
 
 // 统计记录没有请求语义，只有请求记录能一键带入 Composer
@@ -179,6 +202,26 @@ const canCompose = computed(() => {
 function compose(): void {
   if (!canCompose.value || props.record == null) return
   emit('compose', props.record as ProxyMock.ProxyRequestRecord)
+}
+
+function replay(): void {
+  if (!canCompose.value || props.record == null) return
+  emit('replay', props.record as ProxyMock.ProxyRequestRecord)
+}
+
+function openReplayOf(id: string): void {
+  if (id === '') return
+  emit('openReplayOf', id)
+}
+
+const curlVisible = ref(false)
+// cURL 只在打开弹窗时读取：这里保持轻量计算，敏感头默认打码、切换后导出真实值
+const curlMasked = computed(() => buildCurl(curlRequestOfRecord(props.record ?? {}), { maskSensitive: true }))
+const curlReal = computed(() => buildCurl(curlRequestOfRecord(props.record ?? {}), { maskSensitive: false }))
+
+function openCurl(): void {
+  if (!canCompose.value) return
+  curlVisible.value = true
 }
 
 const { t } = useI18n()

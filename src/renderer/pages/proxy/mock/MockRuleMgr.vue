@@ -215,7 +215,12 @@
                     <template v-if="row.warningExtra > 0">+{{ row.warningExtra }}</template>
                   </van-tag>
                   <span class="record-status-group">
-                    <van-tag v-if="row.summary" plain :type="levelTagType(row.summary.level)" class="record-level"
+                    <!-- 停用优先于档位：关闭参与匹配后档位不再生效，继续显示「严格」会误导 -->
+                    <van-tag v-if="row.summary && !row.matchEnabled" plain type="warning" class="record-level"
+                      v-tip="$t('mock.list.matchOffHint')">
+                      {{ $t('mock.list.matchOff') }}
+                    </van-tag>
+                    <van-tag v-else-if="row.summary" plain :type="levelTagType(row.summary.level)" class="record-level"
                       v-tip="$t(`mock.match.levelHint.${row.summary.level}`)">
                       {{ $t(`mock.match.level.${row.summary.level}`) }}
                     </van-tag>

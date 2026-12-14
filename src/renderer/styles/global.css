@@ -44,6 +44,14 @@
      和 Vant 的 tabsLineHeight / dialogButtonHeight 都读这一个值，不再各处重抄 md*2.2。 */
   --app-control-height: calc(var(--van-font-size-md) * 2.2);
 
+  /* 左栏模式上下文行高度单源：实时 Mock 状态条的自然高度 = 开关(md*1.2 + 4) + 上下紧排内边距(md*0.4×2)，
+     历史存储行按同一条取 min-height，切换实时/历史时这一行的高度不跳。 */
+  --app-context-row-height: calc(var(--van-font-size-md) * 2 + 4px);
+
+  /* 两个下拉并列时的右侧定宽档：实时的目标端/节流行与历史的会话/状态行共用，
+     保证切换模式后左右两个下拉的宽度逐像素一致。 */
+  --app-picker-fixed-width: calc(var(--van-font-size-md) * 6);
+
   /* 裸图标的字形档单源：iconfont 基类把 font-size 写死 16px，不显式给就不跟随字号，因此 .btn-icon-only 的
      按钮图标与 .icon-action 那一族裸图标都读这一条（原先两处各抄一遍 md*1.2）。
      要与它「视觉同高」的开关读 --app-switch-size，hover 方格读 --app-action-square，三条的分工见下面两条。 */

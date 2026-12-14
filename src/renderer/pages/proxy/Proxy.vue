@@ -2,7 +2,8 @@
   <van-row class="proxy-page" :wrap="false">
     <van-col class="bg-border left-panel">
       <van-row class="left-toolbar" justify="space-between" :wrap="false">
-        <van-checkbox-group v-if="panelMode === 'live'" class="proxy-type-group" v-model="recordStore.proxyTypes" direction="horizontal">
+        <van-checkbox-group class="proxy-type-group" :class="{ 'is-disabled': panelMode !== 'live' }"
+          :disabled="panelMode !== 'live'" v-model="recordStore.proxyTypes" direction="horizontal">
           <van-checkbox shape="square" name="5010">
             <i class="iconfont icon-api proxy-type-icon"></i>
           </van-checkbox>
@@ -16,39 +17,31 @@
             </van-checkbox>
             <span class="proxy-type-stat-split"></span>
             <van-icon class="iconfont icon-edit icon-action action-glyph stat-config-trigger"
-              v-tip="$t('proxy.statConfigTitle')" @click.stop="statConfigVisible = true" />
+              v-tip="$t('proxy.statConfigTitle')" @click.stop="panelMode === 'live' && (statConfigVisible = true)" />
           </div>
 
         </van-checkbox-group>
         <van-row class="left-toolbar-actions" align="center" :wrap="false">
-          <van-icon class="iconfont icon-qrcode left-panel-icon" @click="commonStore.showQrCode = true" />
-          <van-icon class="iconfont icon-rule left-panel-icon" @click="openRuleMgr" />
-          <van-icon class="iconfont icon-setting left-panel-icon" @click="openSettings">
+          <van-icon class="iconfont icon-network left-panel-icon icon-action" v-tip="$t('composer.open')" @click="openComposer()" />
+          <van-icon class="iconfont icon-qrcode left-panel-icon icon-action" @click="commonStore.showQrCode = true" />
+          <van-icon class="iconfont icon-rule left-panel-icon icon-action" @click="openRuleMgr" />
+          <van-icon class="iconfont icon-setting left-panel-icon icon-action" @click="openSettings">
             <span class="badge-dot"></span>
           </van-icon>
         </van-row>
       </van-row>
-      <van-row class="panel-mode-bar" :wrap="false">
-        <van-button class="panel-mode-btn" size="small" :type="panelMode === 'live' ? 'primary' : 'default'"
-          :plain="panelMode !== 'live'" @click="switchPanel('live')">
-          {{ $t('history.modeLive') }}
-        </van-button>
-        <van-button class="panel-mode-btn" size="small" :type="panelMode === 'history' ? 'primary' : 'default'"
-          :plain="panelMode !== 'history'" @click="switchPanel('history')">
-          {{ $t('history.modeHistory') }}
-        </van-button>
-        <van-button class="panel-mode-btn" size="small" type="default" plain @click="openComposer()">
-          {{ $t('composer.open') }}
-        </van-button>
+      <!-- 模式切换与 Mock 状态条同行：分段控件在左，开关收在状态条线框内 -->
+      <van-row v-if="panelMode === 'live'" class="panel-context-row" align="center" :wrap="false">
+        <panel-mode-switch mode="live" @change="switchPanel" />
+        <van-row class="mock-global-bar" :class="{ 'is-on': mockEnabled }" align="center" :wrap="false"
+          @click="toggleMock">
+          <i class="iconfont icon-rule mock-global-icon"></i>
+          <span class="mock-global-text truncate" v-tip="mockLabel">{{ mockLabel }}</span>
+          <van-switch :model-value="mockEnabled" :loading="mockToggling" class="mock-global-switch"
+            @click.stop="toggleMock" />
+        </van-row>
       </van-row>
-      <!-- 以下三块都是实时抓包的开关（Mock、目标端、节流）；历史模式只读落盘记录，不再显示 -->
-      <van-row v-if="panelMode === 'live'" class="mock-global-bar" :class="{ 'is-on': mockEnabled }" align="center"
-        :wrap="false" @click="toggleMock">
-        <i class="iconfont icon-rule mock-global-icon"></i>
-        <span class="mock-global-text truncate" v-tip="mockLabel">{{ mockLabel }}</span>
-        <van-switch :model-value="mockEnabled" :loading="mockToggling" class="mock-global-switch"
-          @click.stop="toggleMock" />
-      </van-row>
+      <!-- 以下两块都是实时抓包的开关（目标端、节流）；历史模式只读落盘记录，不再显示 -->
       <van-row v-if="panelMode === 'live'" class="proxy-delay-bar" align="center" :wrap="false">
         <mini-select class="client-picker" :model-value="targetUid ?? ''" :options="clientOptions" font-size="sm"
           :placeholder="$t('proxy.clientUnset')" v-tip="$t('proxy.clientScopeHint')" @open="loadClients"
@@ -56,8 +49,7 @@
         <mini-select v-model="delayPreset" class="delay-preset" :options="delayOptions" font-size="sm" align="end"
           v-tip="delayHint" @change="onPresetChange" />
       </van-row>
-      <van-row v-if="panelMode === 'live' && showCustomDelay" class="proxy-delay-custom" align="center"
-        :wrap="false">
+      <van-row v-if="panelMode === 'live' && showCustomDelay" class="proxy-delay-custom" align="center" :wrap="false">
         <van-field ref="delayField" v-model="proxyDelay" type="digit" class="delay-input" maxlength="5"
           label-width="auto" :placeholder="$t('proxy.delayPlaceholder')" @keyup.enter="applyDelay">
           <template #label><span class="delay-label">{{ $t('proxy.delay') }}</span></template>
@@ -68,8 +60,8 @@
               <van-loading v-if="delaySaving" type="spinner" size="var(--app-glyph-size)"
                 color="var(--van-primary-color)" />
               <van-icon v-else class="iconfont icon-check icon-action action-glyph"
-                :class="delayDirty ? 'action-glyph--primary' : 'action-glyph--disabled'"
-                v-tip="$t('proxy.delayApply')" @click="delayDirty && !delaySaving && applyDelay()" />
+                :class="delayDirty ? 'action-glyph--primary' : 'action-glyph--disabled'" v-tip="$t('proxy.delayApply')"
+                @click="delayDirty && !delaySaving && applyDelay()" />
               <van-icon class="iconfont icon-cancel icon-action action-glyph" v-tip="$t('proxy.delayClose')"
                 @click="closeCustomDelay" />
             </span>
@@ -99,11 +91,15 @@
           <van-list v-else>
             <proxy-record-snap v-for="(record, idx) in recordStore.visibleRecords" :key="record.id"
               :source="record as ProxyMock.ProxyRequestRecord" :density="densityOf(record.id)"
-              :above-socket="isSocketRow(idx - 1)" />
+              :above-socket="isSocketRow(idx - 1)" @replay="onLiveReplay" />
           </van-list>
         </OverlayScrollbarsComponent>
       </div>
-      <history-panel v-if="panelMode === 'history'" />
+      <history-panel v-if="panelMode === 'history'" @replay="onHistoryReplay">
+        <template #mode>
+          <panel-mode-switch mode="history" @change="switchPanel" />
+        </template>
+      </history-panel>
     </van-col>
     <OverlayScrollbarsComponent class="right-panel" :options="scrollOptions" defer>
       <template v-if="panelMode === 'history'">
@@ -116,8 +112,9 @@
             {{ $t('history.retry') }}
           </van-button>
         </van-empty>
-        <proxy-request-detail v-else-if="historyStore.detailRecord != null"
-          :record="historyStore.detailRecord" :meta="historyStore.detailMeta" @compose="openComposer" />
+        <proxy-request-detail v-else-if="historyStore.detailRecord != null" :record="historyStore.detailRecord"
+          :meta="historyStore.detailMeta" @compose="openComposer" @replay="onDetailReplay"
+          @open-replay-of="openReplayOf" />
         <span v-else></span>
       </template>
       <template v-else>
@@ -125,7 +122,7 @@
         <socket-detail :record="recordStore.records.get(recordStore.curRecordId) as ProxyMock.SocketRecord"
           v-else-if="recordStore.curRecord()?.type == 5030" />
         <proxy-request-detail :record="recordStore.records.get(recordStore.curRecordId) as ProxyMock.ProxyRequestRecord"
-          v-else @compose="openComposer" />
+          v-else @compose="openComposer" @replay="onDetailReplay" @open-replay-of="openReplayOf" />
       </template>
     </OverlayScrollbarsComponent>
 
@@ -137,7 +134,7 @@
     <stat-config-dialog v-model:show="statConfigVisible" />
 
     <composer-panel v-model:show="composerVisible" :uid="targetUid" :prefill="composerPrefill"
-      @sent="onComposerSent" />
+      :replay-of="composerReplayOf" @sent="onComposerSent" />
 
     <van-popup v-model:show="commonStore.showQrCode" round>
       <qrcode-vue v-if="commonStore.registerUrl" :value="commonStore.registerUrl" :size="310" :margin="2" level="Q"
@@ -157,10 +154,10 @@ import {
   getMockRuleDetail, getProxyConfig, getSocketConnections,
   saveMockRule, saveProxyConfig
 } from '@shared'
+import type { ComposerSendResult } from '@shared/composer.models'
 import { OverlayScrollbarsComponent } from 'overlayscrollbars-vue'
 import QrcodeVue from 'qrcode.vue'
 import type { FieldInstance } from 'vant'
-import type { ComposerSendResult } from '@shared/composer.models'
 import { showNotify } from 'vant'
 import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, provide, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -173,6 +170,7 @@ import MiniSelect from '../components/MiniSelect.vue'
 import Settings from '../settings/Settings.vue'
 import ComposerPanel from './ComposerPanel.vue'
 import HistoryPanel from './HistoryPanel.vue'
+import PanelModeSwitch from './PanelModeSwitch.vue'
 import ProxyRecordSnap from './ProxyRecordSnap.vue'
 import ProxyRequestDetail from './ProxyRequestDetail.vue'
 import SocketDetail from './SocketDetail.vue'
@@ -218,6 +216,8 @@ const showSettings = ref<boolean>(false)
 const statConfigVisible = ref<boolean>(false)
 const composerVisible = ref(false)
 const composerPrefill = ref<ProxyMock.ProxyRequestRecord | null>(null)
+// 重放带入的原记录 id：新记录落库后靠它回跳原记录，普通预填保持为空
+const composerReplayOf = ref('')
 // 发送后按关联 id 等回环请求的 START 记录出现，再把它选中
 const pendingCorrelationId = ref('')
 let pendingTimer: ReturnType<typeof setTimeout> | null = null
@@ -355,9 +355,9 @@ watch(() => commonStore.uid, async (uid) => {
 // 所选客户端同时决定记录列表作用域：切换后列表与 5030 徽标一起换到该 uid
 watch(targetUid, (uid) => recordStore.setSourceUid(uid), { immediate: true })
 
-// 历史按 ownerUid 隔离，客户端作用域与实时列表同源；切换后历史会话与记录一起换作用域
-watch([() => commonStore.uid, targetUid], ([uid, scope]) => {
-  historyStore.configure(uid ?? '', scope ?? '')
+// 历史按 ownerUid 隔离；客户端作用域只给实时列表，历史由会话下拉自行收窄
+watch(() => commonStore.uid, (uid) => {
+  historyStore.configure(uid ?? '')
   if (panelMode.value === 'history') void historyStore.refresh()
 }, { immediate: true })
 
@@ -369,9 +369,39 @@ function switchPanel(mode: 'live' | 'history') {
 }
 
 // 空参进入是新建；带记录进入是预填，编辑后仍走同一套回环发送
-function openComposer(prefill: ProxyMock.ProxyRequestRecord | null = null) {
+function openComposer(prefill: ProxyMock.ProxyRequestRecord | null = null, replayOf = '') {
   composerPrefill.value = prefill
+  composerReplayOf.value = replayOf
   composerVisible.value = true
+}
+
+// 实时记录用会话内的 liveId 关联；历史记录用持久化 recordId，跨会话仍可回跳
+function onLiveReplay(record: ProxyMock.ProxyRequestRecord) {
+  openComposer(record, String(record.id))
+}
+
+function onDetailReplay(record: ProxyMock.ProxyRequestRecord) {
+  const replayOf = panelMode.value === 'history' ? (historyStore.detail?._id ?? '') : String(record.id)
+  openComposer(record, replayOf)
+}
+
+function onHistoryReplay(payload: { record: ProxyMock.ProxyRequestRecord, replayOf: string }) {
+  openComposer(payload.record, payload.replayOf)
+}
+
+async function openReplayOf(id: string) {
+  const liveId = Number(id)
+  if (Number.isFinite(liveId) && recordStore.records.has(liveId)) {
+    switchPanel('live')
+    recordStore.curRecordId = liveId
+    return
+  }
+  const opened = await historyStore.openRecordById(id)
+  if (!opened) {
+    showNotify({ message: t('history.replayMissing'), type: 'warning', duration: 1600 })
+    return
+  }
+  switchPanel('history')
 }
 
 function onComposerSent(result: ComposerSendResult) {
@@ -676,7 +706,9 @@ async function copyRegisterUrl() {
 .left-panel-icon {
   /* rem 基准恒 16px，字号设置调不动它；1.7 档对应原先的 1.4rem≈22.4px */
   font-size: calc(var(--van-font-size-md) * 1.7);
-  margin: var(--app-sp-xs) var(--app-sp-md);
+  /* .icon-action 给了 sp-tight 内边距，这里用负外距抵回：hover 方格扩到 32.8px，
+     工具栏的占位宽度与行高仍是原来的 35.4×27.6，不挤动筛选区也不推高下方内容 */
+  margin: calc(var(--app-sp-xs) - var(--app-sp-tight)) calc(var(--app-sp-md) - var(--app-sp-tight));
   color: var(--van-gray-8)
 }
 
@@ -687,22 +719,17 @@ async function copyRegisterUrl() {
 }
 
 .left-toolbar-actions {
-  /* 左侧类型筛选只在实时模式渲染；这条让右侧图标在历史模式下仍贴右，不随左侧空位左移 */
+  /* 右侧功能图标始终贴右，左侧筛选组在历史模式下只禁用不改宽度 */
   margin-left: auto;
   padding: 1px 0;
 }
 
-/* 实时 / 历史切换：两枚等宽按钮，高度与全站控件同档 */
-.panel-mode-bar {
+/* 模式切换与模式状态同行：左侧分段控件，右侧是 Mock 状态条（实时）或存储用量（历史） */
+.panel-context-row {
   flex: none;
   gap: var(--app-sp-sm);
   margin-top: var(--app-sp-sm);
-  padding: 0 var(--app-sp-sm);
-}
-
-.panel-mode-btn {
-  flex: 1 1 0;
-  height: var(--app-control-height);
+  padding: 0 0 0 var(--app-sp-sm);
 }
 
 /* 实时面板用 v-show 保活：切到历史再切回来，列表数据与滚动位置都不丢 */
@@ -772,6 +799,16 @@ async function copyRegisterUrl() {
   color: var(--van-text-color-2);
 }
 
+/* 历史模式下筛选组整体禁用：勾选框由 Vant 处理，配置入口与在线态需按禁用色收拢 */
+.proxy-type-group.is-disabled .stat-config-trigger {
+  color: var(--van-text-color-3);
+  cursor: not-allowed;
+}
+
+.proxy-type-group.is-disabled .proxy-type-icon.is-live {
+  color: inherit;
+}
+
 .proxy-type-group :deep(.van-checkbox) {
   padding: 5px 10px;
   --van-checkbox-size: 16px;
@@ -829,12 +866,14 @@ async function copyRegisterUrl() {
   margin: var(--app-sp-tight) 0 0 0;
 }
 
-/* 全局 Mock 开关：状态与场景名同处一行，点击整行即可切换 */
+/* 全局 Mock 开关：与模式切换同行，吃掉分段控件之外的剩余宽度；点击整条即可切换 */
 .mock-global-bar {
   position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  box-sizing: border-box;
+  min-height: var(--app-context-row-height);
   gap: var(--app-sp-md);
-  flex: none;
-  margin-top: var(--app-sp-sm);
   padding: var(--app-sp-tight) var(--app-sp-lg);
   --mock-global-border-color: var(--van-border-color);
   border-radius: var(--van-radius-md);
@@ -873,6 +912,7 @@ async function copyRegisterUrl() {
 
 .mock-global-switch {
   --van-switch-size: calc(var(--van-font-size-md) * 1.2);
+  flex: none;
 }
 
 .mock-global-text {
@@ -889,7 +929,7 @@ async function copyRegisterUrl() {
 /* 定宽而不是按内容伸缩：切换档位时标签长短不一，让宽度跟着变会把左侧设备 chip 挤来挤去 */
 .proxy-delay-bar .delay-preset {
   flex: none;
-  width: calc(var(--van-font-size-md) * 6);
+  width: var(--app-picker-fixed-width);
 }
 
 /* 自定义档位才展开的数值行：单位常驻，未应用点与应用按钮成对 */
