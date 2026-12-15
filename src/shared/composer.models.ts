@@ -3,11 +3,22 @@
 export const COMPOSER_MAX_BODY = 10 * 1024 * 1024
 export const COMPOSER_TIMEOUT_MS = 15000
 
-export type ComposerBodyKind = 'none' | 'text' | 'json' | 'formUrlencoded' | 'base64'
+export type ComposerBodyKind = 'none' | 'text' | 'json' | 'formUrlencoded' | 'formData' | 'binary'
 
 export interface ComposerHeader {
   key: string
   value: string
+  enabled?: boolean
+}
+
+/** form-data 的单个字段：text 走 value，file 走 base64 内容、文件名与 MIME */
+export interface ComposerFormField {
+  key: string
+  value?: string
+  type?: 'text' | 'file'
+  fileName?: string
+  mime?: string
+  base64?: string
   enabled?: boolean
 }
 
@@ -19,8 +30,14 @@ export interface ComposerSendRequest {
   body?: {
     kind: ComposerBodyKind
     text?: string
+    /** x-www-form-urlencoded 的键值对 */
     fields?: Array<[string, string]>
+    /** form-data 的字段列表 */
+    form?: ComposerFormField[]
+    /** binary 的文件内容与元信息 */
     base64?: string
+    fileName?: string
+    mime?: string
   }
   /** upstream = 跳过 Mock；proxy = 按当前客户端规则 */
   mode: 'upstream' | 'proxy'

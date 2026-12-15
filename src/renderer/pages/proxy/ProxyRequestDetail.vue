@@ -20,12 +20,6 @@
                 <van-icon class="iconfont icon-export" />
               </template>
             </van-button>
-            <van-button v-if="canCompose" v-tip="$t('composer.open')" class="btn-icon-only" style="margin-left: 10px;"
-              plain size="small" type="primary" @click="compose">
-              <template #icon>
-                <van-icon class="iconfont icon-edit" />
-              </template>
-            </van-button>
             <van-button class="btn-icon-only" style="margin: 0 10px;" plain size="small" type="success"
               @click="copyLink">
               <template #icon>
@@ -56,7 +50,6 @@
         v-tip="$t('history.detail.replayOfTip')" @click="openReplayOf(meta.replayOf)">
         {{ $t('history.detail.replayOf', { id: meta.replayOf }) }}
       </van-tag>
-      <span v-if="meta.capturedAt" class="history-meta-time num">{{ formatCapturedAt(meta.capturedAt) }}</span>
       <van-tag plain type="default" class="history-meta-tag">{{ $t('history.detail.readOnly') }}</van-tag>
     </section>
 
@@ -188,7 +181,6 @@ const props = defineProps({
 })
 
 const emit = defineEmits<{
-  (event: 'compose', record: ProxyMock.ProxyRequestRecord): void
   (event: 'replay', record: ProxyMock.ProxyRequestRecord): void
   (event: 'openReplayOf', id: string): void
 }>()
@@ -198,11 +190,6 @@ const canCompose = computed(() => {
   const type = props.record?.type
   return type === ProxyMock.ProxyType.REQUEST_START || type === ProxyMock.ProxyType.REQUEST_END
 })
-
-function compose(): void {
-  if (!canCompose.value || props.record == null) return
-  emit('compose', props.record as ProxyMock.ProxyRequestRecord)
-}
 
 function replay(): void {
   if (!canCompose.value || props.record == null) return
@@ -356,12 +343,6 @@ onUnmounted(() => {
   urlBarObserver?.disconnect()
 })
 
-function formatCapturedAt(at: number): string {
-  const date = new Date(at)
-  const pad = (value: number) => String(value).padStart(2, '0')
-  return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
-}
-
 async function copyLink() {
   const url = props.record?.url
   if (url == null) {
@@ -384,7 +365,7 @@ async function copyLink() {
   z-index: 99;
 }
 
-/* 历史详情头：会话、UID、来源、重放来源与采集时间，随 URL 卡片下方滚动 */
+/* 历史详情头：会话、来源、重放来源与只读标记，随 URL 卡片下方滚动；采集时间已含在会话标签里，不重复展示 */
 .history-meta {
   display: flex;
   flex-wrap: wrap;
@@ -395,11 +376,6 @@ async function copyLink() {
 
 .history-meta-tag {
   max-width: 100%;
-}
-
-.history-meta-time {
-  color: var(--van-text-color-3);
-  font-size: var(--van-font-size-xs);
 }
 
 /* 吸顶时 URL 卡片要浮在滚动内容之上：描边与投影取全站浮层口径（居中弹窗、MiniSelect 下拉同款），

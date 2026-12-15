@@ -23,23 +23,19 @@
         :scrollable="false" :text="errorText" />
 
       <van-cell-group inset class="composer-target">
-        <!-- 方法与 URL 共用一行标准 field：行高、内边距、下划线都交给 Vant -->
-        <van-field class="composer-target-field" :label="$t('composer.method')" label-width="4.5em" center>
-          <template #input>
-            <div class="target-input">
-              <mini-select v-model="method" class="composer-method-select" :options="methodOptions"
-                :disabled="sending" />
-              <van-field v-model="url" class="composer-url" :border="false"
-                :placeholder="$t('composer.urlPlaceholder')" :disabled="sending">
-                <template #right-icon>
-                  <!-- 发送入口就钉在 path 行末，与同排图标共用 icon-action 的热区与悬停底色 -->
-                  <van-loading v-if="sending" type="spinner" size="var(--app-glyph-size)"
-                    color="var(--van-primary-color)" />
-                  <van-icon v-else class="iconfont icon-send icon-action action-glyph action-glyph--primary"
-                    v-tip="$t('composer.send')" @click="send" />
-                </template>
-              </van-field>
-            </div>
+        <!-- 单个 field 承担方法与 URL：方法下拉占 label 位，行高与下划线都交给 Vant -->
+        <van-field v-model="url" class="composer-target-field" label-width="auto" center
+          :placeholder="$t('composer.urlPlaceholder')" :disabled="sending">
+          <template #label>
+            <mini-select v-model="method" class="composer-method-select" :options="methodOptions"
+              :disabled="sending" />
+          </template>
+          <template #right-icon>
+            <!-- 发送入口就钉在 path 行末，与同排图标共用 icon-action 的热区与悬停底色 -->
+            <van-loading v-if="sending" type="spinner" size="var(--app-glyph-size)"
+              color="var(--van-primary-color)" />
+            <van-icon v-else class="iconfont icon-send icon-action action-glyph action-glyph--primary"
+              v-tip="$t('composer.send')" @click="send" />
           </template>
         </van-field>
 
@@ -105,14 +101,30 @@
 
           <van-tab :title="$t('composer.tabBody')" name="body">
             <div class="composer-pane">
+              <!-- Body 类型与 Postman 对齐（不做 GraphQL）：不存在 Body 时只保留 none -->
               <van-radio-group v-model="bodyKind" direction="horizontal" class="body-kinds" :disabled="sending">
                 <van-radio name="none">{{ $t('composer.bodyNone') }}</van-radio>
-                <van-radio name="json">{{ $t('composer.bodyJson') }}</van-radio>
-                <van-radio name="text">{{ $t('composer.bodyText') }}</van-radio>
-                <van-radio name="formUrlencoded">{{ $t('composer.bodyForm') }}</van-radio>
+                <van-radio name="formData">{{ $t('composer.bodyFormData') }}</van-radio>
+                <van-radio name="formUrlencoded">{{ $t('composer.bodyFormUrlencoded') }}</van-radio>
+                <van-radio name="raw">{{ $t('composer.bodyRaw') }}</van-radio>
+                <van-radio name="binary">{{ $t('composer.bodyBinary') }}</van-radio>
               </van-radio-group>
 
-              <section v-if="bodyKind === 'formUrlencoded'" class="section-card composer-list">
+              <template v-if="bodyKind === 'raw'">
+                <div class="raw-bar">
+                  <van-radio-group v-model="rawFormat" direction="horizontal" class="raw-format"
+                    :disabled="sending">
+                    <van-radio name="text">{{ $t('composer.rawText') }}</van-radio>
+                    <van-radio name="json">{{ $t('composer.rawJson') }}</van-radio>
+                    <van-radio name="xml">{{ $t('composer.rawXml') }}</van-radio>
+                  </van-radio-group>
+                  <span class="raw-count num">{{ bodyBytes }}</span>
+                </div>
+                <vue-ace-editor v-model:data="bodyText" :lang="rawAceLang" :read-only="sending" :max-lines="14" />
+              </template>
+
+              <section v-else-if="bodyKind === 'formUrlencoded' && formFields.length > 0"
+                class="section-card composer-list">
                 <div v-for="row in formFields" :key="row.id" class="kv-row">
                   <van-field v-model="row.key" class="control-field kv-key" placeholder="field" :disabled="sending" />
                   <span class="kv-sep">=</span>
@@ -121,9 +133,35 @@
                     @click="removeField(row)" />
                 </div>
               </section>
-              <vue-ace-editor v-else-if="bodyKind === 'json' || bodyKind === 'text'" v-model:data="bodyText"
-                :lang="bodyKind === 'json' ? 'json' : 'text'" :read-only="sending" :max-lines="14" />
-              <van-empty v-else class="composer-state" image="search" :description="$t('composer.bodyNone')" />
+
+              <section v-else-if="bodyKind === 'formData' && formDataRows.length > 0"
+                class="section-card composer-list">
+                <div v-for="row in formDataRows" :key="row.id" class="kv-row">
+                  <van-checkbox v-model="row.enabled" class="kv-check" :disabled="sending" />
+                  <van-field v-model="row.key" class="control-field kv-key" placeholder="field" :disabled="sending" />
+                  <van-radio-group v-model="row.type" direction="horizontal" class="kv-type"
+                    :disabled="sending">
+                    <van-radio name="text">{{ $t('composer.formText') }}</van-radio>
+                    <van-radio name="file">{{ $t('composer.formFile') }}</van-radio>
+                  </van-radio-group>
+                  <van-field v-if="row.type === 'text'" v-model="row.value" class="control-field kv-value"
+                    placeholder="value" :disabled="sending" />
+                  <div v-else class="file-slot" :class="{ 'file-slot--disabled': sending }" @click="pickFormFile(row)">
+                    <span class="truncate">{{ row.fileName || $t('composer.selectFile') }}</span>
+                  </div>
+                  <van-icon class="iconfont icon-delete icon-action action-glyph action-glyph--danger"
+                    @click="removeFormData(row)" />
+                </div>
+              </section>
+
+              <div v-else-if="bodyKind === 'binary'" class="file-slot file-slot--binary"
+                :class="{ 'file-slot--disabled': sending }" @click="pickBinary">
+                <span class="truncate">{{ binaryFile?.fileName || $t('composer.selectFile') }}</span>
+                <span v-if="binaryFile != null" class="file-size num">{{ formatSize(binaryFile.size) }}</span>
+              </div>
+
+              <van-empty v-else-if="bodyKind === 'none'" class="composer-state" image="search"
+                :description="$t('composer.bodyNone')" />
             </div>
           </van-tab>
         </van-tabs>
@@ -132,6 +170,10 @@
 
     <curl-dialog v-model:show="curlVisible" :mode="curlMode" :masked-command="curlMasked" :real-command="curlReal"
       @imported="applyImportedCurl" />
+
+    <!-- 文件只在本机读取成 base64 再随请求体提交，不把路径交给主进程 -->
+    <input ref="binaryInput" type="file" class="file-input" @change="onBinaryPicked" />
+    <input ref="formFileInput" type="file" class="file-input" @change="onFormFilePicked" />
   </van-popup>
 </template>
 
@@ -140,7 +182,7 @@ import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ProxyMock } from '@shared'
 import { COMPOSER_MAX_BODY, type ComposerSendRequest, type ComposerSendResult } from '@shared/composer.models'
-import { absoluteRequestUrl, buildCurl, recordBodyText, type CurlBody, type CurlParseSuccess } from '@shared/curl'
+import { absoluteRequestUrl, buildCurl, recordBodyText, type CurlBody, type CurlFormField, type CurlParseSuccess } from '@shared/curl'
 import {
   APPMOCK_INTERNAL_HEADERS, HOP_BY_HOP_HEADERS, MOCK_HOST_HEADER, MOCK_UID_HEADER, pickHeader,
 } from '@shared/http-header'
@@ -169,6 +211,24 @@ interface KeyValueRow {
   enabled: boolean
 }
 
+type BodyMode = 'none' | 'formData' | 'formUrlencoded' | 'raw' | 'binary'
+type RawFormat = 'text' | 'json' | 'xml'
+
+interface PickedFile {
+  fileName: string
+  base64: string
+  mime: string
+  size: number
+}
+
+interface FormDataRow extends KeyValueRow {
+  type: 'text' | 'file'
+  fileName: string
+  base64: string
+  mime: string
+  size: number
+}
+
 const { t } = useI18n()
 const isWeb = window.isWeb
 
@@ -184,6 +244,14 @@ function newRow(key = '', value = '', enabled = true): KeyValueRow {
   return { id: rowId, key, value, enabled }
 }
 
+function newFormDataRow(key = '', value = ''): FormDataRow {
+  rowId += 1
+  return {
+    id: rowId, key, value, enabled: true,
+    type: 'text', fileName: '', base64: '', mime: '', size: 0,
+  }
+}
+
 // 请求方法固定为 HTTP 标准动词，不允许用户自由输入拼写错误的方法名
 const methodOptions = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS']
   .map(value => ({ value, label: value }))
@@ -194,8 +262,14 @@ const url = ref('')
 const params = ref<KeyValueRow[]>([])
 const headers = ref<KeyValueRow[]>([])
 const formFields = ref<KeyValueRow[]>([])
-const bodyKind = ref<'none' | 'json' | 'text' | 'formUrlencoded'>('none')
+const formDataRows = ref<FormDataRow[]>([])
+const bodyKind = ref<BodyMode>('none')
+const rawFormat = ref<RawFormat>('text')
 const bodyText = ref('')
+const binaryFile = ref<PickedFile | null>(null)
+const binaryInput = ref<HTMLInputElement | null>(null)
+const formFileInput = ref<HTMLInputElement | null>(null)
+const pendingFormRowId = ref<number | null>(null)
 const mode = ref<'proxy' | 'upstream'>('upstream')
 const sending = ref(false)
 const errorText = ref('')
@@ -203,6 +277,11 @@ const curlVisible = ref(false)
 const curlMode = ref<'export' | 'import'>('export')
 
 const bodyBytes = computed(() => new TextEncoder().encode(bodyText.value).length)
+const rawAceLang = computed(() => {
+  if (rawFormat.value === 'json') return 'json'
+  if (rawFormat.value === 'xml') return 'xml'
+  return 'text'
+})
 // 导出默认打码，切换「显示真实值」时读同一份表单重新拼一遍
 const curlMasked = computed(() => buildComposerCurl(true))
 const curlReal = computed(() => buildComposerCurl(false))
@@ -212,7 +291,10 @@ function resetFromPrefill(): void {
   params.value = []
   headers.value = []
   formFields.value = []
+  formDataRows.value = []
+  binaryFile.value = null
   bodyKind.value = 'none'
+  rawFormat.value = 'text'
   bodyText.value = ''
   errorText.value = ''
   mode.value = 'upstream'
@@ -252,9 +334,20 @@ function resetFromPrefill(): void {
     return
   }
 
+  // multipart 只还原文本字段；文件不在记录里保存内容，需要用户重新选择
+  if (contentType.includes('multipart/form-data') && record.requestData != null
+    && method.value !== 'GET' && method.value !== 'HEAD') {
+    bodyKind.value = 'formData'
+    for (const [key, value] of Object.entries(record.requestData as Record<string, unknown>)) {
+      formDataRows.value.push(newFormDataRow(key, value == null ? '' : String(value)))
+    }
+    return
+  }
+
   const text = recordBodyText(record.data)
   if (text !== '') {
-    bodyKind.value = contentType.includes('json') ? 'json' : 'text'
+    bodyKind.value = 'raw'
+    rawFormat.value = contentType.includes('json') ? 'json' : 'text'
     bodyText.value = text
   }
 }
@@ -267,7 +360,8 @@ watch(() => props.show, visible => {
 }, { immediate: true })
 
 // 行末「+」只在当前页签可增行时出现：Params/Headers 恒有，Body 仅在表单模式
-const canAddRow = computed(() => activeTab.value !== 'body' || bodyKind.value === 'formUrlencoded')
+const canAddRow = computed(() => activeTab.value !== 'body'
+  || bodyKind.value === 'formUrlencoded' || bodyKind.value === 'formData')
 const addRowLabel = computed(() => {
   if (activeTab.value === 'headers') return t('composer.addHeader')
   if (activeTab.value === 'body') return t('composer.addField')
@@ -298,11 +392,73 @@ function removeHeader(row: KeyValueRow): void {
 }
 
 function addField(): void {
-  formFields.value.push(newRow())
+  if (bodyKind.value === 'formData') formDataRows.value.push(newFormDataRow())
+  else formFields.value.push(newRow())
 }
 
 function removeField(row: KeyValueRow): void {
   formFields.value = formFields.value.filter(item => item.id !== row.id)
+}
+
+function removeFormData(row: FormDataRow): void {
+  formDataRows.value = formDataRows.value.filter(item => item.id !== row.id)
+}
+
+async function readFile(file: File): Promise<PickedFile> {
+  const bytes = new Uint8Array(await file.arrayBuffer())
+  let binary = ''
+  const step = 0x8000
+  for (let index = 0; index < bytes.length; index += step) {
+    binary += String.fromCharCode(...bytes.subarray(index, index + step))
+  }
+  return { fileName: file.name, base64: btoa(binary), mime: file.type, size: file.size }
+}
+
+function pickBinary(): void {
+  if (sending.value) return
+  binaryInput.value?.click()
+}
+
+function pickFormFile(row: FormDataRow): void {
+  if (sending.value) return
+  pendingFormRowId.value = row.id
+  formFileInput.value?.click()
+}
+
+async function onBinaryPicked(event: Event): Promise<void> {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (file == null) return
+  if (file.size > COMPOSER_MAX_BODY) {
+    errorText.value = t('composer.error.bodyTooLarge')
+    return
+  }
+  binaryFile.value = await readFile(file)
+  errorText.value = ''
+}
+
+async function onFormFilePicked(event: Event): Promise<void> {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (file == null || pendingFormRowId.value == null) return
+  if (file.size > COMPOSER_MAX_BODY) {
+    errorText.value = t('composer.error.bodyTooLarge')
+    return
+  }
+  const row = formDataRows.value.find(item => item.id === pendingFormRowId.value)
+  pendingFormRowId.value = null
+  if (row == null) return
+  const picked = await readFile(file)
+  Object.assign(row, picked)
+  errorText.value = ''
+}
+
+function formatSize(size: number): string {
+  if (size < 1024) return `${size} B`
+  if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`
+  return `${(size / 1024 / 1024).toFixed(1)} MB`
 }
 
 function mergedUrl(): string {
@@ -329,8 +485,22 @@ function requestBody(): ComposerSendRequest['body'] {
         .map(row => [row.key.trim(), row.value] as [string, string]),
     }
   }
+  if (bodyKind.value === 'formData') {
+    const form = formDataRows.value
+      .filter(row => row.enabled && row.key.trim() !== '')
+      .map(row => (row.type === 'file'
+        ? { key: row.key.trim(), type: 'file' as const, fileName: row.fileName, base64: row.base64, mime: row.mime }
+        : { key: row.key.trim(), type: 'text' as const, value: row.value }))
+    if (form.some(field => field.type === 'file' && field.base64 === '')) throw new Error('file')
+    return { kind: 'formData', form }
+  }
+  if (bodyKind.value === 'binary') {
+    if (binaryFile.value == null) throw new Error('file')
+    const picked = binaryFile.value
+    return { kind: 'binary', base64: picked.base64, fileName: picked.fileName, mime: picked.mime }
+  }
   if (bodyBytes.value > COMPOSER_MAX_BODY) throw new Error('M10-E04')
-  return { kind: bodyKind.value, text: bodyText.value }
+  return { kind: rawFormat.value === 'json' ? 'json' : 'text', text: bodyText.value }
 }
 
 function composerCurlBody(): CurlBody | null {
@@ -342,6 +512,18 @@ function composerCurlBody(): CurlBody | null {
       fields.append(row.key.trim(), row.value)
     }
     return { kind: 'text', value: fields.toString() }
+  }
+  if (bodyKind.value === 'formData') {
+    const fields = formDataRows.value
+      .filter(row => row.enabled && row.key.trim() !== '')
+      .map((row): CurlFormField | null => (row.type === 'file'
+        ? (row.fileName === '' ? null : { key: row.key.trim(), fileName: row.fileName })
+        : { key: row.key.trim(), value: row.value }))
+      .filter((field): field is CurlFormField => field != null)
+    return fields.length === 0 ? null : { kind: 'form', fields }
+  }
+  if (bodyKind.value === 'binary') {
+    return binaryFile.value == null ? null : { kind: 'file', value: binaryFile.value.fileName }
   }
   return bodyText.value === '' ? null : { kind: 'text', value: bodyText.value }
 }
@@ -375,7 +557,10 @@ function applyImportedCurl(result: CurlParseSuccess): void {
   params.value = []
   headers.value = []
   formFields.value = []
+  formDataRows.value = []
+  binaryFile.value = null
   bodyKind.value = 'none'
+  rawFormat.value = 'text'
   bodyText.value = ''
 
   try {
@@ -394,16 +579,29 @@ function applyImportedCurl(result: CurlParseSuccess): void {
   }
 
   const body = result.body ?? ''
-  if (body !== '') {
+  if (result.form != null && result.form.length > 0) {
+    bodyKind.value = 'formData'
+    for (const field of result.form) {
+      const row = newFormDataRow(field.key)
+      if (field.fileName != null) {
+        row.type = 'file'
+        row.fileName = field.fileName
+      } else {
+        row.value = field.value ?? ''
+      }
+      formDataRows.value.push(row)
+    }
+  } else if (body !== '') {
     if (contentType.includes('x-www-form-urlencoded')) {
       bodyKind.value = 'formUrlencoded'
       for (const [key, value] of new URLSearchParams(body)) formFields.value.push(newRow(key, value))
     } else {
-      bodyKind.value = contentType.includes('json') ? 'json' : 'text'
+      bodyKind.value = 'raw'
+      rawFormat.value = contentType.includes('json') ? 'json' : 'text'
       bodyText.value = body
     }
   }
-  activeTab.value = body === '' ? 'params' : 'body'
+  activeTab.value = body === '' && (result.form == null || result.form.length === 0) ? 'params' : 'body'
 }
 
 function errorMessage(err: any): string {
@@ -437,8 +635,10 @@ async function send(): Promise<void> {
   let body: ComposerSendRequest['body']
   try {
     body = requestBody()
-  } catch {
-    errorText.value = t('composer.error.bodyTooLarge')
+  } catch (err: any) {
+    errorText.value = err?.message === 'file'
+      ? t('composer.error.fileRequired')
+      : t('composer.error.bodyTooLarge')
     return
   }
 
@@ -511,17 +711,15 @@ function onShowChange(value: boolean): void {
   margin-top: var(--app-sp-xl);
 }
 
-/* 只收上下内边距，左右沿用 cell 默认值，保证与下一行模式 label 左边缘对齐 */
+/* 单个 field 同时承担方法与 URL：上下内边距收窄，放开 cell 裁切让图标热区完整 */
 .composer-target-field {
   padding: var(--app-sp-md) var(--van-cell-horizontal-padding);
+  overflow: visible;
 }
 
-.target-input {
-  display: flex;
-  align-items: center;
-  gap: var(--app-sp-lg);
-  width: 100%;
-  min-width: 0;
+/* 输入区按控件基准高撑开，不再受 Vant 默认行高限制 */
+.composer-target-field :deep(.van-field__body) {
+  min-height: var(--app-control-height);
 }
 
 /* 方法下拉只占动词本身需要的宽度，把余量留给 URL */
@@ -531,20 +729,8 @@ function onShowChange(value: boolean): void {
   max-width: 100%;
 }
 
-/* 内层只做输入：不再占 cell 的内边距与边框，整行下划线由外层 field 提供；
-   cell 自带 overflow:hidden，这里放开并改用 min-height，图标热区不会被下缘裁掉 */
-.composer-url {
-  flex: 1 1 0;
-  min-width: 0;
-  min-height: var(--app-control-height);
-  padding: 0;
-  align-items: center;
-  overflow: visible;
-  background: transparent;
-}
-
 /* 图标容器自己按 flex 居中，避免 inline-block 基线把图标压偏 */
-.composer-url :deep(.van-field__right-icon) {
+.composer-target-field :deep(.van-field__right-icon) {
   display: flex;
   align-items: center;
 }
@@ -567,7 +753,34 @@ function onShowChange(value: boolean): void {
 }
 
 .composer-tabs :deep(.van-tabs__wrap) {
+  height: auto;
   background: var(--van-background-2);
+}
+
+/* 页签改为 Postman 的胶囊样式：去掉蓝色下划线，选中项用浅底色圆角块标记 */
+.composer-tabs :deep(.van-tabs__nav) {
+  box-sizing: border-box;
+  padding: var(--app-sp-md) var(--app-card-gutter);
+  gap: var(--app-sp-xs);
+}
+
+.composer-tabs :deep(.van-tabs__line) {
+  display: none;
+}
+
+.composer-tabs :deep(.van-tab) {
+  flex: none;
+  height: calc(var(--app-control-height) * 0.95);
+  padding: 0 var(--app-sp-md);
+  border-radius: var(--van-radius-md);
+  color: var(--van-text-color-2);
+  font-size: var(--van-font-size-md);
+  line-height: calc(var(--app-control-height) * 0.95);
+}
+
+.composer-tabs :deep(.van-tab--active) {
+  background: color-mix(in srgb, var(--van-text-color) 8%, transparent);
+  color: var(--van-text-color);
 }
 
 .composer-tabs :deep(.van-tabs__content) {
@@ -589,6 +802,8 @@ function onShowChange(value: boolean): void {
   display: flex;
   align-items: center;
   gap: var(--app-sp-sm);
+  /* 控件本身已顶满行高，补一档上下留白，行与行不再贴在一起 */
+  padding-block: var(--app-sp-sm);
 }
 
 .kv-check {
@@ -627,7 +842,90 @@ function onShowChange(value: boolean): void {
 }
 
 .body-kinds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--app-sp-sm) var(--app-sp-xl);
   margin-bottom: var(--app-sp-xl);
+}
+
+.body-kinds :deep(.van-radio) {
+  margin-right: 0;
+}
+
+/* raw 格式选择与字节数同一行，编辑器紧跟其后 */
+.raw-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--app-sp-lg);
+  margin-bottom: var(--app-sp-md);
+}
+
+.raw-format {
+  display: flex;
+  flex: none;
+  gap: var(--app-sp-lg);
+}
+
+.raw-format :deep(.van-radio) {
+  margin-right: 0;
+}
+
+.raw-count {
+  margin-left: auto;
+  color: var(--van-text-color-3);
+  font-size: var(--van-font-size-sm);
+}
+
+/* form-data 每行的类型选择固定内容宽度，把余量留给值或文件名 */
+.kv-type {
+  display: flex;
+  flex: none;
+  gap: var(--app-sp-sm);
+}
+
+.kv-type :deep(.van-radio) {
+  margin-right: 0;
+}
+
+.file-slot {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--app-sp-sm);
+  min-width: 0;
+  box-sizing: border-box;
+  /* 虚线框比输入控件略矮：同高时整框比只带下划线的输入更显厚重 */
+  min-height: calc(var(--app-control-height) * 0.8);
+  padding: 0 var(--app-sp-md);
+  border: 1px dashed var(--van-gray-4);
+  border-radius: var(--van-radius-md);
+  color: var(--van-text-color-2);
+  font-size: var(--van-font-size-sm);
+  cursor: pointer;
+}
+
+.file-slot .truncate {
+  flex: 1;
+  min-width: 0;
+}
+
+.file-size {
+  flex: none;
+  color: var(--van-text-color-3);
+}
+
+.file-slot--binary {
+  flex: none;
+  width: 100%;
+}
+
+.file-slot--disabled {
+  opacity: 0.6;
+  pointer-events: none;
+}
+
+.file-input {
+  display: none;
 }
 
 /* 选项在左、说明右贴边，共用同一行高 */

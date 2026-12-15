@@ -87,7 +87,8 @@ async function copy(): Promise<void> {
 
 function confirmImport(): void {
   const result = parseCurl(draft.value)
-  if (!result.ok) {
+  // strictNullChecks 关闭时 `!result.ok` 不收窄联合类型，这里必须显式与 false 比较
+  if (result.ok === false) {
     errorText.value = parseErrorText(result)
     return
   }
@@ -131,5 +132,10 @@ function close(): void {
   margin-top: var(--app-sp-sm);
   font-size: var(--van-font-size-sm);
   color: var(--van-danger-color);
+}
+
+/* 按钮行与正文留一档间距，与任务卡导出弹窗的底部动作同口径，避免贴着输入区或命令框 */
+.actions-bar {
+  margin-top: var(--app-sp-md);
 }
 </style>

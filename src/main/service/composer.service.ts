@@ -5,7 +5,7 @@ import { inject, injectable } from 'inversify'
 import { API_URL } from '@shared/api.const'
 import {
   COMPOSER_MAX_BODY, COMPOSER_TIMEOUT_MS, ComposerError,
-  type ComposerSendRequest, type ComposerSendResult,
+  type ComposerFormField, type ComposerSendRequest, type ComposerSendResult,
 } from '@shared/composer.models'
 import {
   APPMOCK_BYPASS_MOCK_HEADER, APPMOCK_CORRELATION_ID_HEADER, APPMOCK_INTERNAL_HEADERS,
@@ -22,7 +22,7 @@ const SKIP_HEADERS = new Set([
   ...APPMOCK_INTERNAL_HEADERS,
 ])
 
-const BODY_KINDS = new Set(['none', 'text', 'json', 'formUrlencoded', 'base64'])
+const BODY_KINDS = new Set(['none', 'text', 'json', 'formUrlencoded', 'formData', 'binary'])
 
 export interface ComposerOptions {
   /** 只用于单测压缩超时等待；运行时固定 15s */
@@ -34,20 +34,67 @@ interface LoopbackTarget {
   path: string
 }
 
+interface EncodedBody {
+  buffer?: Buffer
+  /** 需要服务端补齐的 Content-Type（表单类型与文件 MIME） */
+  contentType?: string
+}
+
 function invalid(detail: string): ComposerError {
   return new ComposerError('M10-E05', detail)
 }
 
-function bodyOf(body: ComposerSendRequest['body']): Buffer | undefined {
-  if (body == null || body.kind == null || body.kind === 'none') return undefined
+/** 引号与换行会破坏 multipart 头，按 RFC 7578 做最小转义 */
+function formName(value: string): string {
+  return value.replace(/"/g, '%22').replace(/[\r\n]+/g, ' ')
+}
+
+function encodeFormData(form: ComposerFormField[] | undefined): EncodedBody {
+  const boundary = `----AppMockBoundary${randomUUID().replace(/-/g, '')}`
+  const chunks: Buffer[] = []
+  for (const field of form ?? []) {
+    if (field?.enabled === false) continue
+    const key = String(field?.key ?? '').trim()
+    if (key === '') continue
+    if (field.type === 'file') {
+      if (field.base64 == null) throw invalid('form file')
+      const fileName = formName(String(field.fileName ?? 'file'))
+      chunks.push(Buffer.from(
+        `--${boundary}\r\nContent-Disposition: form-data; name="${formName(key)}"; filename="${fileName}"\r\n`
+        + `Content-Type: ${String(field.mime || 'application/octet-stream')}\r\n\r\n`
+      ))
+      chunks.push(Buffer.from(field.base64, 'base64'))
+      chunks.push(Buffer.from('\r\n'))
+      continue
+    }
+    chunks.push(Buffer.from(
+      `--${boundary}\r\nContent-Disposition: form-data; name="${formName(key)}"\r\n\r\n`
+      + `${String(field.value ?? '')}\r\n`
+    ))
+  }
+  chunks.push(Buffer.from(`--${boundary}--\r\n`))
+  return {
+    buffer: Buffer.concat(chunks as unknown as Uint8Array[]),
+    contentType: `multipart/form-data; boundary=${boundary}`,
+  }
+}
+
+function bodyOf(body: ComposerSendRequest['body']): EncodedBody {
+  if (body == null || body.kind == null || body.kind === 'none') return {}
   if (!BODY_KINDS.has(body.kind)) throw invalid(`body.kind: ${body.kind}`)
-  if (body.kind === 'base64') return Buffer.from(body.base64 ?? '', 'base64')
+  if (body.kind === 'binary') {
+    return { buffer: Buffer.from(body.base64 ?? '', 'base64'), contentType: body.mime || undefined }
+  }
+  if (body.kind === 'formData') return encodeFormData(body.form)
   if (body.kind === 'formUrlencoded') {
     const params = new URLSearchParams()
     for (const [key, value] of body.fields ?? []) params.append(key, value ?? '')
-    return Buffer.from(params.toString())
+    return {
+      buffer: Buffer.from(params.toString()),
+      contentType: 'application/x-www-form-urlencoded',
+    }
   }
-  return Buffer.from(body.text ?? '')
+  return { buffer: Buffer.from(body.text ?? '') }
 }
 
 function addHeader(headers: Record<string, string | string[]>, key: string, value: string): void {
@@ -80,7 +127,8 @@ export class ComposerService {
     if (request?.mode !== 'upstream' && request?.mode !== 'proxy') throw invalid('mode')
 
     const target = this.targetOf(request?.url)
-    const body = bodyOf(request?.body)
+    const encoded = bodyOf(request?.body)
+    const body = encoded.buffer
     // 先判大小再发环，避免把一个已经超限的请求压进内存队列
     if (body != null && body.length > COMPOSER_MAX_BODY) {
       throw new ComposerError('M10-E04', `${body.length}`)
@@ -88,6 +136,11 @@ export class ComposerService {
 
     const correlationId = randomUUID()
     const headers = this.headersOf(request)
+    // form-data 的 boundary 必须与正文一致，强制覆盖用户填的 Content-Type；其余类型只在缺失时补齐
+    if (encoded.contentType != null
+      && (encoded.contentType.startsWith('multipart/form-data') || headers['content-type'] == null)) {
+      headers['content-type'] = encoded.contentType
+    }
     headers[MOCK_HOST_HEADER] = target.origin
     headers[MOCK_UID_HEADER] = uid
     headers[APPMOCK_ORIGIN_HEADER] = 'composer'

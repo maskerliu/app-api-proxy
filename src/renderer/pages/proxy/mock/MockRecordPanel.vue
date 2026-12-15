@@ -412,7 +412,7 @@ onUnmounted(() => {
 .record-panel-active {
   flex: none;
   color: var(--van-success-color);
-  font-size: var(--van-font-size-xs);
+  font-size: var(--van-font-size-sm);
   max-width: 50%;
 }
 
@@ -422,7 +422,7 @@ onUnmounted(() => {
   border-radius: var(--van-radius-md);
   background: var(--van-gray-1);
   color: var(--van-text-color-2);
-  font-size: var(--van-font-size-xs);
+  font-size: var(--van-font-size-sm);
 }
 
 .record-rule-search {
@@ -459,6 +459,13 @@ onUnmounted(() => {
   padding: var(--app-sp-md) var(--app-sp-xl);
 }
 
+/* 外层描边 + 圆角的浮层列表里，分割线按行内左右内边距收回，与文字左缘对齐；
+   不沿用全局「拉满到单元格两端」那条（同 MiniSelect 选项行、Mock 记录行的处理） */
+.record-rule-list :deep(.van-cell:after) {
+  left: var(--app-sp-xl);
+  right: var(--app-sp-xl);
+}
+
 .record-rule-list :deep(.van-cell__title) {
   min-width: 0;
 }
@@ -479,7 +486,7 @@ onUnmounted(() => {
   flex: 1 1 auto;
   min-width: 0;
   color: var(--van-text-color-3);
-  font-size: var(--van-font-size-xs);
+  font-size: var(--van-font-size-sm);
 }
 
 /* 选中行与「新建规则」行都把规则名提到主色：选中态的淡底是 global 的 .list-row 给的，
@@ -504,7 +511,7 @@ onUnmounted(() => {
   margin-top: var(--app-sp-md);
   padding: var(--app-sp-sm) var(--app-sp-lg);
   border-radius: var(--van-radius-md);
-  font-size: var(--van-font-size-xs);
+  font-size: var(--van-font-size-sm);
   line-height: 1.4;
 }
 
@@ -543,7 +550,7 @@ onUnmounted(() => {
 
 .record-history-head {
   color: var(--van-text-color-2);
-  font-size: var(--van-font-size-xs);
+  font-size: var(--van-font-size-sm);
 }
 
 .record-history-row {

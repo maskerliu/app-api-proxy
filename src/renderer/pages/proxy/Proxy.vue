@@ -113,7 +113,7 @@
           </van-button>
         </van-empty>
         <proxy-request-detail v-else-if="historyStore.detailRecord != null" :record="historyStore.detailRecord"
-          :meta="historyStore.detailMeta" @compose="openComposer" @replay="onDetailReplay"
+          :meta="historyStore.detailMeta" @replay="onDetailReplay"
           @open-replay-of="openReplayOf" />
         <span v-else></span>
       </template>
@@ -122,7 +122,7 @@
         <socket-detail :record="recordStore.records.get(recordStore.curRecordId) as ProxyMock.SocketRecord"
           v-else-if="recordStore.curRecord()?.type == 5030" />
         <proxy-request-detail :record="recordStore.records.get(recordStore.curRecordId) as ProxyMock.ProxyRequestRecord"
-          v-else @compose="openComposer" @replay="onDetailReplay" @open-replay-of="openReplayOf" />
+          v-else @replay="onDetailReplay" @open-replay-of="openReplayOf" />
       </template>
     </OverlayScrollbarsComponent>
 

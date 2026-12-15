@@ -129,11 +129,6 @@ describe('cURL 导入', () => {
   })
 
   it('不支持的参数、文件体与引号问题给出对应原因', () => {
-    const form = parseCurl(`curl https://api.local/p -F file=@a.png`)
-    assert.equal(form.ok, false)
-    assert.equal(!form.ok && form.code, 'M10-E07')
-    assert.equal(!form.ok && form.reason, 'file')
-
     const cert = parseCurl(`curl https://api.local/p --cert client.pem`)
     assert.equal(!cert.ok && cert.reason, 'unsupported')
 
@@ -148,6 +143,35 @@ describe('cURL 导入', () => {
 
     const badHeader = parseCurl(`curl https://api.local/p -H 'broken-header'`)
     assert.equal(!badHeader.ok && badHeader.reason, 'header')
+  })
+
+  it('解析 -F 表单字段与文件引用', () => {
+    const result = parseCurl(`curl https://api.local/p -F name=alice -F 'avatar=@"/tmp/a.png";type=image/png'`)
+    assert.equal(result.ok, true)
+    assert.equal(result.ok && result.method, 'POST')
+    assert.equal(result.ok && result.body, undefined)
+    assert.deepEqual(result.ok && result.form, [
+      { key: 'name', value: 'alice' },
+      { key: 'avatar', fileName: '/tmp/a.png' },
+    ])
+  })
+
+  it('导出 form-data 与 binary 时使用 -F 与 --data-binary @file', () => {
+    const form = buildCurl({
+      method: 'POST',
+      url: 'https://api.local/p',
+      headers: [],
+      body: { kind: 'form', fields: [{ key: 'a', value: '1' }, { key: 'f', fileName: 'a.png' }] },
+    })
+    assert.match(form, /-F 'a=1'/)
+    assert.match(form, /-F 'f=@a\.png'/)
+    const file = buildCurl({
+      method: 'POST',
+      url: 'https://api.local/p',
+      headers: [],
+      body: { kind: 'file', value: 'a.bin' },
+    })
+    assert.match(file, /--data-binary '@a\.bin'/)
   })
 
   it('空命令、非 curl 命令与缺少 URL 分别报错', () => {

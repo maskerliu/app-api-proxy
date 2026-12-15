@@ -155,6 +155,48 @@ describe('ComposerService 回环发送', () => {
     assert.equal(await codeOf(send(makeService(), { body: { kind: 'text', text: big } })), 'M10-E04')
   })
 
+  it('form-data 自动生成 boundary，文本与文件按字段编码', async () => {
+    await send(makeService(), {
+      body: {
+        kind: 'formData',
+        form: [
+          { key: 'name', type: 'text', value: 'alice' },
+          {
+            key: 'file', type: 'file', fileName: 'a.txt', mime: 'text/plain',
+            base64: Buffer.from('hi').toString('base64'),
+          },
+        ],
+      },
+    })
+    const hit = last()
+    assert.match(String(hit.headers['content-type']), /^multipart\/form-data; boundary=/)
+    assert.ok(hit.body.includes('Content-Disposition: form-data; name="name"\r\n\r\nalice\r\n'))
+    assert.ok(hit.body.includes('filename="a.txt"'))
+    assert.ok(hit.body.includes('\r\n\r\nhi\r\n'))
+  })
+
+  it('urlencoded 与 binary 补齐 Content-Type，缺文件返回 M10-E05', async () => {
+    const service = makeService()
+    await send(service, { body: { kind: 'formUrlencoded', fields: [['a', '1'], ['b', '2']] } })
+    let hit = last()
+    assert.equal(hit.headers['content-type'], 'application/x-www-form-urlencoded')
+    assert.equal(hit.body, 'a=1&b=2')
+
+    await send(service, {
+      body: {
+        kind: 'binary', fileName: 'a.bin', mime: 'application/octet-stream',
+        base64: Buffer.from('BIN').toString('base64'),
+      },
+    })
+    hit = last()
+    assert.equal(hit.headers['content-type'], 'application/octet-stream')
+    assert.equal(hit.body, 'BIN')
+
+    assert.equal(await codeOf(send(service, {
+      body: { kind: 'formData', form: [{ key: 'f', type: 'file', fileName: 'a.txt' }] },
+    })), 'M10-E05')
+  })
+
   it('15s 级超时返回 M10-E06', async () => {
     assert.equal(await codeOf(send(makeService(50), { url: `http://127.0.0.1:${port}/hang` })), 'M10-E06')
   })

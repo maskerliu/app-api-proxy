@@ -376,6 +376,9 @@ const recordStore = ProxyRecordStore()
 
 /* 重放只用一枚低对比度图标占位：悬停或选中时提亮，避免抢走 URL 的阅读宽度 */
 .snap-replay {
+  display: flex;
+  align-items: center;
+  justify-content: center;
   width: var(--snap-arrow-box);
   height: var(--snap-arrow-box);
   border-radius: var(--van-radius-md);

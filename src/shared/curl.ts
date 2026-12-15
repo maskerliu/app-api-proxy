@@ -37,13 +37,17 @@ export interface CurlHeader {
   value: string
 }
 
-export type CurlBodyKind = 'text' | 'base64'
+export type CurlBodyKind = 'text' | 'base64' | 'form' | 'file'
 
-export interface CurlBody {
-  /** text 走 --data-raw；base64 走 --data-binary */
-  kind: CurlBodyKind
-  value: string
+export interface CurlFormField {
+  key: string
+  value?: string
+  fileName?: string
 }
+
+export type CurlBody =
+  | { kind: 'text' | 'base64' | 'file'; value: string }
+  | { kind: 'form'; fields: CurlFormField[] }
 
 export interface CurlRequest {
   method: string
@@ -91,6 +95,8 @@ export interface CurlParseSuccess {
   url: string
   headers: CurlHeader[]
   body?: string
+  /** import 的 -F / --form：file 项只保留文件名，内容需要用户在界面重新选择 */
+  form?: CurlFormField[]
 }
 
 export type CurlParseResult = CurlParseSuccess | CurlParseFailure
@@ -124,8 +130,19 @@ export function buildCurl(request: CurlRequest, options: CurlExportOptions = {})
     parts.push('-H', shellQuote(`${key}: ${value}`))
   }
 
-  if (request.body != null && request.body.value !== '') {
-    parts.push(request.body.kind === 'base64' ? '--data-binary' : '--data-raw', shellQuote(request.body.value))
+  if (request.body != null) {
+    if (request.body.kind === 'form') {
+      for (const field of request.body.fields) {
+        const key = String(field.key ?? '').trim()
+        if (key === '') continue
+        const value = field.fileName != null ? `${key}=@${field.fileName}` : `${key}=${field.value ?? ''}`
+        parts.push('-F', shellQuote(value))
+      }
+    } else if (request.body.kind === 'file') {
+      if (request.body.value !== '') parts.push('--data-binary', shellQuote(`@${request.body.value}`))
+    } else if (request.body.value !== '') {
+      parts.push(request.body.kind === 'base64' ? '--data-binary' : '--data-raw', shellQuote(request.body.value))
+    }
   }
 
   return parts.join(' ')
@@ -277,6 +294,7 @@ const CURL_VALUE_OPTIONS = new Set([
   '-X', '--request',
   '-H', '--header',
   '-d', '--data', '--data-raw', '--data-binary',
+  '-F', '--form', '--form-string',
   '--url',
   '-u', '--user',
 ])
@@ -328,6 +346,7 @@ export function parseCurl(command: string): CurlParseResult {
   let url = ''
   const headers: CurlHeader[] = []
   const dataParts: string[] = []
+  const formFields: CurlFormField[] = []
 
   for (let i = 1; i < tokens.length; i += 1) {
     const token = tokens[i]
@@ -341,7 +360,6 @@ export function parseCurl(command: string): CurlParseResult {
     const { option, inlineValue } = splitOption(token)
 
     if (CURL_IGNORED_OPTIONS.has(option)) continue
-    if (CURL_FILE_OPTIONS.has(option)) return fail('file', option)
     if (CURL_CERT_OPTIONS.has(option)) return fail('unsupported', option)
     if (CURL_PROXY_OPTIONS.has(option)) return fail('unsupported', option)
     if (!CURL_VALUE_OPTIONS.has(option)) return fail('unsupported', option)
@@ -378,6 +396,22 @@ export function parseCurl(command: string): CurlParseResult {
       continue
     }
 
+    // -F / --form / --form-string：只解析键值与文件名，文件内容由界面重新选择
+    if (CURL_FILE_OPTIONS.has(option)) {
+      const index = value.indexOf('=')
+      if (index <= 0) return fail('syntax', option)
+      const key = value.slice(0, index)
+      const raw = value.slice(index + 1)
+      if (raw.startsWith('@') && option !== '--form-string') {
+        // 兼容 Postman 的 'file=@"/path/a.png";type=image/png' 写法
+        const fileName = raw.slice(1).split(';')[0].replace(/^"(.*)"$/, '$1')
+        formFields.push({ key, fileName })
+      } else {
+        formFields.push({ key, value: raw })
+      }
+      continue
+    }
+
     // -d / --data / --data-raw / --data-binary：多条按 cURL 语义用 & 连接
     if (value.startsWith('@')) return fail('file', value)
     dataParts.push(value)
@@ -387,9 +421,10 @@ export function parseCurl(command: string): CurlParseResult {
 
   return {
     ok: true,
-    method: method || (dataParts.length > 0 ? 'POST' : 'GET'),
+    method: method || (dataParts.length > 0 || formFields.length > 0 ? 'POST' : 'GET'),
     url,
     headers,
-    body: dataParts.length > 0 ? dataParts.join('&') : undefined,
+    body: formFields.length > 0 ? undefined : (dataParts.length > 0 ? dataParts.join('&') : undefined),
+    form: formFields.length > 0 ? formFields : undefined,
   }
 }
