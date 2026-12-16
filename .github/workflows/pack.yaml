@@ -296,8 +296,9 @@ jobs:
     needs: [draft, package-windows, package-macos]
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # 草稿 Release 对只读 token 是 404：这里的 gh release view 必须能看见草稿，否则整步报 release not found
     permissions:
-      contents: read
+      contents: write
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       TAG: ${{ needs.draft.outputs.tag }}
